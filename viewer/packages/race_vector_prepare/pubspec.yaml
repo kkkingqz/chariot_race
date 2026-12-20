@@ -1,0 +1,19 @@
+name: race_vector_prepare
+description: "Prepare step: snapshot + vector content -> PreparedFrame. Schematic track layout, tokens, glyph catalog. Pure Dart."
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+resolution: workspace
+
+dependencies:
+  race_presentation_protocol: any
+  race_prepared_frame: any
+  path_parsing: ^1.1.0
+  xml: ^6.6.1
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

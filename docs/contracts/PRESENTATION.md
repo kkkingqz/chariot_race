@@ -3,7 +3,7 @@
 ## Status and scope
 Контракт сменяемой границы визуализации по [ADR-0005](../architecture/adr/0005-presentation-boundary.md). Потребитель первого бэкенда — Flutter-просмотрщик ([ADR-0006](../architecture/adr/0006-flutter-viewer-host.md)). Машиночитаемая схема кадров — [race_presentation_v1.schema.json](schemas/race_presentation_v1.schema.json).
 
-Реализовано (этап V1): C++-цель `race_presentation` (типы кадров, `IRacePresenter`, `NullPresenter`, `makeBegin`, проверки кадров) и адаптер `race_present_jsonl` (писатель потока), команда `race-cli present-demo`. Демо-поток `fixtures/presentation/scripted_demo.jsonl` — заранее написанный сценарий, а не симуляция. Читателя потока на C++ нет: он появится в Dart-пакете просмотрщика (этап V2). RaceSession ещё нет, поэтому настоящих снимков заезда тоже нет.
+Реализовано (этап V1): C++-цель `race_presentation` (типы кадров, `IRacePresenter`, `NullPresenter`, `makeBegin`, проверки кадров) и адаптер `race_present_jsonl` (писатель потока), команда `race-cli present-demo`. Демо-поток `fixtures/presentation/scripted_demo.jsonl` — заранее написанный сценарий, а не симуляция. Читатель потока реализован в Dart-пакете `viewer/packages/race_presentation_protocol` (этап V2): декодер строк, разбор кадров и правила таблицы ниже. Читателя на C++ нет. RaceSession ещё нет, поэтому настоящих снимков заезда тоже нет.
 
 Протокол переносит производные данные для показа. Он не является сохранением, replay-журналом, telemetry или DecisionTrace и не участвует в результате заезда.
 
@@ -99,5 +99,5 @@ Durable состояние на конец логического тика. Хо
 
 ## Verification
 - Сделано (V1): `tests/presentation_test.cpp` — `makeBegin`, проверки кадров, раскладка строк, экранирование, ошибки порядка и устаревших ревизий у писателя, воспроизводимость демо; CTest `cli-present-demo-golden` сравнивает вывод `race-cli present-demo` с [golden-файлом](../../fixtures/presentation/scripted_demo.jsonl). Все кадры golden-файла проходят JSON Schema (проверено `jsonschema` локально, в CI пока не запускается).
-- План (V2): тот же файл читается пакетом `race_presentation_protocol`; правила читателя из таблицы выше проверяются там.
+- Сделано (V2): тот же golden-файл читается пакетом `race_presentation_protocol` (110 снимков, 5 эффектов, конец `completed`); каждое правило таблицы читателя покрыто тестом в `viewer/packages/race_presentation_protocol/test/`. `race_vector_prepare` готовит из каждого снимка демо кадр с конечной геометрией внутри границ.
 - План (после P1): заезд с `NullPresenter` и с `JsonlPresenter` даёт одинаковый итог.

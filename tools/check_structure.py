@@ -59,6 +59,36 @@ for target in presentation.get("targets", []):
                     ok = name in target_headers
                 if not ok:
                     errors.append(f"{path.relative_to(ROOT)}: undeclared include {name} for {target['target']}")
+# Viewer packages (ADR-0006): declared dependencies only, and no dart:io or
+# Flutter in libraries that must stay pure Dart. The painter package must not
+# reach protocol or prepare code (ADR-0005 p.5).
+def pubspec_dependencies(path):
+    names, inside = [], False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            inside = line.rstrip() == "dependencies:"
+            continue
+        if inside and line.startswith("  ") and not line.startswith("   ") and ":" in line:
+            names.append(line.strip().split(":", 1)[0])
+    return names
+viewer = presentation.get("viewer", {})
+for package, policy in viewer.get("packages", {}).items():
+    package_root = ROOT / viewer["path"] / "packages" / package
+    pubspec = package_root / "pubspec.yaml"
+    if not pubspec.is_file():
+        errors.append(f"viewer: missing {pubspec.relative_to(ROOT)}")
+        continue
+    for name in pubspec_dependencies(pubspec):
+        if name not in policy["allowedDependencies"]:
+            errors.append(f"{pubspec.relative_to(ROOT)}: undeclared dependency {name}")
+    if policy.get("pureDartLib"):
+        for source in sorted((package_root / "lib").rglob("*.dart")):
+            text = source.read_text(encoding="utf-8")
+            for banned in ("dart:io", "dart:ui", "package:flutter/"):
+                if f"'{banned}" in text or f'"{banned}' in text:
+                    errors.append(f"{source.relative_to(ROOT)}: pure Dart library imports {banned}")
 for decision in presentation.get("decisions", []):
     if not (ROOT / decision).is_file():
         errors.append(f"manifest: missing presentation decision {decision}")
@@ -68,7 +98,7 @@ for schema in sorted((ROOT / "docs/contracts/schemas").glob("*.json")):
     except json.JSONDecodeError as error:
         errors.append(f"{schema.relative_to(ROOT)}: invalid JSON ({error})")
 docs = sorted(ROOT.glob("*.md"))
-for directory in ("docs", "fixtures", "adapters"):
+for directory in ("docs", "fixtures", "adapters", "viewer"):
     docs.extend(sorted((ROOT / directory).rglob("*.md")))
 for path in docs:
     if "reference" in path.parts and path.name != "README.md":

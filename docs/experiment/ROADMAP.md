@@ -20,7 +20,7 @@ Runs alongside P1–P6 instead of waiting for P6. Flutter is only the graphics b
 |---|---|---|
 | V0 Contract | ADR-0005/0006, [race-presentation/1](../contracts/PRESENTATION.md), manifest and structure guard | Documents agreed; guard knows planned targets |
 | V1 C++ presenter (done 2026-12-20) | race_presentation (DTO, IRacePresenter, NullPresenter), race-present-jsonl, scripted demo fixture, `race-cli present-demo` | Golden JSONL, stale revision dropped, unsupported version rejected; core-only build unchanged |
-| V2 Dart protocol + prepare | viewer/packages: decoder, schematic track layout, tokens, glyph catalog, PreparedFrame | Dart reads the same fixture as the C++ golden test |
+| V2 Dart protocol + prepare (done 2026-12-20) | viewer/packages: decoder, schematic track layout, tokens, glyph catalog, PreparedFrame | Dart reads the same fixture as the C++ golden test |
 | V3 Glyphs and tokens | Chariot, driver, obstacle, turning post, start/finish, badges in the wspinger symbol spec; colour tokens; preview check | Symbols pass the check script |
 | V4 Flutter viewer | CustomPainter over PreparedFrame only, camera, play/pause/step, file source | Golden render tests; no physics in UI |
 | V5 Live mode | Viewer runs race-cli and reads stdout; after P1 snapshots come from RaceSession, events become effects | Same outcome with NullPresenter and JsonlPresenter |

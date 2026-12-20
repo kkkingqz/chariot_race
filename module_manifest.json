@@ -31,7 +31,7 @@
     "forbiddenRuntimeDependencies": ["Unreal Engine", "DuckDB", "Lua", "CLI", "JSON/JSON5 adapter", "Workbench", "world systems", "filesystem", "wall-clock", "presentation (race_presentation, adapters, viewer)"]
   },
   "presentation": {
-    "status": "V1-cpp-presenter-and-jsonl-writer",
+    "status": "V2-dart-protocol-and-prepare",
     "protocol": "race-presentation",
     "schemaVersion": 1,
     "decisions": ["docs/architecture/adr/0005-presentation-boundary.md", "docs/architecture/adr/0006-flutter-viewer-host.md"],
@@ -41,7 +41,16 @@
       {"target": "race_present_jsonl", "status": "implemented", "roots": ["adapters/presentation_jsonl"], "allowedIncludePrefixes": ["chariot/race/", "chariot/presentation/", "chariot/presentation_jsonl/"], "extraSystemHeaders": ["cstdio", "optional", "ostream"]}
     ],
     "fixture": "fixtures/presentation/scripted_demo.jsonl",
-    "viewer": {"path": "viewer/", "toolchain": "Flutter/Dart", "buildGraph": "separate from CMake; core build and CI must not require Flutter"}
+    "viewer": {
+      "path": "viewer/",
+      "toolchain": "Flutter/Dart (Flutter 3.50.1, Dart 3.14)",
+      "buildGraph": "separate from CMake; core build and CI must not require Flutter",
+      "packages": {
+        "race_presentation_protocol": {"allowedDependencies": [], "pureDartLib": true},
+        "race_prepared_frame": {"allowedDependencies": [], "pureDartLib": true},
+        "race_vector_prepare": {"allowedDependencies": ["race_presentation_protocol", "race_prepared_frame", "path_parsing", "xml"], "pureDartLib": true}
+      }
+    }
   },
   "evidence": {
     "implementedContract": "include/chariot/race/contracts.hpp",

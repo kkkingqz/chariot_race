@@ -1,0 +1,13 @@
+name: race_prepared_frame
+description: "Self-contained prepared drawing operations (ADR-0005 p.5). The only input of the painter. No dependencies."
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+resolution: workspace
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

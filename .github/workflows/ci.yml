@@ -20,3 +20,26 @@ jobs:
         run: cmake -S . -B build-core -DRACE_BUILD_CLI=OFF -DRACE_BUILD_PRESENTATION=OFF -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Debug
       - name: Build independent core
         run: cmake --build build-core --config Debug
+
+  viewer-dart:
+    # Pure Dart packages of the viewer (ADR-0006). Flutter itself is not needed yet.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+      - name: Resolve workspace
+        run: dart pub get
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed packages
+      - name: Analyze
+        run: dart analyze packages
+      - name: Test
+        run: |
+          for package in packages/*/; do
+            (cd "$package" && dart test)
+          done

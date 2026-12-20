@@ -1,0 +1,16 @@
+# Analyzer rules for the viewer workspace, taken from wspinger (NMA-32).
+include: package:lints/recommended.yaml
+
+analyzer:
+  language:
+    # An implicit dynamic cast hides stream parsing errors: require an explicit cast.
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+
+linter:
+  rules:
+    - unawaited_futures
+    - cancel_subscriptions
+    - close_sinks
+    - avoid_dynamic_calls
