@@ -1,0 +1,98 @@
+# Presentation contract: race-presentation/1 (draft v1)
+
+## Status and scope
+Контракт сменяемой границы визуализации по [ADR-0005](../architecture/adr/0005-presentation-boundary.md). Потребитель первого бэкенда — Flutter-просмотрщик ([ADR-0006](../architecture/adr/0006-flutter-viewer-host.md)). **Ещё не реализован**: ни C++-цель `race_presentation`, ни адаптер JSONL, ни просмотрщик пока не существуют. Машиночитаемая схема кадров — [race_presentation_v1.schema.json](schemas/race_presentation_v1.schema.json).
+
+Протокол переносит производные данные для показа. Он не является сохранением, replay-журналом, telemetry или DecisionTrace и не участвует в результате заезда.
+
+## C++ interface (target)
+```cpp
+// Sketch only; compiled code arrives with the race_presentation target.
+namespace chariot::presentation {
+class IRacePresenter {
+public:
+    virtual ~IRacePresenter() = default;
+    virtual void begin(const PresentationBegin&) = 0;
+    virtual void present(const PresentationSnapshot&) = 0;
+    virtual void effect(const PresentationEffect&) = 0;
+    virtual void end(const PresentationEnd&) = 0;
+};
+}
+```
+- Методы ничего не возвращают в заезд. Ошибка презентера (например запись в закрытый поток) не меняет заезд; хост может остановить показ и продолжить или прервать заезд по своим правилам, но не выдаёт это за спортивный исход.
+- Порядок вызовов: ровно один `begin`, затем любые `present` и `effect`, затем ровно один `end`.
+- Публичные заголовки: `include/chariot/presentation/`. Ядро их не включает.
+
+## Transport
+- Кадр — один объект JSON в одной строке UTF-8 (JSON Lines). Писатель завершает строку `\n`; читатель принимает и `\r\n`.
+- Предел длины одного кадра — 1 МиБ без перевода строки. Длиннее — ошибка `frame_too_large`, кадр не накапливается в памяти.
+- Источник — файл `.jsonl` или stdout хоста. Диагностика хоста идёт только в stderr, stdout содержит только кадры.
+- Целые числа (`revision`, `tick`, `sequence`, `tickDurationUs`) — неотрицательные и не больше 2^53 − 1. Дробные — конечные. Единицы: метры, метры в секунду, микросекунды, логические тики.
+- ID — непустые строки, регистр важен; индекс массива ID не является.
+
+## Frames
+Каждый кадр имеет поле `kind`.
+
+### begin
+Первый кадр потока, ровно один.
+```json
+{"kind":"begin","protocol":"race-presentation","schemaVersion":1,"raceId":"race.demo","scope":"public","tickDurationUs":100000,"track":{"trackId":"track.demo_oval","laps":2,"sections":[{"sectionId":"s1","kind":"straight","lengthMeters":180,"laneCount":4},{"sectionId":"s2","kind":"turn","lengthMeters":90,"laneCount":4}]},"crews":[{"crewId":"crew.a","driverId":"driver.a","horseIds":["horse.a1"],"startLane":0,"controlMode":"automatic"}]}
+```
+- `track` повторяет понятия `TrackDefinition` из входа: порядок секций — порядок прохождения, круг замыкается после последней секции.
+- `crews` упорядочены по `crewId`. Число лошадей задаёт категорию (1/2/4).
+- `scope`: `public` (по умолчанию) или `debug`. В `public` поле `debug` в снимках отсутствует.
+
+### snapshot
+Durable состояние на конец логического тика.
+```json
+{"kind":"snapshot","revision":12,"tick":12,"status":"running","crews":[{"crewId":"crew.a","lap":1,"sectionId":"s1","progressMeters":13.2,"lateralMeters":1.4,"speedMps":11.0,"state":"racing","badges":[]}]}
+```
+- `revision` строго растёт. Снимок с той же или меньшей ревизией читатель **отбрасывает** без ошибки.
+- `tick` — логический тик ядра, `status` — состояние сессии: `ready`, `running`, `waiting_for_input`, `completed`, `faulted`, `aborted`.
+- В `crews` есть каждый экипаж из `begin`, по одному разу, в порядке `crewId`.
+- `lap` начинается с 1. `sectionId` — текущая секция. `progressMeters` — пройденное вдоль эталонной линии расстояние с начала заезда с учётом кругов.
+- `lateralMeters` — знаковое смещение от эталонной линии, положительное наружу. **В v1 предварительно**: эталонная линия и знак уточняются ADR по модели геометрии (STATUS, «Do next» 2); до него бэкенд считает эталонной линией внутренний край дорожки 0.
+- `state`: `racing`, `finished`, `dnf`, `withdrawn`, `incapacitated`. Необязательное `place` — место в классификации, только когда оно официально.
+- `badges` — семантические метки для значков: `injury`, `refused`, `contact`, `exhausted`, `component_damage`. Неизвестную метку бэкенд показывает нейтрально или пропускает.
+- Необязательное `debug` — объект со скрытыми значениями, только при `scope = "debug"`; обычный показ его не использует.
+- Снимка достаточно для полной перерисовки: бэкенд не должен восстанавливать состояние из эффектов.
+
+### effect
+Разовое событие для показа.
+```json
+{"kind":"effect","sequence":3,"effectId":"contact","tick":12,"subjects":["crew.a","crew.b"],"sectionId":"s1"}
+```
+- `sequence` строго растёт. Эффект с той же или меньшей `sequence` отбрасывается.
+- `effectId` — семантический ID: `started`, `section_entered`, `pass_completed`, `contact`, `horse_refused`, `injury_sustained`, `component_failure`, `crew_withdrawn`, `finish_crossed`, `completed`. Набор растёт вместе с событиями ядра (RACE_API.md, Events); неизвестный ID бэкенд пропускает.
+- `subjects` — ID экипажей; эффект с неизвестным экипажем отбрасывается. Необязательное `sectionId`.
+- Эффект можно потерять без вреда. Он не повторяется после перемотки или перезапуска показа.
+
+### end
+Последний кадр, ровно один.
+```json
+{"kind":"end","reason":"completed"}
+```
+`reason`: `completed`, `faulted`, `aborted`, `stopped` (хост прекратил показ, заезд мог продолжиться).
+
+## Reader rules and errors
+| Ситуация | Поведение |
+|---|---|
+| Строка не JSON или не объект | Ошибка `malformed_frame`, поток прекращается |
+| Первый кадр не `begin` | Ошибка `missing_begin` |
+| `protocol` не `race-presentation` или `schemaVersion` не 1 | Ошибка `unsupported_version` |
+| Неизвестный `kind` | Ошибка `unknown_frame_kind` |
+| Нет обязательного поля или неверный тип | Ошибка `invalid_frame` с путём поля |
+| Неизвестное необязательное поле | Игнорируется |
+| Старая ревизия снимка или `sequence` эффекта | Кадр отбрасывается, ошибки нет |
+| Кадр после `end` или второй `begin` | Ошибка `invalid_order` |
+| Поток оборвался без `end` | Показ останавливается на последнем снимке, отметка `truncated` |
+
+Ошибки — типизированные коды, без молчаливой подмены значений.
+
+## Versioning
+`schemaVersion` независим от `input_schema_version`, версии ruleset и будущих версий outcome/checkpoint. Добавление необязательного поля или нового значения `effectId`/`badges` не меняет версию. Удаление, переименование, смена смысла или единиц поля — новая версия и ADR.
+
+## Verification (planned)
+- C++: golden-файл `fixtures/presentation/scripted_demo.jsonl`, отброс старых ревизий, ошибки чтения по таблице выше.
+- Dart: тот же файл читается пакетом `race_presentation_protocol` и даёт те же снимки.
+- После P1: заезд с `NullPresenter` и с `JsonlPresenter` даёт одинаковый итог.

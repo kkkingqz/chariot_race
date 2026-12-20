@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "chariot-race/race_presentation_v1.schema.json",
+  "title": "race-presentation/1 frame",
+  "description": "One JSON Lines frame of the race presentation stream. Ordering, revision and sequence rules are in docs/contracts/PRESENTATION.md.",
+  "oneOf": [
+    {"$ref": "#/$defs/begin"},
+    {"$ref": "#/$defs/snapshot"},
+    {"$ref": "#/$defs/effect"},
+    {"$ref": "#/$defs/end"}
+  ],
+  "$defs": {
+    "id": {"type": "string", "minLength": 1},
+    "count": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "section": {
+      "type": "object",
+      "required": ["sectionId", "kind", "lengthMeters", "laneCount"],
+      "properties": {
+        "sectionId": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["straight", "turn", "rough", "obstacle", "narrow"]},
+        "lengthMeters": {"type": "number", "exclusiveMinimum": 0},
+        "laneCount": {"type": "integer", "minimum": 1, "maximum": 32}
+      }
+    },
+    "crewEntry": {
+      "type": "object",
+      "required": ["crewId", "driverId", "horseIds", "startLane", "controlMode"],
+      "properties": {
+        "crewId": {"$ref": "#/$defs/id"},
+        "driverId": {"$ref": "#/$defs/id"},
+        "horseIds": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/id"},
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "startLane": {"type": "integer", "minimum": 0},
+        "controlMode": {"enum": ["automatic", "player_driver", "owner_observed"]}
+      }
+    },
+    "begin": {
+      "type": "object",
+      "required": ["kind", "protocol", "schemaVersion", "raceId", "tickDurationUs", "track", "crews"],
+      "properties": {
+        "kind": {"const": "begin"},
+        "protocol": {"const": "race-presentation"},
+        "schemaVersion": {"const": 1},
+        "raceId": {"$ref": "#/$defs/id"},
+        "scope": {"enum": ["public", "debug"], "default": "public"},
+        "tickDurationUs": {"type": "integer", "minimum": 1, "maximum": 1000000},
+        "track": {
+          "type": "object",
+          "required": ["trackId", "laps", "sections"],
+          "properties": {
+            "trackId": {"$ref": "#/$defs/id"},
+            "laps": {"type": "integer", "minimum": 1},
+            "sections": {"type": "array", "items": {"$ref": "#/$defs/section"}, "minItems": 1}
+          }
+        },
+        "crews": {"type": "array", "items": {"$ref": "#/$defs/crewEntry"}, "minItems": 1}
+      }
+    },
+    "crewState": {
+      "type": "object",
+      "required": ["crewId", "lap", "sectionId", "progressMeters", "lateralMeters", "speedMps", "state", "badges"],
+      "properties": {
+        "crewId": {"$ref": "#/$defs/id"},
+        "lap": {"type": "integer", "minimum": 1},
+        "sectionId": {"$ref": "#/$defs/id"},
+        "progressMeters": {"type": "number", "minimum": 0},
+        "lateralMeters": {"type": "number"},
+        "speedMps": {"type": "number", "minimum": 0},
+        "state": {"enum": ["racing", "finished", "dnf", "withdrawn", "incapacitated"]},
+        "place": {"type": "integer", "minimum": 1},
+        "badges": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true},
+        "debug": {"type": "object"}
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": ["kind", "revision", "tick", "status", "crews"],
+      "properties": {
+        "kind": {"const": "snapshot"},
+        "revision": {"$ref": "#/$defs/count"},
+        "tick": {"$ref": "#/$defs/count"},
+        "status": {"enum": ["ready", "running", "waiting_for_input", "completed", "faulted", "aborted"]},
+        "crews": {"type": "array", "items": {"$ref": "#/$defs/crewState"}}
+      }
+    },
+    "effect": {
+      "type": "object",
+      "required": ["kind", "sequence", "effectId", "tick", "subjects"],
+      "properties": {
+        "kind": {"const": "effect"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "effectId": {"$ref": "#/$defs/id"},
+        "tick": {"$ref": "#/$defs/count"},
+        "subjects": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "sectionId": {"$ref": "#/$defs/id"}
+      }
+    },
+    "end": {
+      "type": "object",
+      "required": ["kind", "reason"],
+      "properties": {
+        "kind": {"const": "end"},
+        "reason": {"enum": ["completed", "faulted", "aborted", "stopped"]}
+      }
+    }
+  }
+}

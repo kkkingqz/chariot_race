@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P0 structural guard: declared target headers and local Markdown file links.
+"""P0 structural guard: declared target headers, local Markdown file links and contract schemas.
 
 This checks direct textual includes in core and public headers, not transitive
 C++ macro imports, semantic data access, build graph or a general DSL.
@@ -36,6 +36,35 @@ for path in core_files:
             ok = name in system_headers
         if not ok:
             errors.append(f"{path.relative_to(ROOT)}: undeclared include {name}")
+# Planned presentation targets (ADR-0005): checked once their roots exist.
+# Core never sees them: their public prefix chariot/presentation/ is outside
+# the core prefix above, so a core include of it already fails.
+presentation = manifest.get("presentation", {})
+for target in presentation.get("plannedTargets", []):
+    prefixes = tuple(target["allowedIncludePrefixes"])
+    for root in target["roots"]:
+        for path in sorted((ROOT / root).rglob("*")):
+            if path.suffix not in {".cpp", ".hpp", ".h", ".cc"}:
+                continue
+            content = path.read_text(encoding="utf-8")
+            if len(include_directive.findall(content)) != len(include_pattern.findall(content)):
+                errors.append(f"{path.relative_to(ROOT)}: unsupported include directive")
+            for delimiter, name in include_pattern.findall(content):
+                checked += 1
+                if delimiter == '"':
+                    ok = name.startswith(prefixes) and (ROOT / "include" / name).is_file()
+                else:
+                    ok = name in system_headers
+                if not ok:
+                    errors.append(f"{path.relative_to(ROOT)}: undeclared include {name} for {target['target']}")
+for decision in presentation.get("decisions", []):
+    if not (ROOT / decision).is_file():
+        errors.append(f"manifest: missing presentation decision {decision}")
+for schema in sorted((ROOT / "docs/contracts/schemas").glob("*.json")):
+    try:
+        json.loads(schema.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        errors.append(f"{schema.relative_to(ROOT)}: invalid JSON ({error})")
 docs = sorted(ROOT.glob("*.md"))
 for directory in ("docs", "fixtures", "adapters"):
     docs.extend(sorted((ROOT / directory).rglob("*.md")))

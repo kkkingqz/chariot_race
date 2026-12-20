@@ -13,7 +13,8 @@
     {"id": "race.submit", "kind": "command", "reads": ["RaceSession", "RaceCommand"], "writes": ["RaceSession"]},
     {"id": "race.view", "kind": "query", "reads": ["RaceSession"], "writes": []},
     {"id": "race.outcome", "kind": "query", "reads": ["RaceSession"], "writes": []},
-    {"id": "race.events", "kind": "query", "reads": ["RaceEvent"], "writes": []}
+    {"id": "race.events", "kind": "query", "reads": ["RaceEvent"], "writes": []},
+    {"id": "race.present", "kind": "port", "reads": ["RaceView", "RaceEvent"], "writes": ["PresentationFrame"], "contract": "docs/contracts/PRESENTATION.md"}
   ],
   "ownership": {
     "ownedAtRuntimePlanned": ["RaceSession.progress", "RaceSession.speed", "RaceSession.actorStamina", "RaceSession.localEffects", "RaceSession.componentCondition", "RaceSession.intent", "RaceSession.time", "RaceEvent", "RaceOutcome"],
@@ -24,7 +25,18 @@
     "target": "race_core",
     "allowedPublicIncludePrefix": "chariot/race/",
     "allowedSystemHeaders": ["cmath", "cstddef", "cstdint", "map", "set", "string", "string_view", "utility", "vector"],
-    "forbiddenRuntimeDependencies": ["Unreal Engine", "DuckDB", "Lua", "CLI", "JSON/JSON5 adapter", "Workbench", "world systems", "filesystem", "wall-clock"]
+    "forbiddenRuntimeDependencies": ["Unreal Engine", "DuckDB", "Lua", "CLI", "JSON/JSON5 adapter", "Workbench", "world systems", "filesystem", "wall-clock", "presentation (race_presentation, adapters, viewer)"]
+  },
+  "presentation": {
+    "status": "contract-documented-not-implemented",
+    "protocol": "race-presentation",
+    "schemaVersion": 1,
+    "decisions": ["docs/architecture/adr/0005-presentation-boundary.md", "docs/architecture/adr/0006-flutter-viewer-host.md"],
+    "plannedTargets": [
+      {"target": "race_presentation", "roots": ["include/chariot/presentation", "src/presentation"], "allowedIncludePrefixes": ["chariot/race/", "chariot/presentation/"]},
+      {"target": "race_present_jsonl", "roots": ["adapters/presentation_jsonl"], "allowedIncludePrefixes": ["chariot/race/", "chariot/presentation/"]}
+    ],
+    "viewer": {"path": "viewer/", "toolchain": "Flutter/Dart", "buildGraph": "separate from CMake; core build and CI must not require Flutter"}
   },
   "evidence": {
     "implementedContract": "include/chariot/race/contracts.hpp",
@@ -32,6 +44,8 @@
     "plannedPublicAPI": "docs/contracts/RACE_API.md",
     "externalIntegration": "docs/contracts/WORLD_INTEGRATION.md",
     "experiment": "docs/experiment/CHARTER.md",
-    "targetArchitecture": "docs/architecture/TARGET_ARCHITECTURE.md"
+    "targetArchitecture": "docs/architecture/TARGET_ARCHITECTURE.md",
+    "presentationContract": "docs/contracts/PRESENTATION.md",
+    "presentationSchema": "docs/contracts/schemas/race_presentation_v1.schema.json"
   }
 }
