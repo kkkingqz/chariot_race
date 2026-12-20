@@ -36,12 +36,14 @@ for path in core_files:
             ok = name in system_headers
         if not ok:
             errors.append(f"{path.relative_to(ROOT)}: undeclared include {name}")
-# Planned presentation targets (ADR-0005): checked once their roots exist.
-# Core never sees them: their public prefix chariot/presentation/ is outside
-# the core prefix above, so a core include of it already fails.
+# Presentation targets (ADR-0005). Core never sees them: their public prefixes
+# (chariot/presentation/, chariot/presentation_jsonl/) are outside the core
+# prefix above, so a core include of either already fails.
 presentation = manifest.get("presentation", {})
-for target in presentation.get("plannedTargets", []):
+include_roots = [ROOT / root for root in presentation.get("includeRoots", ["include"])]
+for target in presentation.get("targets", []):
     prefixes = tuple(target["allowedIncludePrefixes"])
+    target_headers = system_headers | set(target.get("extraSystemHeaders", []))
     for root in target["roots"]:
         for path in sorted((ROOT / root).rglob("*")):
             if path.suffix not in {".cpp", ".hpp", ".h", ".cc"}:
@@ -52,9 +54,9 @@ for target in presentation.get("plannedTargets", []):
             for delimiter, name in include_pattern.findall(content):
                 checked += 1
                 if delimiter == '"':
-                    ok = name.startswith(prefixes) and (ROOT / "include" / name).is_file()
+                    ok = name.startswith(prefixes) and any((base / name).is_file() for base in include_roots)
                 else:
-                    ok = name in system_headers
+                    ok = name in target_headers
                 if not ok:
                     errors.append(f"{path.relative_to(ROOT)}: undeclared include {name} for {target['target']}")
 for decision in presentation.get("decisions", []):
@@ -82,4 +84,4 @@ for target in manifest["evidence"].values():
         errors.append(f"manifest: missing evidence path {target}")
 if errors:
     raise SystemExit("\n".join(errors))
-print(f"Structure guard passed: {checked} direct core includes and local document/evidence links.")
+print(f"Structure guard passed: {checked} direct core/presentation includes and local document/evidence links.")

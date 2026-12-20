@@ -1,0 +1,136 @@
+#pragma once
+
+// Replaceable presentation boundary (ADR-0005, docs/contracts/PRESENTATION.md).
+// Derived, output-only data: a presenter never writes back into the race.
+
+#include "chariot/race/contracts.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace chariot::presentation {
+
+using race::StableId;
+
+inline constexpr std::string_view protocol_name = "race-presentation";
+inline constexpr std::uint32_t protocol_schema_version = 1;
+// Largest integer a JSON reader can hold exactly (2^53 - 1).
+inline constexpr std::uint64_t max_exact_integer = 9'007'199'254'740'991ULL;
+
+enum class Scope : std::uint8_t { public_view, debug };
+enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, completed, faulted, aborted };
+enum class CrewState : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
+enum class EndReason : std::uint8_t { completed, faulted, aborted, stopped };
+
+struct CrewBegin {
+    StableId crewId;
+    StableId driverId;
+    std::vector<StableId> horseIds;
+    std::uint32_t startLane{};
+    race::ControlMode controlMode{race::ControlMode::automatic};
+};
+
+// Immutable for the whole race.
+struct PresentationBegin {
+    std::uint32_t schemaVersion{protocol_schema_version};
+    StableId raceId;
+    Scope scope{Scope::public_view};
+    std::uint32_t tickDurationUs{};
+    race::TrackDefinition track;
+    std::vector<CrewBegin> crews;  // Ordered by crewId.
+};
+
+struct CrewPresentation {
+    StableId crewId;
+    std::uint32_t lap{1};             // 1-based.
+    StableId sectionId;
+    double progressMeters{};          // Along the reference line since start, laps included.
+    double lateralMeters{};           // Signed, outward positive; provisional in v1.
+    double speedMps{};
+    CrewState state{CrewState::racing};
+    std::optional<std::uint32_t> place;  // Only when official.
+    std::vector<StableId> badges;        // Semantic marks, e.g. "injury".
+};
+
+// Durable: enough to redraw the whole frame.
+struct PresentationSnapshot {
+    std::uint64_t revision{};  // Strictly increasing.
+    std::uint64_t tick{};
+    SessionStatus status{SessionStatus::running};
+    std::vector<CrewPresentation> crews;  // Every crew of begin, ordered by crewId.
+};
+
+// One-shot: may be lost without harm.
+struct PresentationEffect {
+    std::uint64_t sequence{};  // Strictly increasing.
+    StableId effectId;
+    std::uint64_t tick{};
+    std::vector<StableId> subjects;  // Crew IDs.
+    std::optional<StableId> sectionId;
+};
+
+struct PresentationEnd {
+    EndReason reason{EndReason::completed};
+};
+
+// Sink only. Call order: begin, any present/effect, end.
+class IRacePresenter {
+public:
+    virtual ~IRacePresenter() = default;
+    virtual void begin(const PresentationBegin& frame) = 0;
+    virtual void present(const PresentationSnapshot& frame) = 0;
+    virtual void effect(const PresentationEffect& frame) = 0;
+    virtual void end(const PresentationEnd& frame) = 0;
+};
+
+// Shows nothing. A race must end the same with it as with any other presenter.
+class NullPresenter final : public IRacePresenter {
+public:
+    void begin(const PresentationBegin&) override {}
+    void present(const PresentationSnapshot&) override {}
+    void effect(const PresentationEffect&) override {}
+    void end(const PresentationEnd&) override {}
+};
+
+enum class FrameIssueCode {
+    unsupportedSchema,
+    missingId,
+    invalidTrack,
+    invalidClock,
+    invalidNumber,
+    integerTooLarge,
+    duplicateId,
+    unorderedCrews,
+    crewMismatch,
+    unknownSection,
+    unknownCrew,
+    invalidEnum
+};
+
+struct FrameIssue {
+    FrameIssueCode code;
+    std::string field;
+    std::string message;
+};
+
+[[nodiscard]] std::string_view toString(FrameIssueCode code) noexcept;
+[[nodiscard]] std::string_view toString(Scope value) noexcept;
+[[nodiscard]] std::string_view toString(SessionStatus value) noexcept;
+[[nodiscard]] std::string_view toString(CrewState value) noexcept;
+[[nodiscard]] std::string_view toString(EndReason value) noexcept;
+[[nodiscard]] std::string_view toString(race::SectionKind value) noexcept;
+[[nodiscard]] std::string_view toString(race::ControlMode value) noexcept;
+
+// Projection of a valid RaceInput: track and crews, crews ordered by crewId.
+[[nodiscard]] PresentationBegin makeBegin(const race::RaceInput& input, Scope scope = Scope::public_view);
+
+// Shape checks of single frames against the begin frame. Ordering of revisions
+// and sequences across frames is the stream's job (see the JSONL presenter).
+[[nodiscard]] std::vector<FrameIssue> validateBegin(const PresentationBegin& frame);
+[[nodiscard]] std::vector<FrameIssue> validateSnapshot(const PresentationBegin& begin, const PresentationSnapshot& frame);
+[[nodiscard]] std::vector<FrameIssue> validateEffect(const PresentationBegin& begin, const PresentationEffect& frame);
+
+} // namespace chariot::presentation

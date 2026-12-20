@@ -5,7 +5,10 @@
   "status": "P0-contract-scaffold",
   "scope": "one race as an isolated nested simulation",
   "implementedOperations": [
-    {"id": "race.validate_input", "kind": "function", "reads": ["RaceInput"], "writes": [], "implementation": "race_core"}
+    {"id": "race.validate_input", "kind": "function", "reads": ["RaceInput"], "writes": [], "implementation": "race_core"},
+    {"id": "presentation.make_begin", "kind": "function", "reads": ["RaceInput"], "writes": ["PresentationBegin"], "implementation": "race_presentation"},
+    {"id": "presentation.validate_frame", "kind": "function", "reads": ["PresentationBegin", "PresentationSnapshot", "PresentationEffect"], "writes": [], "implementation": "race_presentation"},
+    {"id": "presentation.write_jsonl", "kind": "adapter", "reads": ["PresentationFrame"], "writes": ["race-presentation/1 stream"], "implementation": "race_present_jsonl"}
   ],
   "plannedOperations": [
     {"id": "race.create", "kind": "command", "reads": ["RaceInput"], "writes": ["RaceSession"]},
@@ -28,14 +31,16 @@
     "forbiddenRuntimeDependencies": ["Unreal Engine", "DuckDB", "Lua", "CLI", "JSON/JSON5 adapter", "Workbench", "world systems", "filesystem", "wall-clock", "presentation (race_presentation, adapters, viewer)"]
   },
   "presentation": {
-    "status": "contract-documented-not-implemented",
+    "status": "V1-cpp-presenter-and-jsonl-writer",
     "protocol": "race-presentation",
     "schemaVersion": 1,
     "decisions": ["docs/architecture/adr/0005-presentation-boundary.md", "docs/architecture/adr/0006-flutter-viewer-host.md"],
-    "plannedTargets": [
-      {"target": "race_presentation", "roots": ["include/chariot/presentation", "src/presentation"], "allowedIncludePrefixes": ["chariot/race/", "chariot/presentation/"]},
-      {"target": "race_present_jsonl", "roots": ["adapters/presentation_jsonl"], "allowedIncludePrefixes": ["chariot/race/", "chariot/presentation/"]}
+    "includeRoots": ["include", "adapters/presentation_jsonl/include"],
+    "targets": [
+      {"target": "race_presentation", "status": "implemented", "roots": ["include/chariot/presentation", "src/presentation"], "allowedIncludePrefixes": ["chariot/race/", "chariot/presentation/"], "extraSystemHeaders": ["algorithm", "optional"]},
+      {"target": "race_present_jsonl", "status": "implemented", "roots": ["adapters/presentation_jsonl"], "allowedIncludePrefixes": ["chariot/race/", "chariot/presentation/", "chariot/presentation_jsonl/"], "extraSystemHeaders": ["cstdio", "optional", "ostream"]}
     ],
+    "fixture": "fixtures/presentation/scripted_demo.jsonl",
     "viewer": {"path": "viewer/", "toolchain": "Flutter/Dart", "buildGraph": "separate from CMake; core build and CI must not require Flutter"}
   },
   "evidence": {
@@ -46,6 +51,8 @@
     "experiment": "docs/experiment/CHARTER.md",
     "targetArchitecture": "docs/architecture/TARGET_ARCHITECTURE.md",
     "presentationContract": "docs/contracts/PRESENTATION.md",
-    "presentationSchema": "docs/contracts/schemas/race_presentation_v1.schema.json"
+    "presentationSchema": "docs/contracts/schemas/race_presentation_v1.schema.json",
+    "presentationTests": "tests/presentation_test.cpp",
+    "presentationGolden": "fixtures/presentation/scripted_demo.jsonl"
   }
 }

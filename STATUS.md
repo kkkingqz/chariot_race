@@ -22,8 +22,11 @@
 See [baseline report](docs/experiment/BASELINE_REPORT.md). Direct native smoke: 38 checks, zero failures; structure guard passed. CMake config and multiplatform CI not executed locally.
 
 ## Presentation (ADR-0005/0006)
-- Задокументировано, **не реализовано**: граница «снимок + эффекты», протокол [race-presentation/1](docs/contracts/PRESENTATION.md) и JSON Schema, Flutter-просмотрщик как отдельный хост. `tools/check_structure.py` проверяет будущие цели презентации и валидность схем.
-- Следующий шаг презентации — этап V1 в [Roadmap](docs/experiment/ROADMAP.md).
+- Задокументировано: граница «снимок + эффекты», протокол [race-presentation/1](docs/contracts/PRESENTATION.md) и JSON Schema, Flutter-просмотрщик как отдельный хост.
+- Реализовано (V1): цель `race_presentation` (типы кадров, `IRacePresenter`, `NullPresenter`, `makeBegin`, проверки), адаптер `race_present_jsonl`, `race-cli present-demo`, заранее написанный демо-поток `fixtures/presentation/scripted_demo.jsonl` (не симуляция). `tools/check_structure.py` проверяет зависимости целей презентации и валидность схем.
+- Проверено локально: CMake-сборка (GCC), 6 тестов CTest, `tools/smoke.py` с `-Werror` на GCC и Clang, сборка только ядра с `-DRACE_BUILD_PRESENTATION=OFF`, все кадры golden-файла по JSON Schema. Windows/macOS CI не запускались.
+- Не реализовано: читатель потока, Flutter-просмотрщик, настоящие снимки из RaceSession.
+- Следующий шаг презентации — этап V2 в [Roadmap](docs/experiment/ROADMAP.md).
 
 ## Do next
 1. Подтвердить/уточнить P0 контракт (размеры, стартовый grid, шкалы, ID, error semantics).

@@ -1,13 +1,15 @@
 # Presentation contract: race-presentation/1 (draft v1)
 
 ## Status and scope
-Контракт сменяемой границы визуализации по [ADR-0005](../architecture/adr/0005-presentation-boundary.md). Потребитель первого бэкенда — Flutter-просмотрщик ([ADR-0006](../architecture/adr/0006-flutter-viewer-host.md)). **Ещё не реализован**: ни C++-цель `race_presentation`, ни адаптер JSONL, ни просмотрщик пока не существуют. Машиночитаемая схема кадров — [race_presentation_v1.schema.json](schemas/race_presentation_v1.schema.json).
+Контракт сменяемой границы визуализации по [ADR-0005](../architecture/adr/0005-presentation-boundary.md). Потребитель первого бэкенда — Flutter-просмотрщик ([ADR-0006](../architecture/adr/0006-flutter-viewer-host.md)). Машиночитаемая схема кадров — [race_presentation_v1.schema.json](schemas/race_presentation_v1.schema.json).
+
+Реализовано (этап V1): C++-цель `race_presentation` (типы кадров, `IRacePresenter`, `NullPresenter`, `makeBegin`, проверки кадров) и адаптер `race_present_jsonl` (писатель потока), команда `race-cli present-demo`. Демо-поток `fixtures/presentation/scripted_demo.jsonl` — заранее написанный сценарий, а не симуляция. Читателя потока на C++ нет: он появится в Dart-пакете просмотрщика (этап V2). RaceSession ещё нет, поэтому настоящих снимков заезда тоже нет.
 
 Протокол переносит производные данные для показа. Он не является сохранением, replay-журналом, telemetry или DecisionTrace и не участвует в результате заезда.
 
-## C++ interface (target)
+## C++ interface
+Объявлен в [presentation.hpp](../../include/chariot/presentation/presentation.hpp):
 ```cpp
-// Sketch only; compiled code arrives with the race_presentation target.
 namespace chariot::presentation {
 class IRacePresenter {
 public:
@@ -21,7 +23,10 @@ public:
 ```
 - Методы ничего не возвращают в заезд. Ошибка презентера (например запись в закрытый поток) не меняет заезд; хост может остановить показ и продолжить или прервать заезд по своим правилам, но не выдаёт это за спортивный исход.
 - Порядок вызовов: ровно один `begin`, затем любые `present` и `effect`, затем ровно один `end`.
-- Публичные заголовки: `include/chariot/presentation/`. Ядро их не включает.
+- Публичные заголовки: `include/chariot/presentation/`, адаптер — `adapters/presentation_jsonl/include/chariot/presentation_jsonl/`. Ядро их не включает.
+
+### JSONL writer
+[`JsonlPresenter`](../../adapters/presentation_jsonl/include/chariot/presentation_jsonl/jsonl_presenter.hpp) строже читателя: проверяет каждый кадр функциями `validateBegin/validateSnapshot/validateEffect`, а повтор или уменьшение `revision`/`sequence` и нарушение порядка кадров считает ошибкой хоста. При первой ошибке он прекращает запись и хранит её в `error()`; заезду он ничего не сообщает. Дробные числа округляются до 0,001 (метры, м/с), разделитель — точка; каждая строка завершается `\n` и сбрасывается в поток.
 
 ## Transport
 - Кадр — один объект JSON в одной строке UTF-8 (JSON Lines). Писатель завершает строку `\n`; читатель принимает и `\r\n`.
@@ -43,7 +48,7 @@ public:
 - `scope`: `public` (по умолчанию) или `debug`. В `public` поле `debug` в снимках отсутствует.
 
 ### snapshot
-Durable состояние на конец логического тика.
+Durable состояние на конец логического тика. Хост может публиковать снимок не на каждом тике; ревизия при этом всё равно строго растёт.
 ```json
 {"kind":"snapshot","revision":12,"tick":12,"status":"running","crews":[{"crewId":"crew.a","lap":1,"sectionId":"s1","progressMeters":13.2,"lateralMeters":1.4,"speedMps":11.0,"state":"racing","badges":[]}]}
 ```
@@ -92,7 +97,7 @@ Durable состояние на конец логического тика.
 ## Versioning
 `schemaVersion` независим от `input_schema_version`, версии ruleset и будущих версий outcome/checkpoint. Добавление необязательного поля или нового значения `effectId`/`badges` не меняет версию. Удаление, переименование, смена смысла или единиц поля — новая версия и ADR.
 
-## Verification (planned)
-- C++: golden-файл `fixtures/presentation/scripted_demo.jsonl`, отброс старых ревизий, ошибки чтения по таблице выше.
-- Dart: тот же файл читается пакетом `race_presentation_protocol` и даёт те же снимки.
-- После P1: заезд с `NullPresenter` и с `JsonlPresenter` даёт одинаковый итог.
+## Verification
+- Сделано (V1): `tests/presentation_test.cpp` — `makeBegin`, проверки кадров, раскладка строк, экранирование, ошибки порядка и устаревших ревизий у писателя, воспроизводимость демо; CTest `cli-present-demo-golden` сравнивает вывод `race-cli present-demo` с [golden-файлом](../../fixtures/presentation/scripted_demo.jsonl). Все кадры golden-файла проходят JSON Schema (проверено `jsonschema` локально, в CI пока не запускается).
+- План (V2): тот же файл читается пакетом `race_presentation_protocol`; правила читателя из таблицы выше проверяются там.
+- План (после P1): заезд с `NullPresenter` и с `JsonlPresenter` даёт одинаковый итог.

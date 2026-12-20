@@ -24,16 +24,29 @@ def main():
         out = Path(temp)
         core = out / "validate.o"
         run(CXX + FLAGS + ["-c", ROOT / "src/core/validate.cpp", "-o", core])
-        for src, name in [("tests/contracts_test.cpp", "race-contract-tests"),
-                          ("apps/race_cli/main.cpp", "race-cli")]:
-            run(CXX + FLAGS + ["-I", ROOT / "fixtures", ROOT / src, core, "-o", out / name])
+        presentation = out / "presentation.o"
+        run(CXX + FLAGS + ["-c", ROOT / "src/presentation/presentation.cpp", "-o", presentation])
+        jsonl = out / "jsonl_presenter.o"
+        adapter_include = ["-I", ROOT / "adapters/presentation_jsonl/include"]
+        run(CXX + FLAGS + adapter_include + ["-c", ROOT / "adapters/presentation_jsonl/src/jsonl_presenter.cpp", "-o", jsonl])
+        for src, name, objects in [("tests/contracts_test.cpp", "race-contract-tests", [core]),
+                                   ("tests/presentation_test.cpp", "race-presentation-tests", [jsonl, presentation, core]),
+                                   ("apps/race_cli/main.cpp", "race-cli", [jsonl, presentation, core])]:
+            run(CXX + FLAGS + adapter_include + ["-I", ROOT / "fixtures", ROOT / src, *objects, "-o", out / name])
         run([out / "race-contract-tests"])
+        run([out / "race-presentation-tests"])
         run([out / "race-cli", "--help"])
         run([out / "race-cli", "validate-demo"])
         run([out / "race-cli", "run"], expected=2)
+        demo = out / "present-demo.jsonl"
+        run([out / "race-cli", "present-demo", "--out", demo])
+        if demo.read_bytes() != (ROOT / "fixtures/presentation/scripted_demo.jsonl").read_bytes():
+            raise SystemExit("present-demo output differs from fixtures/presentation/scripted_demo.jsonl")
 
     # Check syntax only: current C++ CLI has no external JSON adapter.
     json.loads((ROOT / "fixtures/minimal_race_input.json").read_text(encoding="utf-8"))
+    for line in (ROOT / "fixtures/presentation/scripted_demo.jsonl").read_text(encoding="utf-8").splitlines():
+        json.loads(line)
     print("Native smoke passed (CMake not exercised; fixture JSON syntax checked).")
 
 if __name__ == "__main__":

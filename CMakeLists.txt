@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.20)
 project(ChariotRaceSimulation VERSION 0.1.0 LANGUAGES CXX)
 
 option(RACE_BUILD_CLI "Build standalone command-line host" ON)
+option(RACE_BUILD_PRESENTATION "Build presentation boundary and JSONL adapter (ADR-0005)" ON)
+if(RACE_BUILD_CLI AND NOT RACE_BUILD_PRESENTATION)
+    message(FATAL_ERROR "RACE_BUILD_CLI needs RACE_BUILD_PRESENTATION")
+endif()
 include(CTest)
 
 add_library(race_core STATIC src/core/validate.cpp)
@@ -21,9 +25,28 @@ function(race_warnings target)
 endfunction()
 race_warnings(race_core)
 
+if(RACE_BUILD_PRESENTATION)
+    # Presentation boundary: depends on race_core public headers; core never depends on it.
+    add_library(race_presentation STATIC src/presentation/presentation.cpp)
+    add_library(chariot::race_presentation ALIAS race_presentation)
+    target_link_libraries(race_presentation PUBLIC chariot::race_core)
+    set_target_properties(race_presentation PROPERTIES CXX_EXTENSIONS OFF)
+    race_warnings(race_presentation)
+
+    # Adapter: race-presentation/1 JSON Lines writer.
+    add_library(race_present_jsonl STATIC adapters/presentation_jsonl/src/jsonl_presenter.cpp)
+    add_library(chariot::race_present_jsonl ALIAS race_present_jsonl)
+    target_include_directories(race_present_jsonl PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/adapters/presentation_jsonl/include>
+    )
+    target_link_libraries(race_present_jsonl PUBLIC chariot::race_presentation)
+    set_target_properties(race_present_jsonl PROPERTIES CXX_EXTENSIONS OFF)
+    race_warnings(race_present_jsonl)
+endif()
+
 if(RACE_BUILD_CLI)
     add_executable(race-cli apps/race_cli/main.cpp)
-    target_link_libraries(race-cli PRIVATE chariot::race_core)
+    target_link_libraries(race-cli PRIVATE chariot::race_core chariot::race_present_jsonl)
     target_include_directories(race-cli PRIVATE fixtures)
     race_warnings(race-cli)
 endif()
@@ -34,10 +57,23 @@ if(BUILD_TESTING)
     target_include_directories(race-contract-tests PRIVATE fixtures)
     race_warnings(race-contract-tests)
     add_test(NAME contract-validation COMMAND race-contract-tests)
+    if(RACE_BUILD_PRESENTATION)
+        add_executable(race-presentation-tests tests/presentation_test.cpp)
+        target_link_libraries(race-presentation-tests PRIVATE chariot::race_present_jsonl)
+        target_include_directories(race-presentation-tests PRIVATE fixtures)
+        race_warnings(race-presentation-tests)
+        add_test(NAME presentation-contract COMMAND race-presentation-tests)
+    endif()
     if(RACE_BUILD_CLI)
         add_test(NAME cli-help COMMAND race-cli --help)
         add_test(NAME cli-validate-demo COMMAND race-cli validate-demo)
         add_test(NAME cli-unsupported COMMAND race-cli run)
         set_tests_properties(cli-unsupported PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME cli-present-demo-golden
+            COMMAND ${CMAKE_COMMAND}
+                -DRACE_CLI=$<TARGET_FILE:race-cli>
+                -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/presentation/scripted_demo.jsonl
+                -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/present-demo.jsonl
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_demo_golden.cmake)
     endif()
 endif()

@@ -33,14 +33,17 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ./build/race-cli --help
 ./build/race-cli validate-demo
+./build/race-cli present-demo --out demo.jsonl
 ```
+
+`present-demo` пишет поток визуализации [race-presentation/1](docs/contracts/PRESENTATION.md) по заранее написанному сценарию (это не симуляция заезда).
 
 Для multi-config генераторов (например Visual Studio) добавить `--config Debug` к build, `-C Debug` к ctest. Путь бинарника обычно `build/Debug/race-cli.exe`.
 
 Проверка библиотеки без CLI и тестов:
 
 ```sh
-cmake -S . -B build-core -DRACE_BUILD_CLI=OFF -DBUILD_TESTING=OFF
+cmake -S . -B build-core -DRACE_BUILD_CLI=OFF -DRACE_BUILD_PRESENTATION=OFF -DBUILD_TESTING=OFF
 cmake --build build-core
 ```
 
