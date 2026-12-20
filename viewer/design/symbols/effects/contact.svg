@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Контакт</title>
+  <path data-role="fxWarning" d="M32.56 26.78L41.12 29.56M29.29 31.28L34.58 38.56M24 33L24 42M18.71 31.28L13.42 38.56M15.44 26.78L6.88 29.56M15.44 21.22L6.88 18.44M18.71 16.72L13.42 9.44M24 15L24 6M29.29 16.72L34.58 9.44M32.56 21.22L41.12 18.44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="fxWarning" d="M24 19A5 5 0 0 1 24 29A5 5 0 0 1 24 19Z" fill="currentColor"/>
+</svg>

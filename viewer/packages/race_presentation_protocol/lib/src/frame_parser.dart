@@ -32,6 +32,21 @@ final class ProtocolException implements Exception {
       'ProtocolException(${code.wire}${field.isEmpty ? '' : ' at $field'}: $message)';
 }
 
+/// The `kind` of a line that is a JSON object, or null otherwise. Lets the
+/// reader report ordering errors before shape errors of the same line.
+String? peekKind(String line) {
+  try {
+    final decoded = jsonDecode(line);
+    if (decoded is Map<String, Object?>) {
+      final kind = decoded['kind'];
+      return kind is String ? kind : null;
+    }
+  } on FormatException {
+    return null;
+  }
+  return null;
+}
+
 /// Parses one line into a frame. Checks shape and value ranges of a single
 /// frame; ordering and cross-frame rules belong to the stream reader.
 PresentationFrame parseFrame(String line) {

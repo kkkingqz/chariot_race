@@ -47,6 +47,23 @@ final class PresentationStreamReader {
     final error = _error;
     if (error != null) throw error;
     try {
+      // Ordering first: a stream that does not start with begin, or goes on
+      // after end, is an order error whatever the shape of the line.
+      final kind = peekKind(line);
+      if (_ended && kind != null) {
+        throw const ProtocolException(
+          ProtocolErrorCode.invalidOrder,
+          'kind',
+          'frame after end',
+        );
+      }
+      if (_begin == null && kind != null && kind != 'begin') {
+        throw const ProtocolException(
+          ProtocolErrorCode.missingBegin,
+          'kind',
+          'the first frame must be begin',
+        );
+      }
       return _accept(parseFrame(line));
     } on ProtocolException catch (failure) {
       _error = failure;

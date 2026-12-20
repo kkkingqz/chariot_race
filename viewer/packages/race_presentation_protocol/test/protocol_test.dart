@@ -136,6 +136,11 @@ void main() {
 
     test('first frame must be begin', () {
       expect(errorOf([snapshotLine(1)]), ProtocolErrorCode.missingBegin);
+      expect(
+        errorOf(['{"kind":"snapshot"}']),
+        ProtocolErrorCode.missingBegin,
+        reason: 'order is reported before the shape of the same line',
+      );
     });
 
     test('unsupported version', () {

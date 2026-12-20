@@ -16,7 +16,8 @@ Status: accepted-for-prototype. Date: 2026-12-20.
    - `viewer/packages/race_presentation_protocol` — чистый Dart: DTO и декодер кадров;
    - `viewer/packages/race_prepared_frame` — чистый Dart без зависимостей: типы `PreparedFrame` и закрытый набор операций; единственный вход отрисовщика;
    - `viewer/packages/race_vector_prepare` — чистый Dart: раскладка трассы, токены, каталог глифов, `prepare(snapshot, content) → PreparedFrame`;
-   - `viewer/apps/race_viewer` — Flutter: `CustomPainter`, который видит только `PreparedFrame`, камера, плеер.
+   - `viewer/apps/race_viewer` — Flutter: `CustomPainter` в `lib/painter`, который видит только `PreparedFrame`, камера, плеер;
+   - `viewer/design` — стиль «Арена» (символы, токены, проверка), выбран владельцем 2026-12-20.
    Отрисовщик зависит только от `race_prepared_frame`, не от протокола и не от Prepare (ADR-0005, п. 5). Разрешённые зависимости пакетов записаны в `module_manifest.json` и проверяются `tools/check_structure.py`.
 4. **Заимствование из wspinger разрешено владельцем.** Копируем то, что нужно: камеру, загрузку SVG-глифов, структуру палитры и токенов, схему маркера (подложка, кольцо, глиф, значок), декодер кадров, образец golden-тестов и lints, скрипт проверки символов. Происхождение файла указываем в заголовке или в `viewer/NOTICE.md`. Сетевую логику (устройства, порты, стойки, сокеты) не переносим.
 5. **Ядро и проверки C++ не зависят от Flutter.** Отсутствие Flutter SDK не ломает сборку и CI ядра; у просмотрщика отдельная задача CI с закреплённой версией Flutter.

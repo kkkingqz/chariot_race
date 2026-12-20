@@ -31,7 +31,7 @@
     "forbiddenRuntimeDependencies": ["Unreal Engine", "DuckDB", "Lua", "CLI", "JSON/JSON5 adapter", "Workbench", "world systems", "filesystem", "wall-clock", "presentation (race_presentation, adapters, viewer)"]
   },
   "presentation": {
-    "status": "V2-dart-protocol-and-prepare",
+    "status": "V4-flutter-viewer-app",
     "protocol": "race-presentation",
     "schemaVersion": 1,
     "decisions": ["docs/architecture/adr/0005-presentation-boundary.md", "docs/architecture/adr/0006-flutter-viewer-host.md"],
@@ -49,7 +49,12 @@
         "race_presentation_protocol": {"allowedDependencies": [], "pureDartLib": true},
         "race_prepared_frame": {"allowedDependencies": [], "pureDartLib": true},
         "race_vector_prepare": {"allowedDependencies": ["race_presentation_protocol", "race_prepared_frame", "path_parsing", "xml"], "pureDartLib": true}
-      }
+      },
+      "apps": {
+        "race_viewer": {"allowedDependencies": ["flutter", "material_ui", "file_selector", "race_presentation_protocol", "race_prepared_frame", "race_vector_prepare"]}
+      },
+      "painter": {"root": "viewer/apps/race_viewer/lib/painter", "forbiddenImports": ["package:race_presentation_protocol/", "package:race_vector_prepare/"]},
+      "design": "viewer/design (Arena style C: symbols, tokens, tools)"
     }
   },
   "evidence": {

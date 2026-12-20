@@ -1,0 +1,307 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:race_presentation_protocol/race_presentation_protocol.dart';
+import 'package:race_vector_prepare/race_vector_prepare.dart';
+
+import 'painter/prepared_frame_painter.dart';
+import 'painter/view_camera.dart';
+import 'player/player_controller.dart';
+
+/// Reads the text of a stream chosen by the user, or null if cancelled.
+typedef OpenStream = Future<(String name, String text)?> Function();
+
+class RaceViewerApp extends StatelessWidget {
+  RaceViewerApp({
+    super.key,
+    required this.recording,
+    required this.sourceName,
+    required this.glyphs,
+    this.openStream,
+    ValueNotifier<bool>? darkMode,
+  }) : darkMode = darkMode ?? _defaultDark;
+
+  static final _defaultDark = ValueNotifier<bool>(false);
+
+  final PresentationRecording recording;
+  final String sourceName;
+  final GlyphCatalog glyphs;
+  final OpenStream? openStream;
+
+  /// Light or dark: switches the window and the Arena tokens together.
+  final ValueNotifier<bool> darkMode;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: darkMode,
+    builder: (context, dark, _) => MaterialApp(
+      title: 'Chariot race viewer',
+      debugShowCheckedModeBanner: false,
+      themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: const Color(0xFFB07D14),
+      ),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorSchemeSeed: const Color(0xFFB07D14),
+      ),
+      home: ViewerScreen(
+        recording: recording,
+        sourceName: sourceName,
+        glyphs: glyphs,
+        openStream: openStream,
+        darkMode: darkMode,
+      ),
+    ),
+  );
+}
+
+class ViewerScreen extends StatefulWidget {
+  const ViewerScreen({
+    super.key,
+    required this.recording,
+    required this.sourceName,
+    required this.glyphs,
+    required this.darkMode,
+    this.openStream,
+  });
+
+  final PresentationRecording recording;
+  final String sourceName;
+  final GlyphCatalog glyphs;
+  final OpenStream? openStream;
+  final ValueNotifier<bool> darkMode;
+
+  @override
+  State<ViewerScreen> createState() => _ViewerScreenState();
+}
+
+class _ViewerScreenState extends State<ViewerScreen>
+    with SingleTickerProviderStateMixin {
+  late PresentationRecording _recording = widget.recording;
+  late String _sourceName = widget.sourceName;
+  PlayerController? _player;
+  late final Ticker _ticker;
+  Duration _lastElapsed = Duration.zero;
+  ViewCamera? _camera;
+  Size _viewport = Size.zero;
+  bool get _dark => widget.darkMode.value;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker(_onTick)..start();
+    _load(_recording, _sourceName);
+  }
+
+  void _load(PresentationRecording recording, String name) {
+    _player?.dispose();
+    _recording = recording;
+    _sourceName = name;
+    _camera = null;
+    _player = recording.ok && recording.snapshots.isNotEmpty
+        ? (PlayerController(recording, _content)..addListener(_changed))
+        : null;
+  }
+
+  VectorContent get _content => VectorContent(
+    theme: _dark ? RaceTheme.arenaDark : RaceTheme.arenaLight,
+    glyphs: widget.glyphs,
+  );
+
+  void _changed() => setState(() {});
+
+  void _onTick(Duration elapsed) {
+    final delta = elapsed - _lastElapsed;
+    _lastElapsed = elapsed;
+    _player?.advance(delta);
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _player?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    final open = widget.openStream;
+    if (open == null) return;
+    final chosen = await open();
+    if (chosen == null || !mounted) return;
+    final (name, text) = chosen;
+    setState(
+      () => _load(PresentationRecording.fromLines(text.split('\n')), name),
+    );
+  }
+
+  void _toggleTheme() {
+    setState(() {
+      widget.darkMode.value = !_dark;
+      _player?.content = _content;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final player = _player;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.space): () =>
+            player?.togglePlay(),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+            player?.step(1),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+            player?.step(-1),
+        const SingleActivator(LogicalKeyboardKey.keyF): () =>
+            setState(() => _camera = null),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(
+              '$_sourceName${player == null ? '' : ' · ${player.begin.raceId}'}',
+            ),
+            actions: [
+              if (widget.openStream != null)
+                IconButton(
+                  tooltip: 'Открыть поток (.jsonl)',
+                  icon: const Icon(Icons.folder_open),
+                  onPressed: _open,
+                ),
+              IconButton(
+                tooltip: 'Вписать в окно (F)',
+                icon: const Icon(Icons.fit_screen),
+                onPressed: () => setState(() => _camera = null),
+              ),
+              IconButton(
+                tooltip: _dark ? 'Светлая тема' : 'Тёмная тема',
+                icon: Icon(_dark ? Icons.light_mode : Icons.dark_mode),
+                onPressed: _toggleTheme,
+              ),
+            ],
+          ),
+          body: player == null ? _problem() : _viewer(player),
+          bottomNavigationBar: player == null ? null : _controls(player),
+        ),
+      ),
+    );
+  }
+
+  Widget _problem() {
+    final error = _recording.error;
+    final text = error != null
+        ? 'Поток не читается: ${error.code.wire}${error.field.isEmpty ? '' : ' (${error.field})'}: ${error.message}'
+        : 'В потоке нет снимков.';
+    return Center(
+      child: Padding(padding: const EdgeInsets.all(24), child: Text(text)),
+    );
+  }
+
+  Widget _viewer(PlayerController player) => LayoutBuilder(
+    builder: (context, constraints) {
+      final frame = player.frame;
+      final size = constraints.biggest;
+      if (_camera == null || size != _viewport) {
+        _viewport = size;
+        _camera ??= ViewCamera.fit(frame.bounds, size);
+      }
+      final camera = _camera!;
+      return Listener(
+        onPointerSignal: (event) {
+          if (event is PointerScrollEvent) {
+            setState(
+              () => _camera = camera.zoomFromWheel(
+                event.localPosition,
+                event.scrollDelta.dy,
+              ),
+            );
+          }
+        },
+        child: GestureDetector(
+          onPanUpdate: (details) =>
+              setState(() => _camera = _camera!.panBy(details.delta)),
+          child: ClipRect(
+            child: CustomPaint(
+              size: size,
+              painter: PreparedFramePainter(frame, camera),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _controls(PlayerController player) {
+    final snapshot = player.snapshot;
+    final status = switch (snapshot.status) {
+      SessionStatus.ready => 'готов',
+      SessionStatus.running => 'идёт',
+      SessionStatus.waitingForInput => 'ждёт ввода',
+      SessionStatus.completed => 'завершён',
+      SessionStatus.faulted => 'сбой',
+      SessionStatus.aborted => 'прерван',
+    };
+    final notes = [
+      if (_recording.truncated) 'поток оборван',
+      if (_recording.dropped > 0) 'отброшено кадров: ${_recording.dropped}',
+    ];
+    return SafeArea(
+      child: Container(
+        height: 56,
+        padding: const EdgeInsets.fromLTRB(8, 0, 16, 0),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Предыдущий снимок (←)',
+              icon: const Icon(Icons.skip_previous),
+              onPressed: () => player.step(-1),
+            ),
+            IconButton(
+              key: const Key('play'),
+              tooltip: player.playing ? 'Пауза (пробел)' : 'Играть (пробел)',
+              icon: Icon(player.playing ? Icons.pause : Icons.play_arrow),
+              onPressed: player.togglePlay,
+            ),
+            IconButton(
+              key: const Key('step'),
+              tooltip: 'Следующий снимок (→)',
+              icon: const Icon(Icons.skip_next),
+              onPressed: () => player.step(1),
+            ),
+            PopupMenuButton<double>(
+              tooltip: 'Скорость',
+              initialValue: player.speed,
+              onSelected: (value) => player.speed = value,
+              itemBuilder: (context) => [
+                for (final s in const [0.25, 0.5, 1.0, 2.0, 4.0, 8.0])
+                  PopupMenuItem(value: s, child: Text('×$s')),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text('×${player.speed}'),
+              ),
+            ),
+            Expanded(
+              child: Slider(
+                min: player.firstTick.toDouble(),
+                max: player.lastTick.toDouble(),
+                value: player.tick,
+                onChanged: player.seek,
+              ),
+            ),
+            Text(
+              key: const Key('clock'),
+              '${player.seconds.toStringAsFixed(1)} с · тик ${snapshot.tick} · $status'
+              '${notes.isEmpty ? '' : ' · ${notes.join(', ')}'}',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

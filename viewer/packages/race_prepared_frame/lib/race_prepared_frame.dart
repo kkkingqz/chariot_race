@@ -79,14 +79,17 @@ final class Stroke {
   final List<double>? dash;
 }
 
-/// One shape of a glyph: an outline filled and/or stroked with the glyph colour.
-/// Coordinates are glyph units (0..[PreparedGlyph.unitsPerGlyph]).
+/// One shape of a glyph with its colours already resolved (a glyph may use
+/// several colours). Coordinates and stroke widths are glyph units
+/// (0..[PreparedGlyph.unitsPerGlyph]); shapes are drawn in list order.
 final class GlyphShape {
-  const GlyphShape(this.commands, {required this.fill, this.strokeWidth});
+  const GlyphShape(this.commands, {this.fill, this.stroke});
 
   final List<PathCommand> commands;
-  final bool fill;
-  final double? strokeWidth;
+  final Argb? fill;
+
+  /// Width in glyph units; [Stroke.screenWidth] is ignored inside glyphs.
+  final Stroke? stroke;
 }
 
 /// Closed set of operations; the painter must handle every one (exhaustive switch).
@@ -114,15 +117,14 @@ final class PreparedCircle extends PreparedOp {
 }
 
 /// A glyph placed in the world: centred on [center], rotated by [rotation]
-/// (radians, counter-clockwise from +x), scaled so the glyph box is [size]
-/// world metres wide.
+/// (radians, from +x towards +y), scaled so the glyph box is [size] world
+/// metres wide.
 final class PreparedGlyph extends PreparedOp {
   const PreparedGlyph(
     this.shapes, {
     required this.center,
     required this.rotation,
     required this.size,
-    required this.color,
     this.unitsPerGlyph = 48,
   });
 
@@ -130,7 +132,6 @@ final class PreparedGlyph extends PreparedOp {
   final Point center;
   final double rotation;
   final double size;
-  final Argb color;
   final double unitsPerGlyph;
 }
 
@@ -146,6 +147,7 @@ final class PreparedText extends PreparedOp {
     required this.color,
     this.anchor = TextAnchor.center,
     this.bold = false,
+    this.plate,
   });
 
   final String text;
@@ -154,6 +156,9 @@ final class PreparedText extends PreparedOp {
   final Argb color;
   final TextAnchor anchor;
   final bool bold;
+
+  /// Background plate behind the text, or null.
+  final Argb? plate;
 }
 
 /// Everything the painter needs for one picture, bottom layer first.

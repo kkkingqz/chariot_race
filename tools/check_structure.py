@@ -74,8 +74,10 @@ def pubspec_dependencies(path):
             names.append(line.strip().split(":", 1)[0])
     return names
 viewer = presentation.get("viewer", {})
-for package, policy in viewer.get("packages", {}).items():
-    package_root = ROOT / viewer["path"] / "packages" / package
+units = [("packages", name, policy) for name, policy in viewer.get("packages", {}).items()]
+units += [("apps", name, policy) for name, policy in viewer.get("apps", {}).items()]
+for kind, package, policy in units:
+    package_root = ROOT / viewer["path"] / kind / package
     pubspec = package_root / "pubspec.yaml"
     if not pubspec.is_file():
         errors.append(f"viewer: missing {pubspec.relative_to(ROOT)}")
@@ -89,6 +91,13 @@ for package, policy in viewer.get("packages", {}).items():
             for banned in ("dart:io", "dart:ui", "package:flutter/"):
                 if f"'{banned}" in text or f'"{banned}' in text:
                     errors.append(f"{source.relative_to(ROOT)}: pure Dart library imports {banned}")
+painter = viewer.get("painter")
+if painter:
+    for source in sorted((ROOT / painter["root"]).rglob("*.dart")):
+        text = source.read_text(encoding="utf-8")
+        for banned in painter["forbiddenImports"]:
+            if f"'{banned}" in text or f'"{banned}' in text:
+                errors.append(f"{source.relative_to(ROOT)}: painter imports {banned} (ADR-0005 p.5)")
 for decision in presentation.get("decisions", []):
     if not (ROOT / decision).is_file():
         errors.append(f"manifest: missing presentation decision {decision}")

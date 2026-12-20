@@ -101,6 +101,16 @@ final class SchematicTrackLayout {
 
   /// Start progress of every section in lap order.
   List<double> get sectionStarts => [for (final s in _segments) s.start];
+
+  /// Centres of the turn arcs in lap order, shifted like the loop itself.
+  List<Point> get turnCenters => [
+    for (final s in _segments)
+      if (s is _Arc)
+        Point(
+          s.center.x - _closure.x * (s.start + s.length / 2) / lapLength,
+          s.center.y - _closure.y * (s.start + s.length / 2) / lapLength,
+        ),
+  ];
 }
 
 sealed class _Segment {

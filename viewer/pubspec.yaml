@@ -9,6 +9,7 @@ workspace:
   - packages/race_presentation_protocol
   - packages/race_prepared_frame
   - packages/race_vector_prepare
+  - apps/race_viewer
 
 dev_dependencies:
   lints: ^6.0.0

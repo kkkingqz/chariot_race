@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Колесница, одна лошадь</title>
+  <path data-role="wheel" d="M13 13V35" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="wheel" d="M10 10.5H16A1.5 1.5 0 0 1 16 13.5H10A1.5 1.5 0 0 1 10 10.5Z" fill="currentColor"/>
+  <path data-role="wheel" d="M10 34.5H16A1.5 1.5 0 0 1 16 37.5H10A1.5 1.5 0 0 1 10 34.5Z" fill="currentColor"/>
+  <path data-role="wood" d="M22 20.5H31M22 27.5H31" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M31.5 21.5H37.5A2.5 2.5 0 0 1 37.5 26.5H31.5A2.5 2.5 0 0 1 31.5 21.5Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M31.5 21.5H37.5A2.5 2.5 0 0 1 37.5 26.5H31.5A2.5 2.5 0 0 1 31.5 21.5Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M41.05 22.45H42.95A1.55 1.55 0 0 1 42.95 25.55H41.05A1.55 1.55 0 0 1 41.05 22.45Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M41.05 22.45H42.95A1.55 1.55 0 0 1 42.95 25.55H41.05A1.55 1.55 0 0 1 41.05 22.45Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="body" d="M9 17H17A7 7 0 0 1 17 31H9Z" fill="currentColor"/>
+  <path data-role="edge" d="M9 17H17A7 7 0 0 1 17 31H9Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="edge" d="M15 21.2A2.8 2.8 0 0 1 15 26.8A2.8 2.8 0 0 1 15 21.2Z" fill="currentColor"/>
+  <path data-role="rein" d="M17 24L40 24" fill="none" stroke="currentColor" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

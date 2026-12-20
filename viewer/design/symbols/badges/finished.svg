@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>Финишировал</title>
+  <path data-role="badgeGlyph" d="M4 4H8V8H4ZM8 8H12V12H8Z" fill="currentColor"/>
+  <path data-role="badgeGlyph" d="M4 4H12V12H4Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

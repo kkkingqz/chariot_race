@@ -21,25 +21,44 @@ jobs:
       - name: Build independent core
         run: cmake --build build-core --config Debug
 
-  viewer-dart:
-    # Pure Dart packages of the viewer (ADR-0006). Flutter itself is not needed yet.
+  viewer:
+    # Viewer workspace (ADR-0006): pure Dart packages and the Flutter app.
+    # Flutter is downloaded from its official release storage and checked
+    # against the published SHA-256.
     runs-on: ubuntu-latest
+    env:
+      FLUTTER_VERSION: 3.50.1
     defaults:
       run:
         working-directory: viewer
     steps:
       - uses: actions/checkout@v4
-      - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: 3.14.0
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          base=https://storage.googleapis.com/flutter_infra_release/releases
+          archive=stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz
+          curl -sSfL -o releases.json "$base/releases_linux.json"
+          expected=$(python3 -c "import json,sys; r=json.load(open('releases.json'))['releases']; print(next(x['sha256'] for x in r if x['archive']=='$archive'))")
+          curl -sSfL -o flutter.tar.xz "$base/$archive"
+          echo "$expected  flutter.tar.xz" | sha256sum -c -
+          tar xf flutter.tar.xz
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Resolve workspace
-        run: dart pub get
+        run: flutter pub get
+      - name: Arena tokens are generated from RaceColors.md
+        run: python3 tool/gen_arena_tokens.py --check
+      - name: Arena symbols pass their check
+        run: python3 design/tools/build_previews.py --check
       - name: Format
-        run: dart format --output=none --set-exit-if-changed packages
+        run: dart format --output=none --set-exit-if-changed packages apps
       - name: Analyze
-        run: dart analyze packages
-      - name: Test
+        run: dart analyze packages apps
+      - name: Test pure Dart packages
         run: |
           for package in packages/*/; do
             (cd "$package" && dart test)
           done
+      - name: Test app (widgets and golden images)
+        working-directory: viewer/apps/race_viewer
+        run: flutter test

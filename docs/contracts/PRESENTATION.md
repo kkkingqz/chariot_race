@@ -100,4 +100,5 @@ Durable состояние на конец логического тика. Хо
 ## Verification
 - Сделано (V1): `tests/presentation_test.cpp` — `makeBegin`, проверки кадров, раскладка строк, экранирование, ошибки порядка и устаревших ревизий у писателя, воспроизводимость демо; CTest `cli-present-demo-golden` сравнивает вывод `race-cli present-demo` с [golden-файлом](../../fixtures/presentation/scripted_demo.jsonl). Все кадры golden-файла проходят JSON Schema (проверено `jsonschema` локально, в CI пока не запускается).
 - Сделано (V2): тот же golden-файл читается пакетом `race_presentation_protocol` (110 снимков, 5 эффектов, конец `completed`); каждое правило таблицы читателя покрыто тестом в `viewer/packages/race_presentation_protocol/test/`. `race_vector_prepare` готовит из каждого снимка демо кадр с конечной геометрией внутри границ.
+- Сделано (V4): приложение `race_viewer` показывает тот же поток; golden-картинки кадров в `viewer/apps/race_viewer/test/goldens/`.
 - План (после P1): заезд с `NullPresenter` и с `JsonlPresenter` даёт одинаковый итог.

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Участок «неровно»</title>
+  <path data-role="sand" d="M12 10H36A2 2 0 0 1 38 12V36A2 2 0 0 1 36 38H12A2 2 0 0 1 10 36V12A2 2 0 0 1 12 10Z" fill="currentColor"/>
+  <path data-role="sandLine" d="M12 10H36A2 2 0 0 1 38 12V36A2 2 0 0 1 36 38H12A2 2 0 0 1 10 36V12A2 2 0 0 1 12 10Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="sandHatch" d="M10 14L14 10M10 20L20 10M10 26L26 10M10 32L32 10M10 38L38 10M16 38L38 16M22 38L38 22M28 38L38 28M34 38L38 34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="sandLine" d="M12 10H36A2 2 0 0 1 38 12V36A2 2 0 0 1 36 38H12A2 2 0 0 1 10 36V12A2 2 0 0 1 12 10Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

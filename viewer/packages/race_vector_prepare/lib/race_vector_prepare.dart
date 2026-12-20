@@ -2,6 +2,7 @@
 /// content -> self-contained PreparedFrame. Pure Dart.
 library;
 
+export 'src/arena_tokens.dart';
 export 'src/content.dart';
 export 'src/glyph_catalog.dart';
 export 'src/prepare.dart';

@@ -26,8 +26,10 @@ See [baseline report](docs/experiment/BASELINE_REPORT.md). Direct native smoke: 
 - Реализовано (V1): цель `race_presentation` (типы кадров, `IRacePresenter`, `NullPresenter`, `makeBegin`, проверки), адаптер `race_present_jsonl`, `race-cli present-demo`, заранее написанный демо-поток `fixtures/presentation/scripted_demo.jsonl` (не симуляция). `tools/check_structure.py` проверяет зависимости целей презентации и валидность схем.
 - Проверено локально: CMake-сборка (GCC), 6 тестов CTest, `tools/smoke.py` с `-Werror` на GCC и Clang, сборка только ядра с `-DRACE_BUILD_PRESENTATION=OFF`, все кадры golden-файла по JSON Schema. Windows/macOS CI не запускались.
 - Реализовано (V2): пакеты Dart в `viewer/packages/`: `race_presentation_protocol` (кадры, декодер строк, читатель с правилами контракта), `race_prepared_frame` (готовые операции рисования, вход отрисовщика), `race_vector_prepare` (схематичная раскладка трассы, токены, каталог SVG-глифов, подготовка кадра, интерполяция для показа). Проверено локально на Dart 3.14: `dart analyze` без замечаний, 39 тестов, включая чтение того же golden-файла, что пишет C++.
-- Не реализовано: Flutter-приложение (отрисовщик и плеер), глифы выбранного стиля, настоящие снимки из RaceSession. Задача CI `viewer-dart` добавлена, но ещё не запускалась.
-- Следующий шаг презентации — этап V4 в [Roadmap](docs/experiment/ROADMAP.md) (V3, глифы, ведётся отдельно).
+- Реализовано (V3): стиль «Арена» в `viewer/design` — 32 символа, светлая и тёмная таблицы токенов, проверка контраста; токены попадают в Dart генератором `viewer/tool/gen_arena_tokens.py`.
+- Реализовано (V4): `viewer/apps/race_viewer` — отрисовщик над `PreparedFrame`, камера из wspinger, плеер (play/pause/step, ползунок, скорость), открытие `.jsonl`, светлая и тёмная тема. Проверено локально: `dart analyze` без замечаний; 45 тестов пакетов и 18 тестов приложения, включая 9 golden-картинок; `flutter build linux --release` собирается, приложение запускается и играет демо (Xvfb). Задача CI `viewer` добавлена, но ещё не запускалась; golden-картинки сделаны в этом окружении и на другой машине могут отличаться в пикселях.
+- Не реализовано: живой режим (чтение stdout `race-cli`), настоящие снимки из RaceSession, Windows и macOS сборки.
+- Следующий шаг презентации — этап V5 в [Roadmap](docs/experiment/ROADMAP.md).
 
 ## Do next
 1. Подтвердить/уточнить P0 контракт (размеры, стартовый grid, шкалы, ID, error semantics).

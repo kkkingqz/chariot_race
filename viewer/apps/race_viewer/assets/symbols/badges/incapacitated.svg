@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>Возничий выбыл</title>
+  <path data-role="badgeGlyph" d="M4.3 7.2A1.6 1.6 0 0 1 4.3 10.4A1.6 1.6 0 0 1 4.3 7.2Z" fill="currentColor"/>
+  <path data-role="badgeGlyph" d="M7 9H12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="badgeGlyph" d="M3 12.3H13" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
