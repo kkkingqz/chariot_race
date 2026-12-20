@@ -190,6 +190,14 @@ void streamOrder() {
     }, 2);
 }
 
+void pacing() {
+    check(pacingDelayMicroseconds(10, 15, 100'000, 1.0) == 500'000, "five ticks of 100 ms at real time");
+    check(pacingDelayMicroseconds(10, 15, 100'000, 4.0) == 125'000, "four times faster");
+    check(pacingDelayMicroseconds(10, 15, 100'000, 0.0) == 0, "speed 0 means at once");
+    check(pacingDelayMicroseconds(15, 15, 100'000, 1.0) == 0, "same tick waits nothing");
+    check(pacingDelayMicroseconds(15, 10, 100'000, 1.0) == 0, "earlier tick waits nothing");
+}
+
 void scriptedDemo() {
     NullPresenter null;
     fixtures::playScriptedDemo(null);  // Must run with a presenter that shows nothing.
@@ -218,6 +226,7 @@ int main() {
     builderAndValidation();
     serialisation();
     streamOrder();
+    pacing();
     scriptedDemo();
     std::cout << "presentation checks: " << checks << ", failures: " << failures << '\n';
     return failures == 0 ? 0 : 1;

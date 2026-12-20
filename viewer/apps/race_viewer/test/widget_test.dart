@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:race_presentation_protocol/race_presentation_protocol.dart';
@@ -46,5 +50,26 @@ void main() {
       RaceViewerApp(recording: broken, sourceName: 'bad', glyphs: glyphs),
     );
     expect(find.textContaining('missing_begin'), findsOneWidget);
+  });
+
+  testWidgets('live stream: waits for frames, shows the live chip, ends', (
+    tester,
+  ) async {
+    final source = StreamController<List<int>>();
+    final live = LiveRecording.listen(source.stream);
+    final lines = File(goldenStream).readAsLinesSync();
+    await tester.pumpWidget(
+      RaceViewerApp(recording: live, sourceName: 'live', glyphs: glyphs),
+    );
+    expect(find.textContaining('Жду первые кадры'), findsOneWidget);
+    source.add(utf8.encode('${lines.take(40).join('\n')}\n'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('live')), findsOneWidget);
+    expect(find.byKey(const Key('clock')), findsOneWidget);
+    await source.close();
+    await tester.pump();
+    expect(find.byKey(const Key('live')), findsNothing);
+    expect(clock(tester), contains('поток оборван'));
   });
 }

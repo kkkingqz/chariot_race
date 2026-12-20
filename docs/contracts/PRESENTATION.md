@@ -5,6 +5,8 @@
 
 Реализовано (этап V1): C++-цель `race_presentation` (типы кадров, `IRacePresenter`, `NullPresenter`, `makeBegin`, проверки кадров) и адаптер `race_present_jsonl` (писатель потока), команда `race-cli present-demo`. Демо-поток `fixtures/presentation/scripted_demo.jsonl` — заранее написанный сценарий, а не симуляция. Читатель потока реализован в Dart-пакете `viewer/packages/race_presentation_protocol` (этап V2): декодер строк, разбор кадров и правила таблицы ниже. Читателя на C++ нет. RaceSession ещё нет, поэтому настоящих снимков заезда тоже нет.
 
+Темп выдачи кадров — забота хоста, а не протокола: `race-cli present-demo --pace N` пишет те же байты, что и без `--pace`, только с паузами между снимками (этап V5). Читатель не должен опираться на время прихода строк; время кадра — это его `tick`.
+
 Протокол переносит производные данные для показа. Он не является сохранением, replay-журналом, telemetry или DecisionTrace и не участвует в результате заезда.
 
 ## C++ interface
@@ -101,4 +103,5 @@ Durable состояние на конец логического тика. Хо
 - Сделано (V1): `tests/presentation_test.cpp` — `makeBegin`, проверки кадров, раскладка строк, экранирование, ошибки порядка и устаревших ревизий у писателя, воспроизводимость демо; CTest `cli-present-demo-golden` сравнивает вывод `race-cli present-demo` с [golden-файлом](../../fixtures/presentation/scripted_demo.jsonl). Все кадры golden-файла проходят JSON Schema (проверено `jsonschema` локально, в CI пока не запускается).
 - Сделано (V2): тот же golden-файл читается пакетом `race_presentation_protocol` (110 снимков, 5 эффектов, конец `completed`); каждое правило таблицы читателя покрыто тестом в `viewer/packages/race_presentation_protocol/test/`. `race_vector_prepare` готовит из каждого снимка демо кадр с конечной геометрией внутри границ.
 - Сделано (V4): приложение `race_viewer` показывает тот же поток; golden-картинки кадров в `viewer/apps/race_viewer/test/goldens/`.
+- Сделано (V5): `LiveRecording` читает поток по кускам и даёт те же кадры, что чтение файла целиком (`viewer/packages/race_presentation_protocol/test/live_test.dart`). CTest `cli-present-demo-paced-golden` проверяет, что `--pace` не меняет содержимое потока, `cli-present-demo-bad-pace` — отказ на неверное значение, `cli-present-demo-closed-reader` (не Windows) — что закрытый читатель даёт `write_failed` и код 0.
 - План (после P1): заезд с `NullPresenter` и с `JsonlPresenter` даёт одинаковый итог.

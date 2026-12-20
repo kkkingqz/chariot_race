@@ -8,6 +8,10 @@ import 'package:race_vector_prepare/race_vector_prepare.dart';
 ///
 /// Time runs in logical ticks of the recording. Between two snapshots the
 /// picture is interpolated for the eye; the snapshot data is unchanged.
+///
+/// A live recording keeps growing. While it is live, playback stays at least
+/// [liveLagSeconds] behind the newest snapshot so the next one is already
+/// there to interpolate towards; once the stream ends, playback runs to the end.
 class PlayerController extends ChangeNotifier {
   PlayerController(this.recording, VectorContent content)
     : _content = content,
@@ -18,7 +22,9 @@ class PlayerController extends ChangeNotifier {
     _tick = recording.snapshots.first.tick.toDouble();
   }
 
-  final PresentationRecording recording;
+  static const liveLagSeconds = 1.0;
+
+  final RecordingView recording;
   VectorContent _content;
   RacePreparer _preparer;
   double _tick = 0;
@@ -55,7 +61,38 @@ class PlayerController extends ChangeNotifier {
 
   PresentationSnapshot get snapshot => snapshots[index];
 
-  bool get atEnd => _tick >= lastTick;
+  bool get live => recording.live;
+
+  /// Newest position playback may show now.
+  double get playableTick {
+    if (!live) return lastTick.toDouble();
+    return (lastTick - _lagTicks).clamp(
+      firstTick.toDouble(),
+      lastTick.toDouble(),
+    );
+  }
+
+  double get _lagTicks => liveLagSeconds * 1e6 / begin.tickDurationUs;
+
+  /// Playback is at the newest position it may show.
+  bool get atEdge => _tick >= playableTick;
+
+  /// Playing a live recording close to its edge. The edge moves in steps as
+  /// snapshots arrive, so playback within one more lag of it still counts.
+  bool get followingLive =>
+      live && _playing && _tick >= playableTick - _lagTicks;
+
+  bool get atEnd => !live && _tick >= lastTick;
+
+  /// Tells listeners that the recording grew. Playback position is kept.
+  void recordingChanged() => notifyListeners();
+
+  /// Jumps to the newest playable position and plays on from there.
+  void goLive() {
+    _tick = playableTick;
+    _playing = true;
+    notifyListeners();
+  }
 
   /// Changes theme or glyphs; the static layers are prepared again.
   set content(VectorContent value) {
@@ -102,7 +139,11 @@ class PlayerController extends ChangeNotifier {
   void advance(Duration elapsed) {
     if (!_playing) return;
     final ticks = elapsed.inMicroseconds * _speed / begin.tickDurationUs;
-    _tick = (_tick + ticks).clamp(firstTick.toDouble(), lastTick.toDouble());
+    final limit = playableTick;
+    // Waiting at the live edge is not the end: keep playing as frames arrive.
+    _tick = _tick >= limit
+        ? _tick
+        : (_tick + ticks).clamp(firstTick.toDouble(), limit);
     if (atEnd) _playing = false;
     notifyListeners();
   }
@@ -113,12 +154,14 @@ class PlayerController extends ChangeNotifier {
     final i = index;
     final atSnapshot = snapshots[i].tick == _tick;
     final target = direction > 0 ? i + 1 : (atSnapshot ? i - 1 : i);
-    _tick = snapshots[target.clamp(0, snapshots.length - 1)].tick.toDouble();
+    final next = snapshots[target.clamp(0, snapshots.length - 1)].tick
+        .toDouble();
+    _tick = next.clamp(firstTick.toDouble(), playableTick);
     notifyListeners();
   }
 
   void seek(double tick) {
-    _tick = tick.clamp(firstTick.toDouble(), lastTick.toDouble());
+    _tick = tick.clamp(firstTick.toDouble(), playableTick);
     notifyListeners();
   }
 }

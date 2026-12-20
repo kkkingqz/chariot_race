@@ -31,7 +31,7 @@
     "forbiddenRuntimeDependencies": ["Unreal Engine", "DuckDB", "Lua", "CLI", "JSON/JSON5 adapter", "Workbench", "world systems", "filesystem", "wall-clock", "presentation (race_presentation, adapters, viewer)"]
   },
   "presentation": {
-    "status": "V4-flutter-viewer-app",
+    "status": "V5-live-mode",
     "protocol": "race-presentation",
     "schemaVersion": 1,
     "decisions": ["docs/architecture/adr/0005-presentation-boundary.md", "docs/architecture/adr/0006-flutter-viewer-host.md"],

@@ -75,5 +75,22 @@ if(BUILD_TESTING)
                 -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/presentation/scripted_demo.jsonl
                 -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/present-demo.jsonl
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_demo_golden.cmake)
+        # Pacing changes timing only, never the bytes of the stream.
+        add_test(NAME cli-present-demo-paced-golden
+            COMMAND ${CMAKE_COMMAND}
+                -DRACE_CLI=$<TARGET_FILE:race-cli>
+                -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/presentation/scripted_demo.jsonl
+                -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/present-demo-paced.jsonl
+                -DPACE=1000
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_demo_golden.cmake)
+        add_test(NAME cli-present-demo-bad-pace COMMAND race-cli present-demo --pace fast)
+        set_tests_properties(cli-present-demo-bad-pace PROPERTIES WILL_FAIL TRUE)
+        if(NOT WIN32)
+            # A reader that leaves early must not kill or fail the host.
+            add_test(NAME cli-present-demo-closed-reader
+                COMMAND ${CMAKE_COMMAND}
+                    -DRACE_CLI=$<TARGET_FILE:race-cli>
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_demo_closed_reader.cmake)
+        endif()
     endif()
 endif()

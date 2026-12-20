@@ -21,10 +21,20 @@ flutter pub get
 cd apps/race_viewer
 flutter run -d linux                      # встроенный демо-поток
 flutter run -d linux -a path/to/race.jsonl
+flutter run -d linux -a --run -a path/to/race-cli -a present-demo -a --pace -a 1   # живой режим
 flutter build linux --release             # build/linux/x64/release/bundle/race_viewer
 ```
 
 Свой поток: `race-cli present-demo --out demo.jsonl`, затем открыть его кнопкой с папкой или передать аргументом.
+
+Живой режим (собранное приложение):
+
+```sh
+race_viewer --run path/to/race-cli present-demo --pace 1   # просмотрщик запускает CLI сам
+path/to/race-cli present-demo --pace 1 | race_viewer --stdin
+```
+
+Пока поток идёт, воспроизведение держится на 1 секунду позади последнего снимка, чтобы следующий уже был под рукой. Метка «в эфире» значит, что просмотр идёт у края; «к эфиру» — кнопка, которая возвращает к нему. Если поток оборвался без кадра `end`, внизу появляется пометка об этом. Закрытый просмотрщик не роняет CLI: тот пишет `write_failed` в stderr и выходит с кодом 0.
 
 Управление: пробел — играть/пауза, ← → — соседний снимок, F — вписать в окно, колесо — масштаб вокруг курсора, перетаскивание — сдвиг, кнопка темы переключает светлую и тёмную «Арену».
 

@@ -152,6 +152,13 @@ std::string_view toString(race::ControlMode value) noexcept {
     return "unknown";
 }
 
+std::uint64_t pacingDelayMicroseconds(std::uint64_t previousTick, std::uint64_t tick,
+                                      std::uint32_t tickDurationUs, double speed) noexcept {
+    if (!(speed > 0) || !std::isfinite(speed) || tick <= previousTick) return 0;
+    const double micros = static_cast<double>(tick - previousTick) * tickDurationUs / speed;
+    return micros >= 1e15 ? 1'000'000'000'000'000ULL : static_cast<std::uint64_t>(micros);
+}
+
 PresentationBegin makeBegin(const race::RaceInput& input, Scope scope) {
     PresentationBegin frame;
     frame.raceId = input.raceId;

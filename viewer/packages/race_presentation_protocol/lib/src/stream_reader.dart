@@ -1,5 +1,6 @@
 import 'frame_parser.dart';
 import 'frames.dart';
+import 'recording_view.dart';
 
 /// Why the reader set a well-formed frame aside without an error.
 enum DropReason {
@@ -163,7 +164,7 @@ final class PresentationStreamReader {
 }
 
 /// A whole stream read into memory, for file replay.
-final class PresentationRecording {
+final class PresentationRecording implements RecordingView {
   PresentationRecording._({
     required this.begin,
     required this.snapshots,
@@ -212,15 +213,26 @@ final class PresentationRecording {
     );
   }
 
+  @override
   final PresentationBegin? begin;
+  @override
   final List<PresentationSnapshot> snapshots;
+  @override
   final List<PresentationEffect> effects;
+  @override
   final PresentationEnd? end;
 
   /// Well-formed frames set aside (stale revision or sequence, unknown crew).
+  @override
   final int dropped;
+  @override
   final ProtocolException? error;
 
+  /// A recording read to its last line never grows.
+  @override
+  bool get live => false;
+
+  @override
   bool get truncated => error == null && end == null;
   bool get ok => error == null && begin != null;
 }

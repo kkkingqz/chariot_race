@@ -124,6 +124,13 @@ struct FrameIssue {
 [[nodiscard]] std::string_view toString(race::SectionKind value) noexcept;
 [[nodiscard]] std::string_view toString(race::ControlMode value) noexcept;
 
+// Wall-clock pause a live host may take before showing a snapshot at [tick]
+// after one at [previousTick], so that the race plays at [speed] times real
+// time. Pure arithmetic: the host owns the clock, the race never sees it.
+// Returns 0 for speed <= 0 (as fast as possible) or a tick not after the last.
+[[nodiscard]] std::uint64_t pacingDelayMicroseconds(std::uint64_t previousTick, std::uint64_t tick,
+                                                    std::uint32_t tickDurationUs, double speed) noexcept;
+
 // Projection of a valid RaceInput: track and crews, crews ordered by crewId.
 [[nodiscard]] PresentationBegin makeBegin(const race::RaceInput& input, Scope scope = Scope::public_view);
 

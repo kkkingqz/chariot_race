@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -24,7 +26,7 @@ class RaceViewerApp extends StatelessWidget {
 
   static final _defaultDark = ValueNotifier<bool>(false);
 
-  final PresentationRecording recording;
+  final RecordingView recording;
   final String sourceName;
   final GlyphCatalog glyphs;
   final OpenStream? openStream;
@@ -69,7 +71,7 @@ class ViewerScreen extends StatefulWidget {
     this.openStream,
   });
 
-  final PresentationRecording recording;
+  final RecordingView recording;
   final String sourceName;
   final GlyphCatalog glyphs;
   final OpenStream? openStream;
@@ -81,7 +83,7 @@ class ViewerScreen extends StatefulWidget {
 
 class _ViewerScreenState extends State<ViewerScreen>
     with SingleTickerProviderStateMixin {
-  late PresentationRecording _recording = widget.recording;
+  late RecordingView _recording = widget.recording;
   late String _sourceName = widget.sourceName;
   PlayerController? _player;
   late final Ticker _ticker;
@@ -97,14 +99,38 @@ class _ViewerScreenState extends State<ViewerScreen>
     _load(_recording, _sourceName);
   }
 
-  void _load(PresentationRecording recording, String name) {
+  void _load(RecordingView recording, String name) {
     _player?.dispose();
+    _player = null;
+    final previous = _recording;
+    if (previous is LiveRecording) {
+      previous.removeListener(_recordingGrew);
+      if (!identical(previous, recording)) unawaited(previous.close());
+    }
     _recording = recording;
     _sourceName = name;
     _camera = null;
-    _player = recording.ok && recording.snapshots.isNotEmpty
-        ? (PlayerController(recording, _content)..addListener(_changed))
-        : null;
+    if (recording is LiveRecording) recording.addListener(_recordingGrew);
+    _ensurePlayer();
+  }
+
+  /// A player needs begin and one snapshot; a live stream may not have them yet.
+  void _ensurePlayer() {
+    if (_player != null ||
+        _recording.begin == null ||
+        _recording.snapshots.isEmpty) {
+      return;
+    }
+    _player = PlayerController(_recording, _content)..addListener(_changed);
+    if (_recording.live) _player!.play();
+  }
+
+  void _recordingGrew() {
+    if (!mounted) return;
+    setState(() {
+      _ensurePlayer();
+      _player?.recordingChanged();
+    });
   }
 
   VectorContent get _content => VectorContent(
@@ -124,6 +150,12 @@ class _ViewerScreenState extends State<ViewerScreen>
   void dispose() {
     _ticker.dispose();
     _player?.dispose();
+    final recording = _recording;
+    if (recording is LiveRecording) {
+      recording.removeListener(_recordingGrew);
+      // Stops reading only; the race host plays on (ADR-0005).
+      unawaited(recording.close());
+    }
     super.dispose();
   }
 
@@ -196,6 +228,8 @@ class _ViewerScreenState extends State<ViewerScreen>
     final error = _recording.error;
     final text = error != null
         ? 'Поток не читается: ${error.code.wire}${error.field.isEmpty ? '' : ' (${error.field})'}: ${error.message}'
+        : _recording.live
+        ? 'Жду первые кадры потока…'
         : 'В потоке нет снимков.';
     return Center(
       child: Padding(padding: const EdgeInsets.all(24), child: Text(text)),
@@ -246,8 +280,10 @@ class _ViewerScreenState extends State<ViewerScreen>
       SessionStatus.faulted => 'сбой',
       SessionStatus.aborted => 'прерван',
     };
+    final error = _recording.error;
     final notes = [
       if (_recording.truncated) 'поток оборван',
+      if (error != null) 'ошибка потока: ${error.code.wire}',
       if (_recording.dropped > 0) 'отброшено кадров: ${_recording.dropped}',
     ];
     return SafeArea(
@@ -294,6 +330,21 @@ class _ViewerScreenState extends State<ViewerScreen>
                 onChanged: player.seek,
               ),
             ),
+            if (player.live)
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: ActionChip(
+                  key: const Key('live'),
+                  avatar: const Icon(
+                    Icons.circle,
+                    color: Color(0xFFC5221F),
+                    size: 12,
+                  ),
+                  label: Text(player.followingLive ? 'в эфире' : 'к эфиру'),
+                  tooltip: 'Перейти к последним кадрам',
+                  onPressed: player.goLive,
+                ),
+              ),
             Text(
               key: const Key('clock'),
               '${player.seconds.toStringAsFixed(1)} с · тик ${snapshot.tick} · $status'

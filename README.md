@@ -34,9 +34,10 @@ ctest --test-dir build --output-on-failure
 ./build/race-cli --help
 ./build/race-cli validate-demo
 ./build/race-cli present-demo --out demo.jsonl
+./build/race-cli present-demo --pace 1     # в темпе заезда, для живого просмотра
 ```
 
-`present-demo` пишет поток визуализации [race-presentation/1](docs/contracts/PRESENTATION.md) по заранее написанному сценарию (это не симуляция заезда).
+`present-demo` пишет поток визуализации [race-presentation/1](docs/contracts/PRESENTATION.md) по заранее написанному сценарию (это не симуляция заезда). С `--pace N` кадры выходят в темпе заезда, ускоренного в N раз; так их читает [просмотрщик](viewer/README.md) в живом режиме.
 
 Для multi-config генераторов (например Visual Studio) добавить `--config Debug` к build, `-C Debug` к ctest. Путь бинарника обычно `build/Debug/race-cli.exe`.
 
