@@ -1,0 +1,2 @@
+# Fixtures
+Synthetic P0 input, not balanced racing content. demo_input.hpp is compiled by tests/CLI; minimal_race_input.json represents its category-one input, ready for future file adapter, not loaded today. The 1/2/4-horse C++ variants test the category contract. New fixtures should state intended scenario and assumptions; later add minimal deterministic track/action examples, boundary cases and seed series as P1–P6 progress.

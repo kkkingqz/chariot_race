@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "raceId": "demo.race",
+  "rulesetId": "p0.contract-only",
+  "rulesetVersion": 1,
+  "seed": 42,
+  "tickDurationUs": 100000,
+  "maxTicks": 12000,
+  "category": 1,
+  "track": {
+    "trackId": "demo.track",
+    "laps": 2,
+    "sections": [
+      {"sectionId": "straight.a", "kind": "straight", "lengthMeters": 100, "laneCount": 2},
+      {"sectionId": "turn.a", "kind": "turn", "lengthMeters": 60, "laneCount": 2},
+      {"sectionId": "straight.b", "kind": "straight", "lengthMeters": 100, "laneCount": 2},
+      {"sectionId": "turn.b", "kind": "turn", "lengthMeters": 60, "laneCount": 2}
+    ]
+  },
+  "characters": [
+    {"characterId": "driver.1", "role": "driver", "currentStamina": 85, "maxStamina": 100},
+    {"characterId": "horse.1.1", "role": "horse", "currentStamina": 90, "maxStamina": 110},
+    {"characterId": "driver.2", "role": "driver", "currentStamina": 85, "maxStamina": 100},
+    {"characterId": "horse.2.1", "role": "horse", "currentStamina": 90, "maxStamina": 110}
+  ],
+  "crews": [
+    {"crewId": "crew.1", "driverId": "driver.1", "horseIds": ["horse.1.1"], "startLane": 0, "frameTypeId": "frame.demo", "runningGearTypeId": "gear.demo", "harnessTypeId": "harness.demo", "controlMode": "automatic"},
+    {"crewId": "crew.2", "driverId": "driver.2", "horseIds": ["horse.2.1"], "startLane": 1, "frameTypeId": "frame.demo", "runningGearTypeId": "gear.demo", "harnessTypeId": "harness.demo", "controlMode": "automatic"}
+  ]
+}

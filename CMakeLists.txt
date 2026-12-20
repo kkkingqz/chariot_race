@@ -1,0 +1,43 @@
+cmake_minimum_required(VERSION 3.20)
+project(ChariotRaceSimulation VERSION 0.1.0 LANGUAGES CXX)
+
+option(RACE_BUILD_CLI "Build standalone command-line host" ON)
+include(CTest)
+
+add_library(race_core STATIC src/core/validate.cpp)
+add_library(chariot::race_core ALIAS race_core)
+target_include_directories(race_core PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_compile_features(race_core PUBLIC cxx_std_20)
+set_target_properties(race_core PROPERTIES CXX_EXTENSIONS OFF)
+
+function(race_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+race_warnings(race_core)
+
+if(RACE_BUILD_CLI)
+    add_executable(race-cli apps/race_cli/main.cpp)
+    target_link_libraries(race-cli PRIVATE chariot::race_core)
+    target_include_directories(race-cli PRIVATE fixtures)
+    race_warnings(race-cli)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(race-contract-tests tests/contracts_test.cpp)
+    target_link_libraries(race-contract-tests PRIVATE chariot::race_core)
+    target_include_directories(race-contract-tests PRIVATE fixtures)
+    race_warnings(race-contract-tests)
+    add_test(NAME contract-validation COMMAND race-contract-tests)
+    if(RACE_BUILD_CLI)
+        add_test(NAME cli-help COMMAND race-cli --help)
+        add_test(NAME cli-validate-demo COMMAND race-cli validate-demo)
+        add_test(NAME cli-unsupported COMMAND race-cli run)
+        set_tests_properties(cli-unsupported PROPERTIES WILL_FAIL TRUE)
+    endif()
+endif()

@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 1,
+  "moduleId": "chariot.race",
+  "contractVersion": 1,
+  "status": "P0-contract-scaffold",
+  "scope": "one race as an isolated nested simulation",
+  "implementedOperations": [
+    {"id": "race.validate_input", "kind": "function", "reads": ["RaceInput"], "writes": [], "implementation": "race_core"}
+  ],
+  "plannedOperations": [
+    {"id": "race.create", "kind": "command", "reads": ["RaceInput"], "writes": ["RaceSession"]},
+    {"id": "race.advance", "kind": "command", "reads": ["RaceInput", "RaceSession"], "writes": ["RaceSession", "RaceEvent"]},
+    {"id": "race.submit", "kind": "command", "reads": ["RaceSession", "RaceCommand"], "writes": ["RaceSession"]},
+    {"id": "race.view", "kind": "query", "reads": ["RaceSession"], "writes": []},
+    {"id": "race.outcome", "kind": "query", "reads": ["RaceSession"], "writes": []},
+    {"id": "race.events", "kind": "query", "reads": ["RaceEvent"], "writes": []}
+  ],
+  "ownership": {
+    "ownedAtRuntimePlanned": ["RaceSession.progress", "RaceSession.speed", "RaceSession.actorStamina", "RaceSession.localEffects", "RaceSession.componentCondition", "RaceSession.intent", "RaceSession.time", "RaceEvent", "RaceOutcome"],
+    "immutableInputs": ["RaceInput"],
+    "externalOwners": ["Character", "Relationship", "Desire", "School", "Assignment", "RaceDay", "EquipmentDefinitions", "InjuryHistory", "SportRating", "Economy", "PublicStory", "SchoolMemory"]
+  },
+  "dependencyPolicy": {
+    "target": "race_core",
+    "allowedPublicIncludePrefix": "chariot/race/",
+    "allowedSystemHeaders": ["cmath", "cstddef", "cstdint", "map", "set", "string", "string_view", "utility", "vector"],
+    "forbiddenRuntimeDependencies": ["Unreal Engine", "DuckDB", "Lua", "CLI", "JSON/JSON5 adapter", "Workbench", "world systems", "filesystem", "wall-clock"]
+  },
+  "evidence": {
+    "implementedContract": "include/chariot/race/contracts.hpp",
+    "validationTests": "tests/contracts_test.cpp",
+    "plannedPublicAPI": "docs/contracts/RACE_API.md",
+    "externalIntegration": "docs/contracts/WORLD_INTEGRATION.md",
+    "experiment": "docs/experiment/CHARTER.md",
+    "targetArchitecture": "docs/architecture/TARGET_ARCHITECTURE.md"
+  }
+}

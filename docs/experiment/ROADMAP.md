@@ -1,0 +1,24 @@
+# Implementation roadmap
+
+Start from P0, smallest testable increment. Phase docs introduce hypotheses, not pre-authorised changes to GDD. Each phase has acceptance criteria and explicitly deferred items.
+
+| Phase | Work | Exit gate |
+|---|---|---|
+| P0 Contracts | Scope/ownership/DTO, IDs, errors, input validation, test fixture, build; propose clock/numeric model | Core-only build; input checks, documented assumptions. Review contract before P1 |
+| P1 Functional minimal race | One static track, scripted intent, one-horse multiple crews, fixed ticks, position & speed, section / lap / finish, timeout/fault distinction, initial file adapter | Valid race finishes; ordering/time correct; replay under same build; no UE/DB |
+| P2 Spatial competition | Lateral movement, widths and line length on bends, pass/obstacle/contact via swept movement, concurrent resolution | Controlled pass/contact, geometry properties, no entry traversal advantage, timestep sensitivity |
+| P3 Dynamic performance | Attr/skill/equipment formulas, Stamina use/effects, weak-link and load; small parameter sweep | Predicted directional sensitivity in controlled fixtures; not always maximum speed optimal |
+| P4 Decisions | GDD hard requirements, primary/secondary factors, local horse intents, reference policies, events/trace, 2/4 horse crews, player driver/direct commands & staff signals | Live/autorace parity, explicit refused action, understandable causality, alternate policy |
+| P5 Consequences | Damage of frame, running gear, harness; injury & local consequences, withdrawal, outcome facts | Injury affects current race; DNF and facts recoverable without telemetry; no repeated injury roll |
+| P6 Inspect / integrate | JSON/JSON5 scenario adapter polish, batch, replay/checkpoint, Workbench or thin visualizer; fake world snapshot/reserve/commit adapter | pause/step/batch parity, replay/resume, idempotency and rollback tests |
+| P7 Review | Candidate Lua policy adapter; replace policy, review extracted primitives and scale limits | No core change for compatible policy, documented lessons and boundaries for target framework |
+
+Do not assume all P0 open questions solved by scaffolding. Detailed action catalog, physical parameters, injury math, numeric profile, tie/swept ordering and canonical digest need specs/tests as introduced. No generic Formula/Trigger framework in P0. Use named pure C++ calculations and local staged reactions until actual reusable requirement is demonstrated.
+
+## Next practical tickets (P0 → P1)
+- [ ] Agree on minimal public profile; decide units, IDs, ruleset/version, track constraints and exact start grid.
+- [ ] Specify position/reference distance and crossing/finish timing, numerical tolerance.
+- [ ] Add RaceSession lifecycle and immutable validated input; scripted policy (no NPC psychology yet).
+- [ ] Write deterministic one-horse straight and track loops before broader dynamics.
+- [ ] Add one filesystem scenario adapter with version validation; keep parser outside core.
+- [ ] Add structured events/outcome, timeout faults, tick budget test; report actual evidence.
