@@ -40,8 +40,11 @@ std::vector<ValidationIssue> validateInjuryCatalog(const InjuryCatalog& catalog)
         if (d.severity < 1 || d.severity > 5) add(field + ".severity", "must be 1..5");
         if (!std::isfinite(d.minRisk) || d.minRisk < 0.0 || d.minRisk > 1.0) add(field + ".minRisk", "must be 0..1");
         if (d.roles.empty()) add(field + ".roles", "at least one role");
-        for (const auto r : d.roles)
+        std::set<ActorRole> seen;
+        for (const auto r : d.roles) {
             if (r != ActorRole::driver && r != ActorRole::horse) add(field + ".roles", "unknown role");
+            else if (!seen.insert(r).second) add(field + ".roles", "role listed twice");
+        }
         for (const auto& [v, name] : {std::pair{d.speedFactor, ".speedFactor"}, {d.handlingFactor, ".handlingFactor"}})
             if (!std::isfinite(v) || v < 0.05 || v > 1.0) add(field + name, "must be 0.05..1");
         if (!std::isfinite(d.pain) || d.pain < 0.0 || d.pain > 100.0) add(field + ".pain", "must be 0..100");

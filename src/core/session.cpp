@@ -540,8 +540,8 @@ void RaceSession::contact(std::size_t hitter, std::size_t hit, ContactKind kind,
     a.tickSeverity = std::max(a.tickSeverity, severity);
     b.tickSeverity = std::max(b.tickSeverity, severity);
     // Injuries and component failures are resolved at the end of the tick.
-    if (!a.wreck) harm_.push_back({hitter, false, false, InjuryCause::contact, severity, a.speed, 3.0, incident});
-    if (!b.wreck) harm_.push_back({hit, false, false, InjuryCause::contact, severity, b.speed, 3.0, incident});
+    if (!a.wreck) harm_.push_back({hitter, false, InjuryCause::contact, severity, a.speed, 3.0, incident});
+    if (!b.wreck) harm_.push_back({hit, false, InjuryCause::contact, severity, b.speed, 3.0, incident});
     if (!a.wreck) wearComponents(a, kind, true, severity);
     if (!b.wreck) wearComponents(b, kind, false, severity);
     if (a.status == CrewStatus::racing)
@@ -592,10 +592,9 @@ void RaceSession::maybeLoseControl(std::size_t index, std::size_t other, Contact
 }
 
 void RaceSession::wreckCrew(std::size_t index, const char* reason, std::uint64_t incident, std::int64_t atUs,
-                            CrewStatus status, DnfReason dnf, bool harm) {
+                            CrewStatus status, DnfReason dnf, bool harm, double severity) {
     auto& crew = crews_[index];
-    if (harm)
-        harm_.push_back({index, false, false, InjuryCause::wreck, crew.controlSeverity, crew.speed, 3.0, incident});
+    if (harm) harm_.push_back({index, false, InjuryCause::wreck, severity, crew.speed, 3.0, incident});
     crew.status = status;
     crew.dnfReason = dnf;
     crew.pendingAggression.reset();
@@ -1317,7 +1316,7 @@ bool RaceSession::tick() {
         markTouching(touching, r.follower, r.leader, r.lane);
     }
     for (const auto i : narrowWrecks) {
-        if (crews_[i].status == CrewStatus::racing) wreckCrew(i, "narrow", ++incidents_, t1Us);
+        if (crews_[i].status == CrewStatus::racing) wreckCrew(i, "narrow", ++incidents_, t1Us, CrewStatus::dnf, DnfReason::wreck, true, 0.0);
     }
     // Loss of control that has run its time: ControlRecovery for each, then
     // RegainLane. Crews regaining in the same tick are judged where they will
@@ -1334,7 +1333,7 @@ bool RaceSession::tick() {
         check.severityMps = crew.controlSeverity;
         check.lostForUs = t1Us - crew.controlLostAtUs;
         if (checks_->controlRecovery(check).outcome == ControlRecoveryOutcome::wreck)
-            wreckCrew(i, "control", crew.controlIncident, t1Us);
+            wreckCrew(i, "control", crew.controlIncident, t1Us, CrewStatus::dnf, DnfReason::wreck, true, crew.controlSeverity);
         else
             regaining.push_back(i);
     }
@@ -1401,12 +1400,15 @@ bool RaceSession::tick() {
         emit(event);
     }
 
+    // Injuries and component failures of this tick (P5). Before the touch maps
+    // are merged: a wreck made here marks the crews inside its footprint, so
+    // that overlap is not counted again next tick.
+    resolveHarm(t1Us);
+
     for (const auto& [key, counters] : sideTouching_) touching.emplace(key, counters);
     touching_ = std::move(touching);
 
-    // Stage 7b: injuries and component failures of this tick (P5), then race
-    // states (RaceStateUpdate formula).
-    resolveHarm(t1Us);
+    // Stage 7b: race states (RaceStateUpdate formula).
     updateRaceStates();
 
     const bool anyRacing = std::any_of(crews_.begin(), crews_.end(),
@@ -1502,7 +1504,7 @@ DecisionSituation RaceSession::situationFor(const Crew& crew, std::size_t actorI
         {"rival_beside", 0.0},
     };
     const auto beside = rivalBeside(crew);
-    if (beside) out.situation["rival_beside"] = 1.0;
+    if (beside && !crew.toLane) out.situation["rival_beside"] = 1.0;
     // Relationship toward the driver of the close rival ahead, else behind.
     const std::optional<std::size_t> rival = near.ahead && near.aheadGap && *near.aheadGap <= rivalCloseMeters
                                                  ? near.ahead
@@ -1624,7 +1626,9 @@ bool RaceSession::decide(std::int64_t t0Us) {
         const double wanted = std::isfinite(intent.targetSpeedMps) ? std::clamp(intent.targetSpeedMps, 0.0, rules_.maxSpeedMps) : 0.0;
         if (crew.toLane) intent.laneChange.reset();
         if (intent.aggression && (!context.rivalBesideSide || intent.aggression->side != *context.rivalBesideSide ||
-                                  (intent.aggression->act == AggressionAct::cut && !intent.laneChange)))
+                                  (intent.aggression->act == AggressionAct::cut &&
+                                   (!intent.laneChange || intent.laneChange->direction != intent.aggression->side ||
+                                    intent.laneChange->mode != LaneChangeMode::forced))))
             intent.aggression.reset();  // Only against the crew alongside, and a cut only with its change.
         const bool risky = (intent.laneChange && intent.laneChange->mode == LaneChangeMode::forced) ||
                            intent.aggression.has_value();
@@ -1776,7 +1780,7 @@ void RaceSession::resolveAggression(std::int64_t t0Us) {
         event.crewId = crew.crewId;
         event.otherCrewId = target.crewId;
         event.lap = crew.lap;
-        event.lane = target.lane;
+        event.lane = static_cast<std::uint32_t>(static_cast<std::int64_t>(crew.lane) + act.side);
         event.incidentId = incident;
         event.actorId = actors_[crew.driver].characterId;
         event.reason = act.act == AggressionAct::press ? (lands ? "press" : "press_avoided")
@@ -1803,7 +1807,7 @@ void RaceSession::resolveAggression(std::int64_t t0Us) {
             };
             hit(target.driver);
             for (const auto h : target.horses) hit(h);
-            harm_.push_back({j, false, true, InjuryCause::strike, 0.0, target.speed, strength, incident});
+            harm_.push_back({j, true, InjuryCause::strike, 0.0, target.speed, strength, incident});
         }
     }
 }
@@ -1833,11 +1837,11 @@ void RaceSession::resolveHarm(std::int64_t atUs) {
                 event.reason = name;
                 event.incidentId = harm.incident;
                 emit(event);
-                wreckCrew(harm.crew, "component", harm.incident, atUs, CrewStatus::dnf, DnfReason::componentFailure);
+                wreckCrew(harm.crew, "component", harm.incident, atUs, CrewStatus::dnf, DnfReason::componentFailure, true,
+                          harm.severity);
                 break;
             }
         }
-        if (harm.wearOnly) continue;
         if (harm.driverOnly) {
             injure(harm.crew, crew.driver, harm, atUs);
         } else {
@@ -1851,7 +1855,10 @@ void RaceSession::resolveHarm(std::int64_t atUs) {
 void RaceSession::injure(std::size_t crewIndex, std::size_t actorIndex, const Harm& harm, std::int64_t atUs) {
     auto& crew = crews_[crewIndex];
     auto& actor = actors_[actorIndex];
-    if (actor.dead) return;
+    // A crew that finished or withdrew this tick is out of harm's way.
+    if (actor.dead || crew.status == CrewStatus::finished || crew.status == CrewStatus::withdrawn) return;
+    // NaN counts as no risk; an infinite answer as the largest one.
+    auto sane = [](double v) { return std::isnan(v) ? 0.0 : std::clamp(v, 0.0, 1e6); };
     InjuryRiskInput risk;
     risk.actor = &actor.profile;
     risk.cause = harm.cause;
@@ -1865,7 +1872,7 @@ void RaceSession::injure(std::size_t crewIndex, std::size_t actorIndex, const Ha
     check.actorId = actor.characterId;
     check.role = actor.profile.role;
     check.cause = harm.cause;
-    check.risk = std::isfinite(r) ? std::max(0.0, r) : 0.0;
+    check.risk = sane(r);
     check.catalog = injuryCatalog_.get();
     const auto answer = checks_->injury(check);
     if (!answer.injuryId) return;
@@ -1873,8 +1880,10 @@ void RaceSession::injure(std::size_t crewIndex, std::size_t actorIndex, const Ha
     if (!injury || std::find(injury->roles.begin(), injury->roles.end(), actor.profile.role) == injury->roles.end())
         return;  // Not an injury this actor can take: ignored.
     actor.injuries.push_back({injury->injuryId, injury->severity});
-    actor.speedFactor *= injury->speedFactor;
-    actor.handlingFactor *= injury->handlingFactor;
+    // Injuries compound, but a crew that is not incapacitated keeps moving.
+    constexpr double injuryFloor = 0.2;
+    actor.speedFactor = std::max(injuryFloor, actor.speedFactor * injury->speedFactor);
+    actor.handlingFactor = std::max(injuryFloor, actor.handlingFactor * injury->handlingFactor);
     actor.states.pain = std::clamp(actor.states.pain + injury->pain, 0.0, 100.0);
     injuryFacts_.push_back({actor.characterId, crew.crewId, injury->injuryId, injury->severity, harm.incident, tick_});
     RaceEvent event;
@@ -1900,7 +1909,7 @@ void RaceSession::injure(std::size_t crewIndex, std::size_t actorIndex, const Ha
     fatal.actorId = actor.characterId;
     fatal.role = actor.profile.role;
     const double score = formulas_->fatalityRisk(chain);
-    fatal.score = std::isfinite(score) ? score : 0.0;
+    fatal.score = sane(score);
     const bool dies = checks_->fatalOutcome(fatal).fatal;
     if (dies) {
         actor.dead = true;
@@ -1921,7 +1930,7 @@ void RaceSession::injure(std::size_t crewIndex, std::size_t actorIndex, const Ha
     if (crew.status == CrewStatus::racing)
         wreckCrew(crewIndex, "injury", harm.incident, atUs, CrewStatus::incapacitated,
                   dies ? DnfReason::death : DnfReason::injury, false);
-    else if (crew.status == CrewStatus::dnf && crew.dnfReason != DnfReason::death && dies)
+    else if (dies && (crew.status == CrewStatus::dnf || crew.status == CrewStatus::incapacitated))
         crew.dnfReason = DnfReason::death;
 }
 
