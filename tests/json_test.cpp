@@ -80,8 +80,7 @@ int main() {
               r.crewLengthMeters == defaults.crewLengthMeters && r.startRowGapMeters == defaults.startRowGapMeters &&
               r.followGapMeters == defaults.followGapMeters && r.finishTieUs == defaults.finishTieUs &&
               r.laneChangeDurationUs == defaults.laneChangeDurationUs &&
-              r.laneChangeFailSpeedFactor == defaults.laneChangeFailSpeedFactor &&
-              r.decisionRetryUs == defaults.decisionRetryUs && r.sideContactSeverityMps == defaults.sideContactSeverityMps && r.minContactSeverityMps == defaults.minContactSeverityMps && r.contactSpeedFactorHitter == defaults.contactSpeedFactorHitter && r.contactSpeedFactorHit == defaults.contactSpeedFactorHit && r.controlLossSpeedFactor == defaults.controlLossSpeedFactor && r.wreckLengthMeters == defaults.wreckLengthMeters && r.obstacleLookaheadMeters == defaults.obstacleLookaheadMeters, "baseline file equals Ruleset defaults");
+              r.decisionRetryUs == defaults.decisionRetryUs && r.minContactSeverityMps == defaults.minContactSeverityMps && r.wreckLengthMeters == defaults.wreckLengthMeters && r.obstacleLookaheadMeters == defaults.obstacleLookaheadMeters, "baseline file equals Ruleset defaults");
     }
     check(rejectsAt(json::parseRuleset("{\"rulesetId\":\"x\",\"rulesetVersion\":1,\"crewLengthMeters\":[1,2]}"),
                     "/crewLengthMeters"), "crew lengths need three values");

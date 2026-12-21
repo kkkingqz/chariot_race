@@ -227,7 +227,7 @@ Parsed<Ruleset> parseRuleset(std::string_view text) {
     if (r.object(*doc, "", {"$comment", "rulesetId", "rulesetVersion", "maxSpeedMps", "accelerationMps2", "brakingMps2",
                             "cornerLateralAccelMps2", "crewLengthMeters", "startRowGapMeters", "followGapMeters",
                             "finishTieUs", "laneChangeDurationUs",
-                            "laneChangeFailSpeedFactor", "decisionRetryUs", "sideContactSeverityMps", "minContactSeverityMps", "contactSpeedFactorHitter", "contactSpeedFactorHit", "controlLossSpeedFactor", "wreckLengthMeters", "obstacleLookaheadMeters"})) {
+                            "decisionRetryUs", "minContactSeverityMps", "wreckLengthMeters", "obstacleLookaheadMeters"})) {
         const json& d = *doc;
         r.string(d, "", "rulesetId", rules.rulesetId);
         r.unsignedInt(d, "", "rulesetVersion", rules.rulesetVersion);
@@ -246,13 +246,8 @@ Parsed<Ruleset> parseRuleset(std::string_view text) {
         r.number(d, "", "followGapMeters", rules.followGapMeters);
         r.unsignedInt(d, "", "finishTieUs", rules.finishTieUs);
         r.unsignedInt(d, "", "laneChangeDurationUs", rules.laneChangeDurationUs);
-        r.number(d, "", "laneChangeFailSpeedFactor", rules.laneChangeFailSpeedFactor);
         r.unsignedInt(d, "", "decisionRetryUs", rules.decisionRetryUs);
-        r.number(d, "", "sideContactSeverityMps", rules.sideContactSeverityMps);
         r.number(d, "", "minContactSeverityMps", rules.minContactSeverityMps);
-        r.number(d, "", "contactSpeedFactorHitter", rules.contactSpeedFactorHitter);
-        r.number(d, "", "contactSpeedFactorHit", rules.contactSpeedFactorHit);
-        r.number(d, "", "controlLossSpeedFactor", rules.controlLossSpeedFactor);
         r.number(d, "", "wreckLengthMeters", rules.wreckLengthMeters);
         r.number(d, "", "obstacleLookaheadMeters", rules.obstacleLookaheadMeters);
     }

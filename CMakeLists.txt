@@ -24,6 +24,7 @@ endfunction()
 add_library(race_core STATIC
     src/core/validate.cpp
     src/core/checks.cpp
+    src/core/formulas.cpp
     src/core/rules.cpp
     src/core/random.cpp
     src/core/track_model.cpp

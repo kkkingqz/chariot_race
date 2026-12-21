@@ -6,6 +6,7 @@
 
 #include "chariot/race/checks.hpp"
 #include "chariot/race/contracts.hpp"
+#include "chariot/race/formulas.hpp"
 #include "chariot/race/policy.hpp"
 #include "chariot/race/rules.hpp"
 #include "chariot/race/track_model.hpp"
@@ -46,7 +47,7 @@ struct RaceEvent {
     StableId crewId;                // Empty for race-wide facts.
     StableId sectionId;             // section_entered only.
     std::int32_t lap{};             // Completed laps after the fact.
-    std::optional<std::uint32_t> lane;  // lane_change_*: the target lane; control_lost, crew_wrecked: the lane slid into.
+    std::optional<std::uint32_t> lane;  // lane_change_*: the target lane; control_lost, crew_wrecked: the lane slid into; control_regained: the lane it is in now.
     // lane_change_failed: no_lane, lane_closed, no_room, failed, yielded, braked, lost_merge, contact.
     // contact: side, rear, merge, obstacle. crew_wrecked: control, narrow.
     std::string reason;
@@ -116,6 +117,14 @@ struct StepResult {
 
 class RaceSession;
 
+// The ports a session asks. Only the policy is required; missing checks and
+// formulas mean StubRaceChecks and BaselineFormulas with default settings.
+struct SessionPorts {
+    std::shared_ptr<const ICrewPolicy> policy;
+    std::shared_ptr<const IRaceChecks> checks;
+    std::shared_ptr<const IRaceFormulas> formulas;
+};
+
 struct CreateResult {
     std::unique_ptr<RaceSession> session;
     std::vector<ValidationIssue> issues;  // Nonempty means no session.
@@ -128,6 +137,7 @@ public:
     [[nodiscard]] static CreateResult create(RaceInput input, Ruleset rules,
                                              std::shared_ptr<const ICrewPolicy> policy,
                                              std::shared_ptr<const IRaceChecks> checks = nullptr);
+    [[nodiscard]] static CreateResult create(RaceInput input, Ruleset rules, SessionPorts ports);
 
     // Runs at most maxTicks logical ticks; stops early when completed/faulted.
     StepResult advance(std::uint64_t maxTicks);
@@ -168,7 +178,7 @@ private:
         std::optional<std::uint32_t> driftLane;
         std::int64_t controlLostUntilUs{-1};   // >= 0 while out of control.
         std::uint64_t controlIncident{};
-        double controlTargetSpeed{};           // Speed it falls toward while out of control.
+        double controlSpeedAtLoss{};           // Speed when control was lost.
         std::uint64_t manoeuvres{};            // Lane changes and slides started so far.
         double controlSeverity{};              // Of the contact that cost control.
         std::int64_t controlLostAtUs{};
@@ -181,8 +191,7 @@ private:
         std::optional<std::uint32_t> place;
     };
 
-    RaceSession(RaceInput input, Ruleset rules, std::shared_ptr<const ICrewPolicy> policy,
-                std::shared_ptr<const IRaceChecks> checks);
+    RaceSession(RaceInput input, Ruleset rules, SessionPorts ports);
     void tick();
     void emit(RaceEvent event);
     void emit(EventType type, std::int64_t timeUs, const StableId& crewId,
@@ -204,7 +213,8 @@ private:
     [[nodiscard]] CheckFrame frame(std::int64_t atUs, std::uint64_t incident) const;
     [[nodiscard]] CheckCrew checkCrew(const Crew& crew) const;
     void wreckCrew(std::size_t crew, const char* reason, std::uint64_t incident, std::int64_t atUs);
-    void abortChange(Crew& crew, const char* reason, double speedFactor, std::int64_t atUs);
+    // setback: the crew loses speed by the LaneChangeSetback formula.
+    void abortChange(Crew& crew, const char* reason, bool setback, std::int64_t atUs);
     [[nodiscard]] std::optional<double> obstacleAhead(const Crew& crew) const;
     [[nodiscard]] std::optional<double> obstacleAheadOn(const Crew& crew, std::uint32_t lane) const;
     [[nodiscard]] bool sawDebris(const Crew& crew, const Crew& wreck) const;
@@ -224,6 +234,7 @@ private:
     Ruleset rules_;
     std::shared_ptr<const ICrewPolicy> policy_;
     std::shared_ptr<const IRaceChecks> checks_;
+    std::shared_ptr<const IRaceFormulas> formulas_;
     TrackModel track_;
     std::vector<Crew> crews_;  // Sorted by crewId.
     std::vector<RaceEvent> events_;

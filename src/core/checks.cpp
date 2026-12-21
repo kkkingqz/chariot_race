@@ -42,6 +42,10 @@ ObstacleNoticeAnswer StubRaceChecks::obstacleNotice(const ObstacleNoticeCheck&) 
     return {settings_.obstacleNoticed};
 }
 
+SlideContactAnswer StubRaceChecks::slideContact(const SlideContactCheck&) const {
+    return {settings_.slideContact};
+}
+
 ControlLossAnswer StubRaceChecks::controlLoss(const ControlLossCheck& check) const {
     if (check.severityMps < settings_.controlLossFromSeverityMps) return {};
     ControlLoss loss;

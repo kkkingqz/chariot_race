@@ -555,7 +555,7 @@ void forcedIntoOccupied() {
     const auto contacts = eventsOf(*s, EventType::contact);
     check(!eventsOf(*s, EventType::lane_change_started, "crew.1").empty(), "forced change starts beside a crew");
     check(contacts.size() == 1 && contacts[0].crewId == "crew.1" && contacts[0].otherCrewId == "crew.2" &&
-          contacts[0].reason == "side" && contacts[0].severityMps >= rules.sideContactSeverityMps,
+          contacts[0].reason == "side" && contacts[0].severityMps >= FormulaSettings{}.sideContactTermMps,
           "forced change into an occupied slot is a side contact");
     const auto failed = eventsOf(*s, EventType::lane_change_failed, "crew.1");
     check(!failed.empty() && failed[0].reason == "contact" && s->view().crews[0].lane == 0 &&
@@ -804,6 +804,9 @@ public:
     ObstacleNoticeAnswer obstacleNotice(const ObstacleNoticeCheck& c) const override {
         ++calls["obstacleNotice"]; return stub_.obstacleNotice(c);
     }
+    SlideContactAnswer slideContact(const SlideContactCheck& c) const override {
+        ++calls["slideContact"]; return stub_.slideContact(c);
+    }
     ControlLossAnswer controlLoss(const ControlLossCheck& c) const override {
         ++calls["controlLoss"]; return stub_.controlLoss(c);
     }
@@ -988,21 +991,11 @@ void catchUpIsTimestepStable() {
 void reviewEdgeCases() {
     // A ControlLoss answer far beyond the race is clamped: no overflow, and the
     // crew stays out of control (with its slide) until the tick guard.
-    struct HugeLoss final : IRaceChecks {
-        StubRaceChecks stub{[] { StubCheckSettings s; s.controlLossFromSeverityMps = 0.0; return s; }()};
-        LaneChangeAttemptAnswer laneChangeAttempt(const LaneChangeAttemptCheck& c) const override { return stub.laneChangeAttempt(c); }
-        ForcedSideEntryAnswer forcedSideEntry(const ForcedSideEntryCheck& c) const override { return stub.forcedSideEntry(c); }
-        MergeNoticeAnswer mergeNotice(const MergeNoticeCheck& c) const override { return stub.mergeNotice(c); }
-        MergeChoiceAnswer mergeChoice(const MergeChoiceCheck& c) const override { return stub.mergeChoice(c); }
-        MergeCrewActionAnswer mergeCrewAction(const MergeCrewActionCheck& c) const override { return stub.mergeCrewAction(c); }
-        MergeContestAnswer mergeContest(const MergeContestCheck& c) const override { return stub.mergeContest(c); }
-        MergePullbackAnswer mergePullback(const MergePullbackCheck& c) const override { return stub.mergePullback(c); }
-        NarrowingApproachAnswer narrowingApproach(const NarrowingApproachCheck& c) const override { return stub.narrowingApproach(c); }
-        ObstacleNoticeAnswer obstacleNotice(const ObstacleNoticeCheck& c) const override { return stub.obstacleNotice(c); }
+    struct HugeLoss final : StubRaceChecks {
+        HugeLoss() : StubRaceChecks([] { StubCheckSettings c; c.controlLossFromSeverityMps = 0.0; return c; }()) {}
         ControlLossAnswer controlLoss(const ControlLossCheck&) const override {
             return {ControlLoss{std::numeric_limits<std::int64_t>::max(), DriftSide::outer}};
         }
-        ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& c) const override { return stub.controlRecovery(c); }
     };
     policies::ScriptedPlan forced;
     forced.crews["crew.1"].sectionLane["straight"] = 1;
@@ -1063,6 +1056,87 @@ void reviewEdgeCases() {
     }
     check(!wreckedAt.empty(), "the side debris scenario has a wreck");
     check(!wreckRanIn, "debris is never reported as running into a crew");
+}
+
+void slideAndRegain() {
+    // crew.1 forces into crew.2 once; both lose control and slide (stub: outward
+    // when open). After control returns each is in the lane it slid into.
+    struct OnceForced final : ICrewPolicy {
+        CrewIntent decide(const DecisionContext& c) const override {
+            CrewIntent i;
+            i.targetSpeedMps = 15.0;
+            if (c.tick == 0 && c.crewId == "crew.1") i.laneChange = LaneChangeRequest{1, LaneChangeMode::forced};
+            return i;
+        }
+    };
+    StubCheckSettings settings;
+    settings.controlLossFromSeverityMps = 0.0;
+    settings.wreckFromSeverityMps = 1e9;
+    auto created = RaceSession::create(sideBySide(0, 1, 400.0), {},
+                                       SessionPorts{std::make_shared<OnceForced>(), std::make_shared<StubRaceChecks>(settings), nullptr});
+    auto s = std::move(created.session);
+    if (!s) { check(false, "slide session"); return; }
+    runToEnd(*s);
+    const auto lost = eventsOf(*s, EventType::control_lost);
+    const auto back = eventsOf(*s, EventType::control_regained);
+    bool sameLane = lost.size() == 2 && back.size() == 2;
+    for (std::size_t k = 0; sameLane && k < 2; ++k) sameLane = lost[k].lane && back[k].lane == lost[k].lane;
+    check(sameLane, "after regaining control a crew stays in the lane it slid into");
+    check(s->status() == SessionStatus::completed, "the race completes after the slides");
+
+    // The SlideContact check: three crews side by side; crew.2 slides into
+    // lane 2 where crew.3 runs alongside. When crew.3 gets out of the way
+    // there is no contact with it.
+    auto three = straightTrack(3, 3, 500.0);
+    three.crews[0].startLane = 0; three.crews[0].startRow = 0;
+    three.crews[1].startLane = 1; three.crews[1].startRow = 0;
+    three.crews[2].startLane = 2; three.crews[2].startRow = 0;
+    auto dodge = settings;
+    dodge.slideContact = false;
+    auto withSlides = [&](StubCheckSettings c) {
+        auto r = RaceSession::create(three, {}, SessionPorts{std::make_shared<OnceForced>(),
+                                                             std::make_shared<StubRaceChecks>(c), nullptr});
+        if (r.session) runToEnd(*r.session);
+        return std::move(r.session);
+    };
+    auto hit = withSlides(settings);
+    auto miss = withSlides(dodge);
+    if (!hit || !miss) { check(false, "slide contact sessions"); return; }
+    auto contactsWith3 = [&](const RaceSession& r) {
+        std::size_t n = 0;
+        for (const auto& e : eventsOf(r, EventType::contact)) n += e.otherCrewId == "crew.3" || e.crewId == "crew.3";
+        return n;
+    };
+    check(contactsWith3(*hit) > 0 && contactsWith3(*miss) == 0, "the SlideContact check decides whether a slide touches");
+}
+
+void formulasArePorts() {
+    // The ControlLossSpeed formula sets how far speed falls without control.
+    policies::ScriptedPlan forced;
+    forced.crews["crew.1"].sectionLane["straight"] = 1;
+    forced.crews["crew.1"].laneChangeMode = LaneChangeMode::forced;
+    StubCheckSettings settings;
+    settings.controlLossFromSeverityMps = 0.0;
+    settings.wreckFromSeverityMps = 1e9;
+    settings.controlLossUs = 3'000'000;
+    auto lowest = [&](double keep) {
+        FormulaSettings f;
+        f.controlLossKeep = keep;
+        auto r = RaceSession::create(sideBySide(0, 1, 400.0), {},
+                                     SessionPorts{pace(forced), std::make_shared<StubRaceChecks>(settings),
+                                                  std::make_shared<BaselineFormulas>(f)});
+        double low = 1e9;
+        if (!r.session) return low;
+        for (int k = 0; k < 40; ++k) {
+            r.session->advance(1);
+            for (const auto& c : r.session->view().crews)
+                if (c.crewId == "crew.2" && c.controlLost) low = std::min(low, c.speedMps);
+        }
+        return low;
+    };
+    const double half = lowest(0.5);
+    const double none = lowest(0.0);
+    check(half < 1e9 && none < half && none < 0.5, "the ControlLossSpeed formula sets the speed without control");
 }
 
 void incidentDeterminism() {
@@ -1201,6 +1275,8 @@ int main() {
     catchUpIsTimestepStable();
     invariantSweep();
     reviewEdgeCases();
+    slideAndRegain();
+    formulasArePorts();
     incidentDeterminism();
     finishDetails();
     followerAtFinish();
