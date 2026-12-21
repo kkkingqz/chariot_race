@@ -30,14 +30,15 @@ void help() {
               << "               [--script script.json] [--catalog catalog.json] [--commands commands.jsonl]\n"
               << "               [--out outcome.json] [--events events.jsonl] [--trace trace.jsonl]\n"
               << "               [--journal journal.jsonl]\n"
-              << "  race-cli play <input.json> [same options as run]\n"
+              << "  race-cli play <input.json> [same options as run, without --commands]\n"
               << "      Player crews (controlMode player_driver) wait for commands: each pending\n"
               << "      decision is one JSON line on stdout; answer with command lines on stdin:\n"
               << "      {\"crewId\": \"crew.1\", \"kind\": \"action\", \"value\": \"accelerate\"}\n"
               << "      or a signal {\"crewId\": ..., \"kind\": \"signal\", \"value\": \"push|hold|careful|none\"}.\n"
               << "  race-cli run-demo [--out outcome.json] [--events events.jsonl]\n"
               << "--commands replays a journal: signals at their tick, actions when the crew's\n"
-              << "decision is pending at that tick. --script works with the scripted policy only.\n"
+              << "decision is pending at that tick; give the --policy and --catalog of the recorded\n"
+              << "run (the journal does not store them). --script works with the scripted policy only.\n"
               << "Outcome goes to stdout unless --out is given; diagnostics go to stderr.\n"
               << "Exit codes: 0 completed, 1 invalid input, rejected command or race fault, 2 usage error.\n";
 }
@@ -132,6 +133,13 @@ int runBatch(RaceSession& session, const std::vector<PlayerCommand>& commands, c
             const auto tick = session.currentTick();
             bool answered = false;
             for (; next < commands.size() && commands[next].tick == tick; ++next) {
+                // A journal lists a tick's signals before its answers (signals
+                // take effect when the tick starts).
+                if (commands[next].kind == CommandKind::signal) {
+                    std::cerr << "signal for " << commands[next].crewId << " at tick " << tick
+                              << " comes after that tick's answers\n";
+                    return 1;
+                }
                 if (!report(session.submit(commands[next]), commands[next])) return 1;
                 answered = true;
             }
@@ -221,7 +229,8 @@ int runRace(RaceInput input, Ruleset rules, const RunOptions& options, bool inte
     return interactive ? runInteractive(*created.session, options) : runBatch(*created.session, commands, options);
 }
 
-std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args, std::size_t from, bool allowInputs) {
+std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args, std::size_t from, bool allowInputs,
+                                       bool interactive = false) {
     RunOptions options;
     for (std::size_t i = from; i < args.size(); i += 2) {
         if (i + 1 >= args.size()) return std::nullopt;
@@ -239,6 +248,7 @@ std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args
     }
     if (options.policy != "scripted" && options.policy != "utility" && options.policy != "greedy") return std::nullopt;
     if (options.script && options.policy != "scripted") return std::nullopt;
+    if (interactive && options.commands) return std::nullopt;
     return options;
 }
 } // namespace
@@ -275,7 +285,7 @@ int main(int argc, char* argv[]) {
         return 0;
     }
     if (args.size() >= 2 && (args[0] == "run" || args[0] == "play")) {
-        const auto options = parseOptions(args, 2, true);
+        const auto options = parseOptions(args, 2, true, args[0] == "play");
         if (!options) { help(); return 2; }
         auto input = load<RaceInput>(std::string(args[1]), json::parseRaceInput);
         if (!input) return 1;

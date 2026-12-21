@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -96,10 +97,16 @@ void catalogueAndUtility() {
     bad.actions[1].actionId = bad.actions[0].actionId;
     bad.actions[2].factors[0].key = "nonsense";
     bad.actions[3].effects.push_back({EffectKind::horsePanic, 1.0});
+    bad.actions[4].effects[0].value = 1.2;  // overtake pace share is fine up to 1.5 ...
+    bad.actions[3].effects[1].value = 1.2;  // ... control focus is not
     const auto issues = validateCatalog(bad);
     check(issues.size() >= 4 && std::all_of(issues.begin(), issues.end(),
                                             [](const ValidationIssue& i) { return i.code == IssueCode::invalidCatalog; }),
           "catalogue errors are invalid_catalog");
+    ActionCatalog noFree = starterCatalog();
+    noFree.actions.erase(std::remove_if(noFree.actions.begin(), noFree.actions.end(), [](const ActionDefinition& a) {
+        return a.actor == ActorRole::driver && a.requirements.empty(); }), noFree.actions.end());
+    check(!validateCatalog(noFree).empty(), "a catalogue needs a driver action without requirements");
     auto created = RaceSession::create(fixtures::decisionsDemoInput(), {}, ports(utility(), false, std::make_shared<ActionCatalog>(bad)));
     check(!created.session && !created.issues.empty(), "an invalid catalogue stops create");
 }
@@ -245,7 +252,7 @@ void rejections() {
         check(r.accepted, "valid answer accepted");
     }
     const auto twice = s->submit({0, crew, CommandKind::action, "hold_pace"});
-    check(!twice.accepted, "a second answer is rejected");
+    check(!twice.accepted && twice.rejection == CommandRejection::alreadyAnswered, "a second answer is already_answered");
     for (const auto& p : clean->pendingDecisions()) clean->submit({0, p.crewId, CommandKind::action, "hold_pace"});
     // Run both to the end with hold_pace everywhere.
     auto holdAll = [](RaceSession& r) {
@@ -271,6 +278,75 @@ void rejections() {
     check(byCommand, "trace marks player decisions");
 }
 
+// Replays a journal tick by tick; false if any command is rejected or left over.
+bool replay(RaceSession& s, const std::vector<PlayerCommand>& journal) {
+    std::size_t next = 0;
+    for (int guard = 0; guard < 1000000; ++guard) {
+        if (s.status() == SessionStatus::waiting_for_input) {
+            bool any = false;
+            while (next < journal.size() && journal[next].tick == s.currentTick()) {
+                if (!s.submit(journal[next++]).accepted) return false;
+                any = true;
+            }
+            if (!any) return false;
+            continue;
+        }
+        if (s.status() != SessionStatus::ready && s.status() != SessionStatus::running) return next == journal.size();
+        while (next < journal.size() && journal[next].tick == s.currentTick() && journal[next].kind == CommandKind::signal)
+            if (!s.submit(journal[next++]).accepted) return false;
+        s.advance(1);
+    }
+    return false;
+}
+
+void signalToFinishingCrew() {
+    // A signal sent during a pause to a crew that finishes in that same tick
+    // never takes effect: it is not journalled, and the journal replays.
+    auto input = fixtures::decisionsDemoInput();
+    input.crews[5].controlMode = ControlMode::player_driver;
+    const StableId player = input.crews[5].crewId;
+    auto answer = [](RaceSession& s) {
+        for (const auto& p : s.pendingDecisions()) s.submit({0, p.crewId, CommandKind::action, "hold_pace"});
+    };
+    std::uint64_t finishTick = 0;
+    StableId finisher;
+    {
+        auto s = make(input, ports(utility()));
+        for (int guard = 0; guard < 100000 && finisher.empty() && s->status() != SessionStatus::completed; ++guard) {
+            if (s->status() == SessionStatus::waiting_for_input) answer(*s);
+            s->advance(1);
+            for (const auto& e : s->events())
+                if (e.type == EventType::finish_crossed && e.crewId != player && finisher.empty()) {
+                    finisher = e.crewId;
+                    finishTick = e.tick;
+                }
+        }
+    }
+    check(!finisher.empty(), "a crew finishes before the player");
+    auto s = make(input, ports(utility()));
+    bool sent = false, paused = false;
+    for (int guard = 0; guard < 100000 && s->status() != SessionStatus::completed && s->status() != SessionStatus::faulted; ++guard) {
+        if (s->status() != SessionStatus::waiting_for_input && s->currentTick() == finishTick && !sent) {
+            s->submit({0, player, CommandKind::signal, "none"});  // Makes the player's decision due in that tick.
+            sent = true;
+        }
+        if (s->status() == SessionStatus::waiting_for_input) {
+            if (s->currentTick() == finishTick) {
+                paused = true;
+                check(s->submit({0, finisher, CommandKind::signal, "push"}).accepted, "signal to the finishing crew accepted");
+            }
+            answer(*s);
+        }
+        s->advance(1);
+    }
+    check(paused, "paused in the finish tick");
+    bool pushed = false;
+    for (const auto& c : s->commandJournal()) pushed = pushed || (c.crewId == finisher && c.value == "push");
+    check(!pushed, "a signal that never took effect is not journalled");
+    auto again = make(input, ports(utility()));
+    check(replay(*again, s->commandJournal()) && again->digest() == s->digest(), "journal with a pause signal replays exactly");
+}
+
 void signals() {
     auto base = make(fixtures::decisionsDemoInput(), ports(utility()));
     runAll(*base);
@@ -292,11 +368,17 @@ void signals() {
         replay->advance(1);
     }
     check(replay->digest() == pushed->digest(), "journal replay gives the same race");
-    // A signal while waiting applies from the next tick.
+    // A signal while waiting applies (and is journalled) from the next tick.
     auto waiting = make(allPlayers(fixtures::decisionsDemoInput()), ports(utility()));
     waiting->advance(1);
+    const auto pauseTick = waiting->currentTick();
     const auto r = waiting->submit({0, "crew.1", CommandKind::signal, "hold"});
-    check(r.accepted && waiting->commandJournal().back().tick == waiting->currentTick() + 1, "signal while waiting applies next tick");
+    for (const auto& p : waiting->pendingDecisions()) waiting->submit({0, p.crewId, CommandKind::action, "hold_pace"});
+    waiting->advance(2);
+    bool journalled = false;
+    for (const auto& c : waiting->commandJournal())
+        journalled = journalled || (c.kind == CommandKind::signal && c.tick == pauseTick + 1);
+    check(r.accepted && journalled, "signal while waiting applies next tick");
     auto signalView = make(fixtures::decisionsDemoInput(), ports(utility()));
     signalView->submit({0, "crew.3", CommandKind::signal, "push"});
     signalView->advance(1);
@@ -314,6 +396,42 @@ public:
         return intent;
     }
 };
+
+// Baseline formulas with broken race-state starts.
+class BadStart final : public IRaceFormulas {
+public:
+    double contactSeverity(const ContactSeverityInput& i) const override { return b_.contactSeverity(i); }
+    double contactSpeed(const ContactSpeedInput& i) const override { return b_.contactSpeed(i); }
+    double controlLossSpeed(const ControlLossSpeedInput& i) const override { return b_.controlLossSpeed(i); }
+    double laneChangeSetbackSpeed(const LaneChangeSetbackInput& i) const override { return b_.laneChangeSetbackSpeed(i); }
+    HorseCapability horseCapability(const HorseCapabilityInput& i) const override { return b_.horseCapability(i); }
+    CrewCapability crewCapability(const CrewCapabilityInput& i) const override { return b_.crewCapability(i); }
+    double cornerSpeed(const CornerSpeedInput& i) const override { return b_.cornerSpeed(i); }
+    double staminaUse(const StaminaUseInput& i) const override { return b_.staminaUse(i); }
+    double componentWear(const ComponentWearInput& i) const override { return b_.componentWear(i); }
+    RaceStates raceStateStart(const RaceStateStartInput&) const override {
+        return {std::numeric_limits<double>::quiet_NaN(), 500.0, -50.0, 0.0};
+    }
+    RaceStates raceStateUpdate(const RaceStateUpdateInput& i) const override { return b_.raceStateUpdate(i); }
+    CrewDynamics crewDynamics(const CrewDynamicsInput& i) const override { return b_.crewDynamics(i); }
+
+private:
+    BaselineFormulas b_;
+};
+
+void badFormulaAnswers() {
+    auto p = ports(utility(), true);
+    p.formulas = std::make_shared<BadStart>();
+    auto s = make(fixtures::decisionsDemoInput(), p);
+    const auto v = s->view();
+    const auto& st = v.crews[0].actors[0].states;
+    check(st.fear == 0.0 && st.willToWin == 100.0 && st.excitement == 0.0, "race-state starts are clamped to 0..100");
+    s->advance(1);
+    bool finite = !s->traces().empty();
+    for (const auto& t : s->traces())
+        for (const auto& a : t.alternatives) finite = finite && std::isfinite(a.utility) && std::isfinite(a.probability);
+    check(finite, "utilities stay finite");
+}
 
 void horses() {
     auto refusing = std::make_shared<ActionCatalog>(starterCatalog());
@@ -346,6 +464,8 @@ int main() {
     commandParity();
     rejections();
     signals();
+    signalToFinishingCrew();
+    badFormulaAnswers();
     horses();
     std::cout << checks << " checks; " << failures << " failures\n";
     return failures == 0 ? 0 : 1;

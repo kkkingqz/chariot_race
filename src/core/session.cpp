@@ -216,6 +216,8 @@ CreateResult RaceSession::create(RaceInput input, Ruleset rules, SessionPorts po
         actor.profile.stamina = character.currentStamina;
         actor.profile.maxStamina = character.maxStamina;
         actor.states = session->formulas_->raceStateStart({&actor.profile});
+        for (double* v : {&actor.states.fear, &actor.states.willToWin, &actor.states.excitement, &actor.states.pain})
+            *v = std::isfinite(*v) ? std::clamp(*v, 0.0, 100.0) : 0.0;
         session->actors_.push_back(std::move(actor));
     }
     std::sort(session->actors_.begin(), session->actors_.end(),
@@ -970,13 +972,18 @@ bool RaceSession::tick() {
                 if (crew.lap == 0)
                     emit(EventType::section_entered, 0, crew.crewId, track_.section(crew.section).sectionId, 0);
         }
-        // Owner signals accepted before this tick.
-        for (const auto& command : signalQueue_) {
+        // Owner signals accepted before this tick. Journalled here, when they
+        // take effect: a signal for a crew that stopped racing meanwhile, or
+        // for a race that ended, never takes effect and is not journalled, so
+        // the journal replays exactly.
+        for (auto& command : signalQueue_) {
             for (auto& crew : crews_) {
                 if (crew.crewId != command.crewId || crew.status != CrewStatus::racing) continue;
                 if (command.value == "none") crew.signal.reset();
                 else crew.signal = command.value;
                 crew.decisionDue = true;
+                command.tick = tick_;
+                journalAdd(command);
             }
         }
         signalQueue_.clear();
@@ -1683,13 +1690,14 @@ SubmitResult RaceSession::submit(PlayerCommand command) {
     const auto crew = std::find_if(crews_.begin(), crews_.end(), [&](const Crew& c) { return c.crewId == command.crewId; });
     if (crew == crews_.end()) return reject(CommandRejection::unknownCrew, "no crew " + command.crewId);
     if (crew->status != CrewStatus::racing) return reject(CommandRejection::crewNotRacing, "the crew is not racing");
+    if (command.kind == CommandKind::action && midTick_ && answers_.count(command.crewId))
+        return reject(CommandRejection::alreadyAnswered, "this decision is answered");
     if (command.kind == CommandKind::signal) {
         if (command.value != "push" && command.value != "hold" && command.value != "careful" && command.value != "none")
             return reject(CommandRejection::unknownSignal, "signals are push, hold, careful, none");
         // Applies from the next tick that starts: this one if none is in progress.
         command.tick = midTick_ ? tick_ + 1 : tick_;
-        signalQueue_.push_back(command);
-        journalAdd(std::move(command));
+        signalQueue_.push_back(std::move(command));
         return {true, CommandRejection::none, {}};
     }
     if (status_ != SessionStatus::waiting_for_input) return reject(CommandRejection::notWaiting, "no decision is pending");
@@ -1741,7 +1749,10 @@ void RaceSession::refreshCapabilities() {
         const auto& last = crew.capability;
         capability.topSpeedMps = std::clamp(finite(capability.topSpeedMps, last.topSpeedMps), 0.0, rules_.maxSpeedMps);
         capability.accelerationMps2 = std::clamp(finite(capability.accelerationMps2, last.accelerationMps2), 0.1, rules_.brakingMps2 * 4.0);
-        capability.handling = std::clamp(finite(capability.handling, last.handling) * (1.0 + crew.controlFocus), 0.05, 4.0);
+        // Control focus multiplies the formula's handling; the fallback for a
+        // non-finite answer is the last unfocused value, so focus never compounds.
+        crew.unfocusedHandling = std::clamp(finite(capability.handling, crew.unfocusedHandling), 0.05, 4.0);
+        capability.handling = std::clamp(crew.unfocusedHandling * (1.0 + crew.controlFocus), 0.05, 4.0);
         capability.coordination = std::clamp(finite(capability.coordination, last.coordination), 0.0, 1.0);
         crew.capability = capability;
     }

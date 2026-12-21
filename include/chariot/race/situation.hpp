@@ -57,7 +57,8 @@ enum class EffectKind : std::uint8_t {
     paceShare,           // Driver: target speed = value * crew top speed.
     laneChangeInward,    // Driver: one lane inward; value > 0.5 means forced, else careful.
     laneChangeOutward,   // Driver: one lane outward; value as above.
-    laneChangeAway,      // Driver: toward the nearest free lane away from a hazard (inward first).
+    laneChangeAway,      // Driver: toward the nearest free lane away from a hazard (inward first);
+                         // with no free lane the action only sets its pace.
     controlFocus,        // Driver: handling multiplied by (1 + value) until the next decision.
     horsePace,           // Horse: the crew's target speed multiplied by value.
     horseRefuseRisky,    // Horse: a risky lane change of the driver does not start.
@@ -107,7 +108,9 @@ struct ActionCatalog {
 [[nodiscard]] const std::vector<std::string_view>& situationKeys();
 
 // Checks a catalogue: unique IDs, weights -3..+3, known keys per source,
-// effects allowed for the actor, finite numbers. IssueCode::invalidCatalog.
+// effects allowed for the actor, finite numbers, effect values (pace_share and
+// horse_pace 0..1.5, others 0..1), at least one horse action and at least one
+// driver action without requirements. IssueCode::invalidCatalog.
 [[nodiscard]] std::vector<ValidationIssue> validateCatalog(const ActionCatalog& catalog);
 
 // Everything an actor's decision can read, already normalised.

@@ -5,7 +5,7 @@ Synthetic inputs, not balanced racing content.
 - `lanes_input.hpp` + `lanes/oval_v2.json` — schema 2 demo oval: 4 lanes, two turns of radius 30 m (lane spacing 1.5 m), 2 laps, 6 crews in two start rows.
 - `lanes/oval_v3.json` — schema 3 twin of the demo oval (`actorsDemoInput`): attributes that differ by crew, a driving skill, a trait, light and heavy frames, standard running gear and harness.
 - `lanes/oval_v4.json` — schema 4 twin (`decisionsDemoInput`): varied temperament, will and pride, a race plan per crew and relationships between neighbouring drivers.
-- `lanes/oval_v4_player.json` + `lanes/oval_v4_player_journal.jsonl` — crew.1 driven by the player, crew.4 owner-observed; the journal was recorded with `race-cli play` (accelerate twice, then hold_pace, and a push signal for crew.4) and replays with `run --policy utility --commands`.
+- `lanes/oval_v4_player.json` + `lanes/oval_v4_player_journal.jsonl` — crew.1 driven by the player, crew.4 owner-observed; the journal was recorded with `race-cli play` (accelerate twice, then hold_pace, and a push signal for crew.4) and replays with `run --policy utility --commands`; `lanes/oval_v4_player_answers.jsonl` holds the same answers in the order they were sent to `play` (used by the cli-play-then-replay test).
 - `catalog/starter.json` — the built-in starter action catalogue as a file (placeholder weights).
 - `lanes/oval_script.json` — scripted pace for the demo oval (P1 reference policy).
 - `rules/baseline.json` — the baseline ruleset; equals the defaults in rules.hpp (test hypotheses, not history).

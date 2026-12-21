@@ -614,7 +614,16 @@ Parsed<ActionCatalog> parseActionCatalog(std::string_view text) {
     }
     result.issues = std::move(r.issues);
     if (result.issues.empty()) {
-        for (const auto& issue : validateCatalog(catalog)) result.issues.push_back({"/" + issue.field, issue.message});
+        // "actions[0].factors[1].weight" -> "/actions/0/factors/1/weight".
+        auto pointer = [](const std::string& field) {
+            std::string out = "/";
+            for (const char c : field) {
+                if (c == '[' || c == '.') out += '/';
+                else if (c != ']') out += c;
+            }
+            return out;
+        };
+        for (const auto& issue : validateCatalog(catalog)) result.issues.push_back({pointer(issue.field), issue.message});
         if (result.issues.empty()) result.value = std::move(catalog);
     }
     return result;
@@ -675,6 +684,7 @@ Parsed<PlayerCommand> parseCommandLine(std::string_view line) {
 Parsed<std::vector<PlayerCommand>> parseCommands(std::string_view text) {
     Parsed<std::vector<PlayerCommand>> result;
     std::vector<PlayerCommand> commands;
+    std::vector<std::size_t> lines;
     std::size_t lineNo = 0, start = 0;
     while (start <= text.size()) {
         const auto end = text.find('\n', start);
@@ -683,14 +693,17 @@ Parsed<std::vector<PlayerCommand>> parseCommands(std::string_view text) {
         if (line.find_first_not_of(" \t\r") != std::string_view::npos) {
             auto parsed = parseCommandLine(line);
             for (auto& issue : parsed.issues) result.issues.push_back({"line " + std::to_string(lineNo) + issue.path, issue.message});
-            if (parsed.ok()) commands.push_back(std::move(*parsed.value));
+            if (parsed.ok()) {
+                commands.push_back(std::move(*parsed.value));
+                lines.push_back(lineNo);
+            }
         }
         if (end == std::string_view::npos) break;
         start = end + 1;
     }
     for (std::size_t i = 1; i < commands.size(); ++i)
         if (commands[i].tick < commands[i - 1].tick)
-            result.issues.push_back({"line " + std::to_string(i + 1), "commands must be in tick order"});
+            result.issues.push_back({"line " + std::to_string(lines[i]), "commands must be in tick order"});
     if (result.issues.empty()) result.value = std::move(commands);
     return result;
 }
