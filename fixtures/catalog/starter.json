@@ -1,0 +1,417 @@
+{
+  "kind": "race-action-catalog",
+  "schemaVersion": 1,
+  "catalogId": "starter",
+  "version": 1,
+  "actions": [
+    {
+      "actionId": "accelerate",
+      "actor": "driver",
+      "base": 0.5,
+      "requirements": [],
+      "factors": [
+        {
+          "source": "race_state",
+          "key": "willToWin",
+          "weight": 2,
+          "primary": true
+        },
+        {
+          "source": "situation",
+          "key": "last_lap",
+          "weight": 2,
+          "primary": false
+        },
+        {
+          "source": "situation",
+          "key": "stamina",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "race_state",
+          "key": "fear",
+          "weight": -1,
+          "primary": false
+        },
+        {
+          "source": "signal",
+          "key": "push",
+          "weight": 2,
+          "primary": false
+        },
+        {
+          "source": "plan",
+          "key": "pace",
+          "weight": 1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "actionId": "hold_pace",
+      "actor": "driver",
+      "base": 1.0,
+      "requirements": [],
+      "factors": [
+        {
+          "source": "plan",
+          "key": "pace",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "signal",
+          "key": "hold",
+          "weight": 2,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 0.9
+        }
+      ]
+    },
+    {
+      "actionId": "restrain",
+      "actor": "driver",
+      "base": 0.0,
+      "requirements": [],
+      "factors": [
+        {
+          "source": "situation",
+          "key": "stamina",
+          "weight": -2,
+          "primary": false
+        },
+        {
+          "source": "race_state",
+          "key": "fear",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "situation",
+          "key": "progress",
+          "weight": -1,
+          "primary": false
+        },
+        {
+          "source": "signal",
+          "key": "careful",
+          "weight": 2,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 0.75
+        }
+      ]
+    },
+    {
+      "actionId": "focus_control",
+      "actor": "driver",
+      "base": 0.0,
+      "requirements": [],
+      "factors": [
+        {
+          "source": "situation",
+          "key": "on_turn",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "race_state",
+          "key": "fear",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "skill",
+          "key": "driving",
+          "weight": -1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 0.85
+        },
+        {
+          "kind": "control_focus",
+          "value": 0.1
+        }
+      ]
+    },
+    {
+      "actionId": "overtake",
+      "actor": "driver",
+      "base": -0.5,
+      "requirements": [
+        "not_changing_lane",
+        "rival_ahead_close",
+        "lane_outside_open"
+      ],
+      "factors": [
+        {
+          "source": "situation",
+          "key": "blocked",
+          "weight": 2,
+          "primary": true
+        },
+        {
+          "source": "race_state",
+          "key": "willToWin",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "plan",
+          "key": "risk",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "relation",
+          "key": "respect",
+          "weight": -1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 1.0
+        },
+        {
+          "kind": "lane_change_outward",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "actionId": "block",
+      "actor": "driver",
+      "base": -1.0,
+      "requirements": [
+        "not_changing_lane",
+        "rival_behind_close"
+      ],
+      "factors": [
+        {
+          "source": "situation",
+          "key": "rival_behind",
+          "weight": 2,
+          "primary": false
+        },
+        {
+          "source": "attribute",
+          "key": "pride",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "relation",
+          "key": "affection",
+          "weight": -1,
+          "primary": false
+        },
+        {
+          "source": "plan",
+          "key": "risk",
+          "weight": 1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 0.95
+        }
+      ]
+    },
+    {
+      "actionId": "avoid",
+      "actor": "driver",
+      "base": 0.0,
+      "requirements": [
+        "not_changing_lane",
+        "hazard_ahead"
+      ],
+      "factors": [
+        {
+          "source": "situation",
+          "key": "hazard_ahead",
+          "weight": 3,
+          "primary": true
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 0.85
+        },
+        {
+          "kind": "lane_change_away",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "actionId": "safe_line",
+      "actor": "driver",
+      "base": -0.5,
+      "requirements": [
+        "not_changing_lane",
+        "lane_inside_open"
+      ],
+      "factors": [
+        {
+          "source": "situation",
+          "key": "inner_lane",
+          "weight": -2,
+          "primary": false
+        },
+        {
+          "source": "race_state",
+          "key": "fear",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "plan",
+          "key": "risk",
+          "weight": -1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 0.85
+        },
+        {
+          "kind": "lane_change_inward",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "actionId": "obey",
+      "actor": "horse",
+      "base": 2.0,
+      "requirements": [],
+      "factors": [
+        {
+          "source": "attribute",
+          "key": "temperament",
+          "weight": -1,
+          "primary": false
+        },
+        {
+          "source": "race_state",
+          "key": "fear",
+          "weight": -1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "horse_pace",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "actionId": "hold_back",
+      "actor": "horse",
+      "base": -0.5,
+      "requirements": [],
+      "factors": [
+        {
+          "source": "situation",
+          "key": "stamina",
+          "weight": -2,
+          "primary": false
+        },
+        {
+          "source": "race_state",
+          "key": "pain",
+          "weight": 1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "horse_pace",
+          "value": 0.9
+        }
+      ]
+    },
+    {
+      "actionId": "refuse_risky",
+      "actor": "horse",
+      "base": -1.5,
+      "requirements": [
+        "risky_signal"
+      ],
+      "factors": [
+        {
+          "source": "race_state",
+          "key": "fear",
+          "weight": 2,
+          "primary": true
+        },
+        {
+          "source": "attribute",
+          "key": "will",
+          "weight": 1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "horse_refuse_risky",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "actionId": "panic",
+      "actor": "horse",
+      "base": -6.0,
+      "requirements": [],
+      "factors": [
+        {
+          "source": "race_state",
+          "key": "fear",
+          "weight": 3,
+          "primary": true
+        },
+        {
+          "source": "attribute",
+          "key": "temperament",
+          "weight": 1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "horse_panic",
+          "value": 1.0
+        }
+      ]
+    }
+  ]
+}

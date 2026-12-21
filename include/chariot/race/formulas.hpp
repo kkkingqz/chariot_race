@@ -137,6 +137,58 @@ struct ComponentWearInput {
     double severityMps{};
 };
 
+// ---- Decisions (P4, ADR-0013) ----------------------------------------------
+
+// Race states of one actor, 0..100 each (GDD): fear, will to win, excitement,
+// pain. Decisions read them as factors.
+struct RaceStates {
+    double fear{};
+    double willToWin{};
+    double excitement{};
+    double pain{};
+};
+
+// RaceStateStart: an actor's race states when the race starts.
+struct RaceStateStartInput {
+    const ActorProfile* actor{};
+};
+
+// RaceStateUpdate: an actor's race states after one tick, from what happened to
+// its crew in that tick. Facts are per crew.
+struct RaceStateUpdateInput {
+    const ActorProfile* actor{};
+    RaceStates current;
+    double seconds{};
+    double contactSeverityMps{};   // Hardest contact of the crew this tick, 0 if none.
+    bool outOfControl{};
+    bool hazardNear{};             // Debris seen ahead or a lane closing ahead.
+    double rivalCloseness{};       // 0..1: how close the nearest crew in its lane is.
+    double leading{};              // 1 for the leader, 0 for the last crew.
+    bool lastLap{};
+    double staminaShare{1.0};      // Of this actor.
+};
+
+// CrewDynamics: what the crew actually does, from the driver's intent and each
+// horse's reaction: the target speed, whether a risky lane change is refused,
+// whether the team bolts.
+struct HorseReaction {
+    double pace{1.0};              // horsePace effect value (1 = obeys).
+    bool refuseRisky{};
+    bool panic{};
+};
+struct CrewDynamicsInput {
+    double driverTargetSpeedMps{};
+    double crewTopSpeedMps{};
+    double coordination{1.0};
+    bool riskyChange{};            // The driver started a forced lane change.
+    std::vector<HorseReaction> horses;  // In crew order.
+};
+struct CrewDynamics {
+    double targetSpeedMps{};
+    bool laneChangeRefused{};
+    bool panic{};
+};
+
 // The port. Implementations must be pure functions of their input (replay).
 class IRaceFormulas {
 public:
@@ -150,6 +202,9 @@ public:
     [[nodiscard]] virtual double cornerSpeed(const CornerSpeedInput& input) const = 0;
     [[nodiscard]] virtual double staminaUse(const StaminaUseInput& input) const = 0;
     [[nodiscard]] virtual double componentWear(const ComponentWearInput& input) const = 0;
+    [[nodiscard]] virtual RaceStates raceStateStart(const RaceStateStartInput& input) const = 0;
+    [[nodiscard]] virtual RaceStates raceStateUpdate(const RaceStateUpdateInput& input) const = 0;
+    [[nodiscard]] virtual CrewDynamics crewDynamics(const CrewDynamicsInput& input) const = 0;
 };
 
 // Reads a named parameter of a component, or its baseline default.
@@ -189,6 +244,27 @@ struct FormulaSettings {
     // Component wear per m/s of contact severity, divided by the component's durability.
     double wearPerSeverityMps{0.01};
     double minDurability{0.05};
+    // Race states at the start (attributes 3 give the base).
+    double startFear{15.0};
+    double startFearPerWill{-5.0};         // Per will point above 3.
+    double startWillToWin{30.0};
+    double startWillPerPride{8.0};         // Per pride point above 3, and likewise per will point.
+    double startExcitement{20.0};
+    double startExcitementPerTemperament{5.0};
+    // Race states per tick: drift back toward the start values, plus pushes.
+    double stateRelaxPerSecond{0.05};      // Share of the gap closed per second.
+    double painRelaxPerSecond{0.01};
+    double fearPerSeverityMps{4.0};
+    double fearOutOfControlPerSecond{10.0};
+    double fearHazardPerSecond{5.0};
+    double willLastLapPerSecond{2.0};
+    double willRivalPerSecond{1.0};        // Times rival closeness.
+    double excitementRivalPerSecond{4.0};
+    double painPerSeverityMps{3.0};
+    double painFatiguePerSecond{2.0};      // Times (0.5 - Stamina share) / 0.5 when below half.
+    // Crew dynamics.
+    double refuseShareToStop{0.5};         // Share of horses refusing that stops a risky change.
+    double panicShareToBolt{0.5};          // Share of horses panicking that makes the team bolt.
 };
 
 // Baseline formulas:
@@ -205,7 +281,13 @@ struct FormulaSettings {
 // - corner speed: sqrt(a * R) * handling;
 // - Stamina: horses by effort squared and speed gained, drivers a flat rate,
 //   endurance saves or costs a share;
-// - wear: severity over durability.
+// - wear: severity over durability;
+// - race states: start from attributes, drift back toward the start values,
+//   pushed up by contacts, loss of control, hazards, the last lap, close rivals
+//   and tiredness;
+// - crew dynamics: the driver's target times the mean horse pace; a risky change
+//   refused when enough horses refuse; the team bolts at top speed when enough
+//   horses panic.
 // Component parameters and defaults: frame massKg 150, handling 1, durability 1;
 // running gear rollingDrag 0, handling 1, durability 1; harness transfer 1,
 // control 1, durability 1.
@@ -224,6 +306,9 @@ public:
     [[nodiscard]] double cornerSpeed(const CornerSpeedInput& input) const override;
     [[nodiscard]] double staminaUse(const StaminaUseInput& input) const override;
     [[nodiscard]] double componentWear(const ComponentWearInput& input) const override;
+    [[nodiscard]] RaceStates raceStateStart(const RaceStateStartInput& input) const override;
+    [[nodiscard]] RaceStates raceStateUpdate(const RaceStateUpdateInput& input) const override;
+    [[nodiscard]] CrewDynamics crewDynamics(const CrewDynamicsInput& input) const override;
 
 private:
     FormulaSettings settings_;

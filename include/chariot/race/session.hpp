@@ -4,6 +4,7 @@
 // state; reads an immutable RaceInput and Ruleset; asks a policy for intents
 // and the race checks (ADR-0010) for every decision or chance on the track.
 
+#include "chariot/race/actions.hpp"
 #include "chariot/race/checks.hpp"
 #include "chariot/race/contracts.hpp"
 #include "chariot/race/formulas.hpp"
@@ -16,6 +17,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <array>
 #include <optional>
 #include <set>
 #include <utility>
@@ -27,7 +29,7 @@
 namespace chariot::race {
 
 inline constexpr std::uint32_t outcome_schema_version = 1;
-inline constexpr std::uint32_t event_schema_version = 1;
+inline constexpr std::uint32_t event_schema_version = 2;  // 2: decision events and actorId (P4).
 
 enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, completed, faulted, aborted };
 enum class CrewStatus : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
@@ -36,7 +38,8 @@ enum class DnfReason : std::uint8_t { none, wreck };
 enum class EventType : std::uint8_t {
     started, section_entered, lap_completed, finish_crossed, completed, faulted,
     lane_change_started, lane_change_completed, lane_change_failed,
-    contact, control_lost, control_regained, crew_wrecked
+    contact, control_lost, control_regained, crew_wrecked,
+    decision_taken, horse_refused, horse_panicked
 };
 
 struct RaceEvent {
@@ -50,10 +53,13 @@ struct RaceEvent {
     std::optional<std::uint32_t> lane;  // lane_change_*: the target lane; control_lost, crew_wrecked: the lane slid into; control_regained: the lane it is in now.
     // lane_change_failed: no_lane, lane_closed, no_room, failed, yielded, braked, lost_merge, contact.
     // contact: side, rear, merge, obstacle. crew_wrecked: control, narrow.
+    // decision_taken: the driver's action ID. horse_refused: the refused change
+    // (inward, outward). horse_panicked: empty.
     std::string reason;
     StableId otherCrewId;           // contact: the other crew (or the wreck's crew).
     std::uint64_t incidentId{};     // contact and its consequences share one incident.
     double severityMps{};           // contact: relative speed plus side term.
+    StableId actorId;               // decision_taken: the driver's character ID.
 };
 
 struct ActorView {
@@ -61,6 +67,8 @@ struct ActorView {
     ActorRole role{ActorRole::horse};
     double stamina{};
     double maxStamina{};
+    RaceStates states;              // P4: fear, will to win, excitement, pain (0..100).
+    StableId lastAction;            // P4: the actor's latest catalogue action, if any.
 };
 
 struct CrewView {
@@ -90,6 +98,12 @@ struct CrewView {
     double frameCondition{1.0};     // 1 = as new.
     double runningGearCondition{1.0};
     double harnessCondition{1.0};
+    // P4 decisions.
+    bool player{};                  // controlMode player_driver: the driver waits for commands.
+    StableId actionId;              // The driver's latest catalogue action, empty if none.
+    std::optional<StableId> signal; // The owner's latest signal: push, hold, careful.
+    bool panic{};                   // The team bolted (CrewDynamics) until the next decision.
+    double controlFocus{};
 };
 
 struct RaceView {
@@ -126,6 +140,44 @@ struct RaceOutcome {
     std::vector<ActorFinal> actors;                    // By characterId.
 };
 
+// P4 player commands (ADR-0013). An action command answers a pending decision
+// of a player crew while the session waits for input; a signal (push, hold,
+// careful, none) reaches any racing crew from the next tick on and makes its
+// decision due. Accepted commands go to the journal with the tick they apply
+// at, so that a replay can feed them again.
+enum class CommandKind : std::uint8_t { action, signal };
+struct PlayerCommand {
+    std::uint64_t tick{};           // Set by the session on acceptance.
+    StableId crewId;
+    CommandKind kind{CommandKind::action};
+    StableId value;                 // Action ID or signal.
+};
+enum class CommandRejection : std::uint8_t {
+    none,
+    sessionOver,          // Completed, faulted or aborted.
+    unknownCrew,
+    crewNotRacing,
+    notWaiting,           // An action command while no decision is pending.
+    noDecisionPending,    // This crew has no pending decision.
+    alreadyAnswered,
+    unknownAction,
+    horseAction,          // A horse action: horses decide for themselves.
+    actionUnavailable,    // A requirement of the action does not hold now.
+    unknownSignal,
+};
+struct SubmitResult {
+    bool accepted{};
+    CommandRejection rejection{CommandRejection::none};
+    std::string message;
+};
+// A decision of a player crew the session waits for, with every driver action
+// of the catalogue, its availability and its utility as the reference rules see it.
+struct PendingDecision {
+    StableId crewId;
+    std::uint64_t tick{};
+    std::vector<ActionEvaluation> options;
+};
+
 struct StepResult {
     std::uint64_t ticksAdvanced{};
     SessionStatus status{SessionStatus::ready};
@@ -135,10 +187,17 @@ class RaceSession;
 
 // The ports a session asks. Only the policy is required; missing checks and
 // formulas mean StubRaceChecks and BaselineFormulas with default settings.
+// Missing catalogue means starterCatalog().
+struct SessionOptions {
+    bool trace{};                   // Keep a DecisionTrace of every decision (never in the digest).
+    double horseTemperature{1.0};   // Softmax temperature of horse decisions; <= 0 picks the best.
+};
 struct SessionPorts {
     std::shared_ptr<const ICrewPolicy> policy;
     std::shared_ptr<const IRaceChecks> checks;
     std::shared_ptr<const IRaceFormulas> formulas;
+    std::shared_ptr<const ActionCatalog> catalog;   // Validated at create (invalid_catalog).
+    SessionOptions options;
 };
 
 struct CreateResult {
@@ -155,8 +214,20 @@ public:
                                              std::shared_ptr<const IRaceChecks> checks = nullptr);
     [[nodiscard]] static CreateResult create(RaceInput input, Ruleset rules, SessionPorts ports);
 
-    // Runs at most maxTicks logical ticks; stops early when completed/faulted.
+    // Runs at most maxTicks logical ticks; stops early when completed/faulted,
+    // or when a player crew's decision is due (waiting_for_input, in the middle
+    // of a tick: the next advance after the answers resumes it at stage 2).
     StepResult advance(std::uint64_t maxTicks);
+
+    // P4 player commands and decision trace.
+    [[nodiscard]] const std::vector<PendingDecision>& pendingDecisions() const noexcept { return pending_; }
+    SubmitResult submit(PlayerCommand command);
+    // Accepted commands in tick order (stable), each with the tick it applies at.
+    [[nodiscard]] const std::vector<PlayerCommand>& commandJournal() const noexcept { return journal_; }
+    [[nodiscard]] const std::vector<DecisionTrace>& traces() const noexcept { return traces_; }
+    [[nodiscard]] const ActionCatalog& catalog() const noexcept { return *catalog_; }
+    // The tick the next advance runs (or resumes).
+    [[nodiscard]] std::uint64_t currentTick() const noexcept { return tick_; }
 
     [[nodiscard]] SessionStatus status() const noexcept { return status_; }
     [[nodiscard]] FaultReason faultReason() const noexcept { return fault_; }
@@ -211,10 +282,35 @@ private:
         CrewStatus status{CrewStatus::racing};
         std::optional<std::int64_t> finishTimeUs;
         std::optional<std::uint32_t> place;
+        // P4 decisions.
+        bool player{};
+        RacePlan plan;
+        StableId actionId;
+        double controlFocus{};
+        std::optional<StableId> signal;
+        bool panic{};
+        double tickSeverity{};                 // Hardest contact this tick (race states).
+        std::uint64_t decisions{};             // Decisions taken: the key of their random draws.
     };
 
     RaceSession(RaceInput input, Ruleset rules, SessionPorts ports);
-    void tick();
+    // Returns false when it stopped at stage 2 to wait for input.
+    bool tick();
+    // Stage 2: false when a player crew's decision has no answer yet.
+    bool decide(std::int64_t t0Us);
+    void updateRaceStates();
+    void journalAdd(PlayerCommand command);
+    struct Neighbours {
+        std::optional<double> aheadGap;        // Bumper gap to the nearest crew ahead in its lane.
+        std::optional<double> behindGap;
+        std::optional<std::size_t> ahead;
+        std::optional<std::size_t> behind;
+    };
+    [[nodiscard]] Neighbours neighbours(const Crew& crew) const;
+    [[nodiscard]] double progressOf(const Crew& crew) const;
+    [[nodiscard]] double leadingShare(const Crew& crew) const;
+    [[nodiscard]] DecisionSituation situationFor(const Crew& crew, std::size_t actor,
+                                                 const DecisionContext& context, bool risky) const;
     void emit(RaceEvent event);
     void emit(EventType type, std::int64_t timeUs, const StableId& crewId,
               const StableId& sectionId, std::int32_t lap);
@@ -265,6 +361,8 @@ private:
     struct Actor {
         StableId characterId;
         ActorProfile profile;
+        RaceStates states;
+        StableId lastAction;
     };
     std::vector<Actor> actors_;  // Sorted by characterId.
     CrewCapabilityInput capabilityInput_;  // Reused buffer, not state.
@@ -282,6 +380,16 @@ private:
     std::map<std::pair<StableId, std::int64_t>, bool> narrowingReact_;
     SessionStatus status_{SessionStatus::ready};
     FaultReason fault_{FaultReason::none};
+    // P4.
+    std::shared_ptr<const ActionCatalog> catalog_;
+    SessionOptions options_;
+    std::map<std::pair<StableId, StableId>, std::array<double, 3>> relations_;  // (from, to) -> affection, trust, respect.
+    bool midTick_{};                           // Stage 1 of tick_ is done; resume at stage 2.
+    std::vector<PendingDecision> pending_;
+    std::map<StableId, StableId> answers_;     // crewId -> action ID, for the waiting tick.
+    std::vector<PlayerCommand> journal_;
+    std::vector<PlayerCommand> signalQueue_;   // Accepted signals not yet applied.
+    std::vector<DecisionTrace> traces_;
 };
 
 [[nodiscard]] std::string_view toString(SessionStatus value) noexcept;
@@ -289,5 +397,7 @@ private:
 [[nodiscard]] std::string_view toString(EventType value) noexcept;
 [[nodiscard]] std::string_view toString(FaultReason value) noexcept;
 [[nodiscard]] std::string_view toString(DnfReason value) noexcept;
+[[nodiscard]] std::string_view toString(CommandKind value) noexcept;
+[[nodiscard]] std::string_view toString(CommandRejection value) noexcept;
 
 } // namespace chariot::race

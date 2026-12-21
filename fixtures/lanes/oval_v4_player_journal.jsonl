@@ -1,0 +1,9 @@
+{"tick":0,"crewId":"crew.1","kind":"action","value":"accelerate"}
+{"tick":107,"crewId":"crew.1","kind":"action","value":"accelerate"}
+{"tick":172,"crewId":"crew.1","kind":"action","value":"hold_pace"}
+{"tick":258,"crewId":"crew.1","kind":"action","value":"accelerate"}
+{"tick":259,"crewId":"crew.4","kind":"signal","value":"push"}
+{"tick":323,"crewId":"crew.1","kind":"action","value":"accelerate"}
+{"tick":400,"crewId":"crew.1","kind":"action","value":"hold_pace"}
+{"tick":468,"crewId":"crew.1","kind":"action","value":"accelerate"}
+{"tick":545,"crewId":"crew.1","kind":"action","value":"accelerate"}

@@ -4,6 +4,7 @@
 // immutable context and returns an intent; it never touches the session.
 
 #include "chariot/race/contracts.hpp"
+#include "chariot/race/situation.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,16 @@ struct DecisionContext {
     std::uint32_t nextSectionOpenLanes{};   // Lanes open after the current section.
     double distanceToSectionEndMeters{};
     std::vector<bool> lanesBlockedAhead;    // Per lane: debris ahead or closed here or next.
+    // P4 (ADR-0013): what the driver's decision can read, the catalogue the
+    // session runs with, the crew's current top speed, and a random key for
+    // this decision (keyed stream: seed, crew, the crew's decision count), so a
+    // policy that draws
+    // stays a pure function of the context.
+    double topSpeedMps{};
+    const ActionCatalog* catalog{};          // Never null during a call.
+    DecisionSituation driver;
+    std::uint64_t randomKey{};
+    bool wantTrace{};                        // Fill CrewIntent::alternatives.
 };
 
 // careful: start only when the target lane has room. forced: start anyway.
@@ -38,10 +49,16 @@ struct LaneChangeRequest {
     LaneChangeMode mode{LaneChangeMode::careful};
 };
 
-// Intent: target pace and an optional one-lane change. Aggression arrives in P4/P5.
+// Intent: target pace and an optional one-lane change. Aggression arrives in P5.
 struct CrewIntent {
     double targetSpeedMps{};
     std::optional<LaneChangeRequest> laneChange;
+    // P4: the catalogue action behind this intent (empty for policies without
+    // a catalogue, such as ScriptedPolicy), its control focus, and on request
+    // the alternatives that were weighed (DecisionTrace; never in the digest).
+    StableId actionId;
+    double controlFocus{};
+    std::vector<ActionEvaluation> alternatives;
 };
 
 class ICrewPolicy {

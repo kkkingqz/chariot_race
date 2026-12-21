@@ -116,4 +116,59 @@ double BaselineFormulas::componentWear(const ComponentWearInput& input) const {
     return input.component->condition - settings_.wearPerSeverityMps * input.severityMps / durability;
 }
 
+RaceStates BaselineFormulas::raceStateStart(const RaceStateStartInput& input) const {
+    RaceStates out;
+    if (!input.actor) return out;
+    const auto& a = input.actor->attributes;
+    auto above = [](std::uint32_t v) { return static_cast<double>(v) - 3.0; };
+    auto clamp100 = [](double v) { return std::clamp(v, 0.0, 100.0); };
+    out.fear = clamp100(settings_.startFear + settings_.startFearPerWill * above(a.will));
+    out.willToWin = clamp100(settings_.startWillToWin + settings_.startWillPerPride * (above(a.pride) + above(a.will)));
+    out.excitement = clamp100(settings_.startExcitement + settings_.startExcitementPerTemperament * above(a.temperament));
+    return out;
+}
+
+RaceStates BaselineFormulas::raceStateUpdate(const RaceStateUpdateInput& input) const {
+    const RaceStates base = raceStateStart({input.actor});
+    const double s = std::max(0.0, input.seconds);
+    auto relax = [&](double current, double target, double rate) {
+        return current + (target - current) * std::min(1.0, rate * s);
+    };
+    RaceStates out;
+    out.fear = relax(input.current.fear, base.fear, settings_.stateRelaxPerSecond) +
+               settings_.fearPerSeverityMps * input.contactSeverityMps +
+               (input.outOfControl ? settings_.fearOutOfControlPerSecond * s : 0.0) +
+               (input.hazardNear ? settings_.fearHazardPerSecond * s : 0.0);
+    out.willToWin = relax(input.current.willToWin, base.willToWin, settings_.stateRelaxPerSecond) +
+                    (input.lastLap ? settings_.willLastLapPerSecond * s : 0.0) +
+                    settings_.willRivalPerSecond * std::clamp(input.rivalCloseness, 0.0, 1.0) * s;
+    out.excitement = relax(input.current.excitement, base.excitement, settings_.stateRelaxPerSecond) +
+                     settings_.excitementRivalPerSecond * std::clamp(input.rivalCloseness, 0.0, 1.0) * s;
+    const double tired = std::max(0.0, 0.5 - input.staminaShare) / 0.5;
+    out.pain = relax(input.current.pain, 0.0, settings_.painRelaxPerSecond) +
+               settings_.painPerSeverityMps * input.contactSeverityMps + settings_.painFatiguePerSecond * tired * s;
+    for (double* v : {&out.fear, &out.willToWin, &out.excitement, &out.pain})
+        *v = std::isfinite(*v) ? std::clamp(*v, 0.0, 100.0) : 0.0;
+    return out;
+}
+
+CrewDynamics BaselineFormulas::crewDynamics(const CrewDynamicsInput& input) const {
+    CrewDynamics out;
+    out.targetSpeedMps = input.driverTargetSpeedMps;
+    if (input.horses.empty()) return out;
+    double pace = 0.0;
+    std::size_t refuse = 0, panic = 0;
+    for (const auto& h : input.horses) {
+        pace += h.pace;
+        refuse += h.refuseRisky ? 1 : 0;
+        panic += h.panic ? 1 : 0;
+    }
+    const double n = static_cast<double>(input.horses.size());
+    out.targetSpeedMps *= pace / n;
+    out.laneChangeRefused = input.riskyChange && refuse / n >= settings_.refuseShareToStop;
+    out.panic = panic / n >= settings_.panicShareToBolt;
+    if (out.panic) out.targetSpeedMps = input.crewTopSpeedMps;
+    return out;
+}
+
 } // namespace chariot::race

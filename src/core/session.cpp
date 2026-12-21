@@ -1,6 +1,7 @@
 #include "chariot/race/session.hpp"
 
 #include "chariot/race/kinematics.hpp"
+#include "chariot/race/random.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -53,6 +54,9 @@ int eventRank(EventType type) {
         case EventType::control_lost: return 2;
         case EventType::control_regained: return 2;
         case EventType::crew_wrecked: return 2;
+        case EventType::decision_taken: return 2;
+        case EventType::horse_refused: return 2;
+        case EventType::horse_panicked: return 2;
         case EventType::faulted: return 5;
     }
     return 6;
@@ -118,6 +122,28 @@ std::string_view toString(EventType value) noexcept {
         case EventType::control_lost: return "control_lost";
         case EventType::control_regained: return "control_regained";
         case EventType::crew_wrecked: return "crew_wrecked";
+        case EventType::decision_taken: return "decision_taken";
+        case EventType::horse_refused: return "horse_refused";
+        case EventType::horse_panicked: return "horse_panicked";
+    }
+    return "unknown";
+}
+std::string_view toString(CommandKind value) noexcept {
+    return value == CommandKind::action ? "action" : "signal";
+}
+std::string_view toString(CommandRejection value) noexcept {
+    switch (value) {
+        case CommandRejection::none: return "none";
+        case CommandRejection::sessionOver: return "session_over";
+        case CommandRejection::unknownCrew: return "unknown_crew";
+        case CommandRejection::crewNotRacing: return "crew_not_racing";
+        case CommandRejection::notWaiting: return "not_waiting";
+        case CommandRejection::noDecisionPending: return "no_decision_pending";
+        case CommandRejection::alreadyAnswered: return "already_answered";
+        case CommandRejection::unknownAction: return "unknown_action";
+        case CommandRejection::horseAction: return "horse_action";
+        case CommandRejection::actionUnavailable: return "action_unavailable";
+        case CommandRejection::unknownSignal: return "unknown_signal";
     }
     return "unknown";
 }
@@ -141,12 +167,18 @@ RaceSession::RaceSession(RaceInput input, Ruleset rules, SessionPorts ports)
     : input_(std::move(input)), rules_(std::move(rules)), policy_(std::move(ports.policy)),
       checks_(ports.checks ? std::move(ports.checks) : std::make_shared<const StubRaceChecks>()),
       formulas_(ports.formulas ? std::move(ports.formulas) : std::make_shared<const BaselineFormulas>()),
-      track_(input_) {}
+      track_(input_),
+      catalog_(ports.catalog ? std::move(ports.catalog)
+                             : std::shared_ptr<const ActionCatalog>(std::shared_ptr<const ActionCatalog>{}, &starterCatalog())),
+      options_(ports.options) {}
 
 CreateResult RaceSession::create(RaceInput input, Ruleset rules,
                                  std::shared_ptr<const ICrewPolicy> policy,
                                  std::shared_ptr<const IRaceChecks> checks) {
-    return create(std::move(input), std::move(rules), SessionPorts{std::move(policy), std::move(checks), nullptr});
+    SessionPorts ports;
+    ports.policy = std::move(policy);
+    ports.checks = std::move(checks);
+    return create(std::move(input), std::move(rules), std::move(ports));
 }
 
 CreateResult RaceSession::create(RaceInput input, Ruleset rules, SessionPorts ports) {
@@ -163,6 +195,12 @@ CreateResult RaceSession::create(RaceInput input, Ruleset rules, SessionPorts po
         result.issues.push_back({IssueCode::rulesetMismatch, "rulesetId",
                                  "input names " + input.rulesetId + " v" + std::to_string(input.rulesetVersion) +
                                  " but the ruleset is " + rules.rulesetId + " v" + std::to_string(rules.rulesetVersion)});
+    if (ports.catalog) {
+        auto catalogIssues = validateCatalog(*ports.catalog);
+        result.issues.insert(result.issues.end(), catalogIssues.begin(), catalogIssues.end());
+    }
+    if (!(std::isfinite(ports.options.horseTemperature)))
+        result.issues.push_back({IssueCode::invalidPolicy, "options.horseTemperature", "must be finite"});
     if (!result.issues.empty()) return result;
 
     std::unique_ptr<RaceSession> session(new RaceSession(std::move(input), std::move(rules), std::move(ports)));
@@ -177,6 +215,7 @@ CreateResult RaceSession::create(RaceInput input, Ruleset rules, SessionPorts po
         actor.profile.traits = character.traits;
         actor.profile.stamina = character.currentStamina;
         actor.profile.maxStamina = character.maxStamina;
+        actor.states = session->formulas_->raceStateStart({&actor.profile});
         session->actors_.push_back(std::move(actor));
     }
     std::sort(session->actors_.begin(), session->actors_.end(),
@@ -212,6 +251,8 @@ CreateResult RaceSession::create(RaceInput input, Ruleset rules, SessionPorts po
         crew.harness = component(entry.harnessTypeId, ComponentKind::harness);
         crew.lane = entry.startLane;
         crew.length = length;
+        crew.player = entry.controlMode == ControlMode::player_driver;
+        crew.plan = entry.plan;
         const double behind = entry.startRow * (length + session->rules_.startRowGapMeters);
         const std::string field = "crews[" + std::to_string(index) + "]";
         if (behind > 0.0) {
@@ -235,6 +276,9 @@ CreateResult RaceSession::create(RaceInput input, Ruleset rules, SessionPorts po
         session->crews_.push_back(std::move(crew));
     }
     if (!result.issues.empty()) return result;
+    for (const auto& r : session->input_.relationships)
+        session->relations_[{r.fromId, r.toId}] = {static_cast<double>(r.affection), static_cast<double>(r.trust),
+                                                    static_cast<double>(r.respect)};
     session->refreshCapabilities();  // The view shows capability before the first tick.
     result.session = std::move(session);
     return result;
@@ -469,6 +513,8 @@ void RaceSession::contact(std::size_t hitter, std::size_t hit, ContactKind kind,
     event.incidentId = incident;
     event.severityMps = severity;
     emit(event);
+    a.tickSeverity = std::max(a.tickSeverity, severity);
+    b.tickSeverity = std::max(b.tickSeverity, severity);
     if (!a.wreck) wearComponents(a, kind, true, severity);
     if (!b.wreck) wearComponents(b, kind, false, severity);
     if (a.status == CrewStatus::racing)
@@ -905,87 +951,55 @@ StepResult RaceSession::advance(std::uint64_t maxTicks) {
     StepResult result;
     while (result.ticksAdvanced < maxTicks &&
            (status_ == SessionStatus::ready || status_ == SessionStatus::running)) {
-        tick();
+        if (!tick()) break;
         ++result.ticksAdvanced;
     }
     result.status = status_;
     return result;
 }
 
-void RaceSession::tick() {
+bool RaceSession::tick() {
     const std::int64_t dtUs = input_.tickDurationUs;
     const double dt = dtUs / 1e6;
     const std::int64_t t0Us = static_cast<std::int64_t>(tick_) * dtUs;
-    const auto retryTicks = std::max<std::uint64_t>(1, (rules_.decisionRetryUs + dtUs - 1) / dtUs);
-    if (status_ == SessionStatus::ready) {
-        status_ = SessionStatus::running;
-        emit(EventType::started, 0, {}, {}, 0);
-        for (const auto& crew : crews_)  // Front row stands in section 0 at the start.
-            if (crew.lap == 0)
-                emit(EventType::section_entered, 0, crew.crewId, track_.section(crew.section).sectionId, 0);
-    }
-
-    refreshCapabilities();
-
-    // Stage 1: overlaps left by lane changes and slides in the committed state.
-    sideTouching_.clear();
-    resolveSideContacts(t0Us);
-
-    noticeNarrowings(t0Us);
-    noticeDebris(t0Us);
-
-    // Stage 2: decisions from the common snapshot (pure policy, crewId order).
-    // Due at section entry, after a change ends, and on rare situations:
-    // newly blocked, debris ahead, or a lane closing ahead.
-    for (auto& crew : crews_) {
-        if (crew.status != CrewStatus::racing || crew.controlLostUntilUs >= 0) continue;
-        if (crew.retryAtTick && tick_ >= *crew.retryAtTick) {
-            crew.decisionDue = true;
-            crew.retryAtTick.reset();
+    if (!midTick_) {
+        if (status_ == SessionStatus::ready) {
+            status_ = SessionStatus::running;
+            emit(EventType::started, 0, {}, {}, 0);
+            for (const auto& crew : crews_)  // Front row stands in section 0 at the start.
+                if (crew.lap == 0)
+                    emit(EventType::section_entered, 0, crew.crewId, track_.section(crew.section).sectionId, 0);
         }
-        const auto obstacle = obstacleAhead(crew);
-        const bool situation = !crew.retryAtTick && ((crew.blocked && !crew.wasBlocked) ||
-                               (!crew.toLane && (obstacle.has_value() || closedAhead(crew))));
-        if (!crew.decisionDue && !situation) continue;
-        DecisionContext context;
-        context.crewId = crew.crewId;
-        context.tick = tick_;
-        context.lap = crew.lap;
-        context.sectionIndex = crew.section;
-        context.sectionId = track_.section(crew.section).sectionId;
-        context.sectionKind = track_.section(crew.section).kind;
-        context.lane = crew.lane;
-        context.laneCount = track_.laneCount();
-        context.changingLane = crew.toLane.has_value();
-        context.speedMps = crew.speed;
-        context.blocked = crew.blocked;
-        context.obstacleAheadMeters = obstacle;
-        const std::size_t next = (crew.section + 1) % track_.sectionCount();
-        context.nextSectionOpenLanes = track_.section(next).laneCount;
-        if (next == 0 && crew.lap + 1 >= static_cast<std::int32_t>(input_.track.laps))
-            context.nextSectionOpenLanes = track_.laneCount();
-        context.distanceToSectionEndMeters = (1.0 - crew.fraction) * effectiveLength(crew, crew.section);
-        context.lanesBlockedAhead.assign(track_.laneCount(), false);
-        for (std::uint32_t lane = 0; lane < track_.laneCount(); ++lane) {
-            if (!track_.laneOpen(crew.section, lane) || !track_.laneOpen(next, lane)) {
-                context.lanesBlockedAhead[lane] = true;
-                continue;
-            }
-            for (const auto& other : crews_) {
-                if (!other.wreck || !occupies(other, lane) || !sawDebris(crew, other)) continue;
-                const double lap = track_.lapLength(lane);
-                const double ahead = positiveModulo(positionOn(other, lane) - positionOn(crew, lane), lap);
-                if (ahead <= lap / 2.0 && ahead - other.length <= rules_.obstacleLookaheadMeters)
-                    context.lanesBlockedAhead[lane] = true;
+        // Owner signals accepted before this tick.
+        for (const auto& command : signalQueue_) {
+            for (auto& crew : crews_) {
+                if (crew.crewId != command.crewId || crew.status != CrewStatus::racing) continue;
+                if (command.value == "none") crew.signal.reset();
+                else crew.signal = command.value;
+                crew.decisionDue = true;
             }
         }
-        const auto intent = policy_->decide(context);
-        const double wanted = intent.targetSpeedMps;
-        crew.intentSpeed = std::isfinite(wanted) ? std::clamp(wanted, 0.0, rules_.maxSpeedMps) : 0.0;
-        if (intent.laneChange && !crew.toLane) crew.pendingChange = intent.laneChange;
-        if (!crew.decisionDue && situation && !intent.laneChange) crew.retryAtTick = tick_ + retryTicks;
-        crew.decisionDue = false;
+        signalQueue_.clear();
+        for (auto& crew : crews_) crew.tickSeverity = 0.0;
+
+        refreshCapabilities();
+
+        // Stage 1: overlaps left by lane changes and slides in the committed state.
+        sideTouching_.clear();
+        resolveSideContacts(t0Us);
+
+        noticeNarrowings(t0Us);
+        noticeDebris(t0Us);
+        midTick_ = true;
     }
+
+    // Stage 2: decisions from the common snapshot (crewId order). A player
+    // crew's due decision stops the tick here until its answer arrives.
+    if (!decide(t0Us)) {
+        status_ = SessionStatus::waiting_for_input;
+        return false;
+    }
+    midTick_ = false;
 
     // Stage 3: lane change attempts, judged from the same snapshot.
     startLaneChanges(t0Us);
@@ -1334,6 +1348,9 @@ void RaceSession::tick() {
     for (const auto& [key, counters] : sideTouching_) touching.emplace(key, counters);
     touching_ = std::move(touching);
 
+    // Stage 7b: race states after this tick (RaceStateUpdate formula).
+    updateRaceStates();
+
     const bool anyRacing = std::any_of(crews_.begin(), crews_.end(),
                                        [](const Crew& c) { return c.status == CrewStatus::racing; });
     if (!anyRacing) {
@@ -1346,6 +1363,354 @@ void RaceSession::tick() {
         emit(EventType::faulted, t1Us, {}, {}, 0);
     }
     tick_ += 1;
+    return true;
+}
+
+double RaceSession::progressOf(const Crew& crew) const {
+    return crew.lap * track_.referenceLapLength() + track_.referenceSectionStart(crew.section) +
+           crew.fraction * track_.referenceLength(crew.section);
+}
+
+double RaceSession::leadingShare(const Crew& crew) const {
+    // 1 for the crew furthest along (finished crews count as ahead), 0 for the last.
+    std::size_t ahead = 0, others = 0;
+    const double mine = progressOf(crew);
+    for (const auto& other : crews_) {
+        if (&other == &crew || other.wreck || other.status == CrewStatus::dnf) continue;
+        ++others;
+        if (other.status == CrewStatus::finished || progressOf(other) > mine) ++ahead;
+    }
+    return others == 0 ? 1.0 : 1.0 - static_cast<double>(ahead) / static_cast<double>(others);
+}
+
+RaceSession::Neighbours RaceSession::neighbours(const Crew& crew) const {
+    Neighbours out;
+    const double lap = track_.lapLength(crew.lane);
+    const double self = positionOn(crew, crew.lane);
+    for (std::size_t j = 0; j < crews_.size(); ++j) {
+        const auto& other = crews_[j];
+        if (&other == &crew || other.status != CrewStatus::racing || !occupies(other, crew.lane)) continue;
+        const double d = positiveModulo(positionOn(other, crew.lane) - self, lap);
+        if (d <= lap / 2.0) {
+            const double gap = std::max(0.0, d - other.length);
+            if (!out.aheadGap || gap < *out.aheadGap) { out.aheadGap = gap; out.ahead = j; }
+        } else {
+            const double gap = std::max(0.0, lap - d - crew.length);
+            if (!out.behindGap || gap < *out.behindGap) { out.behindGap = gap; out.behind = j; }
+        }
+    }
+    return out;
+}
+
+namespace {
+constexpr double rivalRangeMeters = 40.0;   // Closeness 1 when touching, 0 at this gap.
+constexpr double rivalCloseMeters = 15.0;   // rival_ahead_close / rival_behind_close.
+double closeness(const std::optional<double>& gap) {
+    return gap ? std::clamp(1.0 - *gap / rivalRangeMeters, 0.0, 1.0) : 0.0;
+}
+} // namespace
+
+DecisionSituation RaceSession::situationFor(const Crew& crew, std::size_t actorIndex, const DecisionContext& context,
+                                            bool risky) const {
+    const auto& actor = actors_[actorIndex];
+    DecisionSituation out;
+    out.actor = actor.profile.role;
+    out.attributes = actor.profile.attributes;
+    out.skills = &actor.profile.skills;
+    out.traits = &actor.profile.traits;
+    out.raceStates = {actor.states.fear, actor.states.willToWin, actor.states.excitement, actor.states.pain};
+    const auto near = neighbours(crew);
+    double stamina = 1.0;
+    for (const auto h : crew.horses) {
+        const auto& p = actors_[h].profile;
+        stamina = std::min(stamina, p.maxStamina > 0.0 ? p.stamina / p.maxStamina : 0.0);
+    }
+    const double laps = std::max(1.0, static_cast<double>(input_.track.laps));
+    const bool hazard = context.obstacleAheadMeters.has_value() || closedAhead(crew);
+    const auto lanes = track_.laneCount();
+    out.situation = {
+        {"blocked", crew.blocked ? 1.0 : 0.0},
+        {"rival_ahead", closeness(near.aheadGap)},
+        {"rival_behind", closeness(near.behindGap)},
+        {"hazard_ahead", hazard ? 1.0 : 0.0},
+        {"last_lap", crew.lap + 1 >= static_cast<std::int32_t>(input_.track.laps) ? 1.0 : 0.0},
+        {"on_turn", track_.section(crew.section).kind == SectionKind::turn ? 1.0 : 0.0},
+        {"inner_lane", lanes > 1 ? 1.0 - static_cast<double>(crew.lane) / static_cast<double>(lanes - 1) : 1.0},
+        {"leading", leadingShare(crew)},
+        {"progress", std::clamp(progressOf(crew) / (laps * track_.referenceLapLength()), 0.0, 1.0)},
+        {"stamina", std::clamp(stamina, 0.0, 1.0)},
+        {"speed", crew.capability.topSpeedMps > 0.0 ? std::clamp(crew.speed / crew.capability.topSpeedMps, 0.0, 1.0) : 0.0},
+        {"risky", risky ? 1.0 : 0.0},
+    };
+    // Relationship toward the driver of the close rival ahead, else behind.
+    const std::optional<std::size_t> rival = near.ahead && near.aheadGap && *near.aheadGap <= rivalCloseMeters
+                                                 ? near.ahead
+                                                 : (near.behind && near.behindGap && *near.behindGap <= rivalCloseMeters
+                                                        ? near.behind : std::nullopt);
+    if (rival) {
+        const auto it = relations_.find({actor.characterId, actors_[crews_[*rival].driver].characterId});
+        if (it != relations_.end()) out.relation = it->second;
+    }
+    out.planPace = crew.plan.pace;
+    out.planRisk = crew.plan.risk;
+    if (actor.profile.role == ActorRole::driver) out.signal = crew.signal;
+    auto& holds = out.holds;
+    auto open = [&](std::int64_t lane) {
+        return lane >= 0 && lane < static_cast<std::int64_t>(lanes) &&
+               !context.lanesBlockedAhead[static_cast<std::size_t>(lane)];
+    };
+    holds[static_cast<std::size_t>(Requirement::notChangingLane)] = !crew.toLane;
+    holds[static_cast<std::size_t>(Requirement::laneInsideOpen)] = open(static_cast<std::int64_t>(crew.lane) - 1);
+    holds[static_cast<std::size_t>(Requirement::laneOutsideOpen)] = open(static_cast<std::int64_t>(crew.lane) + 1);
+    holds[static_cast<std::size_t>(Requirement::rivalAheadClose)] = near.aheadGap && *near.aheadGap <= rivalCloseMeters;
+    holds[static_cast<std::size_t>(Requirement::rivalBehindClose)] = near.behindGap && *near.behindGap <= rivalCloseMeters;
+    holds[static_cast<std::size_t>(Requirement::hazardAhead)] = hazard;
+    holds[static_cast<std::size_t>(Requirement::riskySignal)] = risky;
+    return out;
+}
+
+bool RaceSession::decide(std::int64_t t0Us) {
+    const std::int64_t dtUs = input_.tickDurationUs;
+    const auto retryTicks = std::max<std::uint64_t>(1, (rules_.decisionRetryUs + dtUs - 1) / dtUs);
+    // Due at section entry, after a change ends, on a signal, and on rare
+    // situations: newly blocked, debris ahead, or a lane closing ahead. This
+    // pass changes nothing that a second pass (after a wait) would see differently.
+    struct Due {
+        std::size_t index{};
+        bool situation{};
+        DecisionContext context;
+    };
+    std::vector<Due> due;
+    for (std::size_t i = 0; i < crews_.size(); ++i) {
+        auto& crew = crews_[i];
+        if (crew.status != CrewStatus::racing || crew.controlLostUntilUs >= 0) continue;
+        if (crew.retryAtTick && tick_ >= *crew.retryAtTick) {
+            crew.decisionDue = true;
+            crew.retryAtTick.reset();
+        }
+        const auto obstacle = obstacleAhead(crew);
+        const bool situation = !crew.retryAtTick && ((crew.blocked && !crew.wasBlocked) ||
+                               (!crew.toLane && (obstacle.has_value() || closedAhead(crew))));
+        if (!crew.decisionDue && !situation) continue;
+        DecisionContext context;
+        context.crewId = crew.crewId;
+        context.tick = tick_;
+        context.lap = crew.lap;
+        context.sectionIndex = crew.section;
+        context.sectionId = track_.section(crew.section).sectionId;
+        context.sectionKind = track_.section(crew.section).kind;
+        context.lane = crew.lane;
+        context.laneCount = track_.laneCount();
+        context.changingLane = crew.toLane.has_value();
+        context.speedMps = crew.speed;
+        context.blocked = crew.blocked;
+        context.obstacleAheadMeters = obstacle;
+        const std::size_t next = (crew.section + 1) % track_.sectionCount();
+        context.nextSectionOpenLanes = track_.section(next).laneCount;
+        if (next == 0 && crew.lap + 1 >= static_cast<std::int32_t>(input_.track.laps))
+            context.nextSectionOpenLanes = track_.laneCount();
+        context.distanceToSectionEndMeters = (1.0 - crew.fraction) * effectiveLength(crew, crew.section);
+        context.lanesBlockedAhead.assign(track_.laneCount(), false);
+        for (std::uint32_t lane = 0; lane < track_.laneCount(); ++lane) {
+            if (!track_.laneOpen(crew.section, lane) || !track_.laneOpen(next, lane)) {
+                context.lanesBlockedAhead[lane] = true;
+                continue;
+            }
+            for (const auto& other : crews_) {
+                if (!other.wreck || !occupies(other, lane) || !sawDebris(crew, other)) continue;
+                const double lap = track_.lapLength(lane);
+                const double ahead = positiveModulo(positionOn(other, lane) - positionOn(crew, lane), lap);
+                if (ahead <= lap / 2.0 && ahead - other.length <= rules_.obstacleLookaheadMeters)
+                    context.lanesBlockedAhead[lane] = true;
+            }
+        }
+        context.topSpeedMps = crew.capability.topSpeedMps;
+        context.catalog = catalog_.get();
+        context.driver = situationFor(crew, crew.driver, context, false);
+        // Keyed by the crew's decision count, not the tick, so that a finer
+        // timestep does not reshuffle the draws.
+        auto stream = makeStream(input_.seed, RngDomain::decision, crew.crewId, crew.decisions);
+        context.randomKey = (static_cast<std::uint64_t>(stream.nextU32()) << 32) | stream.nextU32();
+        context.wantTrace = options_.trace;
+        due.push_back({i, situation, std::move(context)});
+    }
+
+    pending_.clear();
+    for (const auto& d : due) {
+        const auto& crew = crews_[d.index];
+        if (crew.player && answers_.count(crew.crewId) == 0)
+            pending_.push_back({crew.crewId, tick_, evaluateAll(*catalog_, ActorRole::driver, d.context.driver)});
+    }
+    if (!pending_.empty()) return false;
+
+    for (auto& d : due) {
+        auto& crew = crews_[d.index];
+        const auto& context = d.context;
+        CrewIntent intent;
+        bool byCommand = false;
+        if (crew.player) {
+            const auto* action = findAction(*catalog_, answers_.at(crew.crewId), ActorRole::driver);
+            intent = intentFromAction(*action, context);
+            if (options_.trace) intent.alternatives = evaluateAll(*catalog_, ActorRole::driver, context.driver);
+            byCommand = true;
+        } else {
+            intent = policy_->decide(context);
+        }
+        const double wanted = std::isfinite(intent.targetSpeedMps) ? std::clamp(intent.targetSpeedMps, 0.0, rules_.maxSpeedMps) : 0.0;
+        if (crew.toLane) intent.laneChange.reset();
+        const bool risky = intent.laneChange && intent.laneChange->mode == LaneChangeMode::forced;
+        if (!intent.actionId.empty()) {
+            RaceEvent event;
+            event.type = EventType::decision_taken;
+            event.timeUs = t0Us;
+            event.crewId = crew.crewId;
+            event.lap = crew.lap;
+            event.lane = crew.lane;
+            event.reason = intent.actionId;
+            event.actorId = actors_[crew.driver].characterId;
+            emit(event);
+            actors_[crew.driver].lastAction = intent.actionId;
+        }
+        if (options_.trace)
+            traces_.push_back({tick_, crew.crewId, actors_[crew.driver].characterId, ActorRole::driver,
+                               std::move(intent.alternatives), intent.actionId, byCommand});
+
+        // Horses answer the driver's intent (horse actions of the catalogue),
+        // then CrewDynamics says what the crew actually does.
+        CrewDynamicsInput dynamics;
+        dynamics.driverTargetSpeedMps = wanted;
+        dynamics.crewTopSpeedMps = crew.capability.topSpeedMps;
+        dynamics.coordination = crew.capability.coordination;
+        dynamics.riskyChange = risky;
+        for (const auto h : crew.horses) {
+            auto& horse = actors_[h];
+            const auto situation = situationFor(crew, h, context, risky);
+            auto evals = evaluateAll(*catalog_, ActorRole::horse, situation);
+            auto stream = makeStream(input_.seed, RngDomain::horse, horse.characterId, crew.decisions);
+            const auto pick = softmaxChoose(evals, options_.horseTemperature, stream.nextUnit());
+            HorseReaction reaction;
+            if (pick < evals.size()) {
+                horse.lastAction = evals[pick].actionId;
+                if (const auto* action = findAction(*catalog_, horse.lastAction, ActorRole::horse))
+                    for (const auto& e : action->effects) {
+                        if (e.kind == EffectKind::horsePace) reaction.pace = e.value;
+                        if (e.kind == EffectKind::horseRefuseRisky) reaction.refuseRisky = true;
+                        if (e.kind == EffectKind::horsePanic) reaction.panic = true;
+                    }
+                if (options_.trace)
+                    traces_.push_back({tick_, crew.crewId, horse.characterId, ActorRole::horse, std::move(evals),
+                                       horse.lastAction, false});
+            }
+            dynamics.horses.push_back(reaction);
+        }
+        const auto outcome = formulas_->crewDynamics(dynamics);
+        crew.intentSpeed = std::isfinite(outcome.targetSpeedMps) ? std::clamp(outcome.targetSpeedMps, 0.0, rules_.maxSpeedMps) : wanted;
+        if (outcome.laneChangeRefused && intent.laneChange) {
+            RaceEvent event;
+            event.type = EventType::horse_refused;
+            event.timeUs = t0Us;
+            event.crewId = crew.crewId;
+            event.lap = crew.lap;
+            event.lane = crew.lane;
+            event.reason = intent.laneChange->direction < 0 ? "inward" : "outward";
+            emit(event);
+            intent.laneChange.reset();
+        }
+        if (outcome.panic && !crew.panic) {
+            RaceEvent event;
+            event.type = EventType::horse_panicked;
+            event.timeUs = t0Us;
+            event.crewId = crew.crewId;
+            event.lap = crew.lap;
+            event.lane = crew.lane;
+            emit(event);
+        }
+        crew.panic = outcome.panic;
+        if (crew.panic && intent.laneChange && intent.laneChange->mode == LaneChangeMode::careful) intent.laneChange.reset();
+        crew.actionId = intent.actionId;
+        crew.controlFocus = std::isfinite(intent.controlFocus) ? std::clamp(intent.controlFocus, 0.0, 1.0) : 0.0;
+        if (intent.laneChange && !crew.toLane) crew.pendingChange = intent.laneChange;
+        if (!crew.decisionDue && d.situation && !intent.laneChange) crew.retryAtTick = tick_ + retryTicks;
+        crew.decisionDue = false;
+        ++crew.decisions;
+    }
+    answers_.clear();
+    return true;
+}
+
+void RaceSession::updateRaceStates() {
+    const double seconds = input_.tickDurationUs / 1e6;
+    for (auto& crew : crews_) {
+        if (crew.status != CrewStatus::racing) continue;
+        const auto near = neighbours(crew);
+        RaceStateUpdateInput in;
+        in.seconds = seconds;
+        in.contactSeverityMps = crew.tickSeverity;
+        in.outOfControl = crew.controlLostUntilUs >= 0;
+        in.hazardNear = obstacleAhead(crew).has_value() || closedAhead(crew);
+        in.rivalCloseness = std::max(closeness(near.aheadGap), closeness(near.behindGap));
+        in.leading = leadingShare(crew);
+        in.lastLap = crew.lap + 1 >= static_cast<std::int32_t>(input_.track.laps);
+        auto update = [&](std::size_t index) {
+            auto& actor = actors_[index];
+            in.actor = &actor.profile;
+            in.current = actor.states;
+            in.staminaShare = actor.profile.maxStamina > 0.0 ? actor.profile.stamina / actor.profile.maxStamina : 0.0;
+            auto next = formulas_->raceStateUpdate(in);
+            for (double* v : {&next.fear, &next.willToWin, &next.excitement, &next.pain})
+                *v = std::isfinite(*v) ? std::clamp(*v, 0.0, 100.0) : 0.0;
+            actor.states = next;
+        };
+        update(crew.driver);
+        for (const auto h : crew.horses) update(h);
+    }
+}
+
+void RaceSession::journalAdd(PlayerCommand command) {
+    // Kept in tick order (stable): a signal sent while waiting at tick t applies
+    // at t + 1 and goes after the answers of tick t that follow it.
+    const auto at = std::upper_bound(journal_.begin(), journal_.end(), command.tick,
+                                     [](std::uint64_t tick, const PlayerCommand& c) { return tick < c.tick; });
+    journal_.insert(at, std::move(command));
+}
+
+SubmitResult RaceSession::submit(PlayerCommand command) {
+    auto reject = [](CommandRejection why, std::string message) {
+        return SubmitResult{false, why, std::move(message)};
+    };
+    if (status_ == SessionStatus::completed || status_ == SessionStatus::faulted || status_ == SessionStatus::aborted)
+        return reject(CommandRejection::sessionOver, "the race is over");
+    const auto crew = std::find_if(crews_.begin(), crews_.end(), [&](const Crew& c) { return c.crewId == command.crewId; });
+    if (crew == crews_.end()) return reject(CommandRejection::unknownCrew, "no crew " + command.crewId);
+    if (crew->status != CrewStatus::racing) return reject(CommandRejection::crewNotRacing, "the crew is not racing");
+    if (command.kind == CommandKind::signal) {
+        if (command.value != "push" && command.value != "hold" && command.value != "careful" && command.value != "none")
+            return reject(CommandRejection::unknownSignal, "signals are push, hold, careful, none");
+        // Applies from the next tick that starts: this one if none is in progress.
+        command.tick = midTick_ ? tick_ + 1 : tick_;
+        signalQueue_.push_back(command);
+        journalAdd(std::move(command));
+        return {true, CommandRejection::none, {}};
+    }
+    if (status_ != SessionStatus::waiting_for_input) return reject(CommandRejection::notWaiting, "no decision is pending");
+    const auto pending = std::find_if(pending_.begin(), pending_.end(),
+                                      [&](const PendingDecision& p) { return p.crewId == command.crewId; });
+    if (pending == pending_.end()) return reject(CommandRejection::noDecisionPending, "this crew has no pending decision");
+    if (answers_.count(command.crewId)) return reject(CommandRejection::alreadyAnswered, "this decision is answered");
+    const auto* action = findAction(*catalog_, command.value);
+    if (!action) return reject(CommandRejection::unknownAction, "no action " + command.value + " in the catalogue");
+    if (action->actor != ActorRole::driver) return reject(CommandRejection::horseAction, "horses choose their own actions");
+    for (const auto& option : pending->options)
+        if (option.actionId == command.value && !option.available)
+            return reject(CommandRejection::actionUnavailable,
+                          "requirement does not hold: " + std::string(option.failed ? toString(*option.failed) : "unknown"));
+    answers_[command.crewId] = command.value;
+    command.tick = tick_;
+    journalAdd(std::move(command));
+    const bool all = std::all_of(pending_.begin(), pending_.end(),
+                                 [&](const PendingDecision& p) { return answers_.count(p.crewId) != 0; });
+    if (all) status_ = SessionStatus::running;
+    return {true, CommandRejection::none, {}};
 }
 
 // CrewCapability (P3) from the actors' state at the start of the tick.
@@ -1376,7 +1741,7 @@ void RaceSession::refreshCapabilities() {
         const auto& last = crew.capability;
         capability.topSpeedMps = std::clamp(finite(capability.topSpeedMps, last.topSpeedMps), 0.0, rules_.maxSpeedMps);
         capability.accelerationMps2 = std::clamp(finite(capability.accelerationMps2, last.accelerationMps2), 0.1, rules_.brakingMps2 * 4.0);
-        capability.handling = std::clamp(finite(capability.handling, last.handling), 0.05, 4.0);
+        capability.handling = std::clamp(finite(capability.handling, last.handling) * (1.0 + crew.controlFocus), 0.05, 4.0);
         capability.coordination = std::clamp(finite(capability.coordination, last.coordination), 0.0, 1.0);
         crew.capability = capability;
     }
@@ -1452,8 +1817,7 @@ RaceView RaceSession::view() const {
         c.controlLost = crew.controlLostUntilUs >= 0;
         c.wreck = crew.wreck;
         c.speedMps = crew.speed;
-        c.progressMeters = crew.lap * track_.referenceLapLength() + track_.referenceSectionStart(crew.section) +
-                           crew.fraction * track_.referenceLength(crew.section);
+        c.progressMeters = progressOf(crew);
         c.blocked = crew.blocked;
         c.finishTimeUs = crew.finishTimeUs;
         c.place = crew.place;
@@ -1463,13 +1827,18 @@ RaceView RaceSession::view() const {
         c.coordination = crew.capability.coordination;
         auto actorView = [&](std::size_t index) {
             const auto& a = actors_[index];
-            return ActorView{a.characterId, a.profile.role, a.profile.stamina, a.profile.maxStamina};
+            return ActorView{a.characterId, a.profile.role, a.profile.stamina, a.profile.maxStamina, a.states, a.lastAction};
         };
         c.actors.push_back(actorView(crew.driver));
         for (const auto h : crew.horses) c.actors.push_back(actorView(h));
         c.frameCondition = crew.frame.condition;
         c.runningGearCondition = crew.runningGear.condition;
         c.harnessCondition = crew.harness.condition;
+        c.player = crew.player;
+        c.actionId = crew.actionId;
+        c.signal = crew.signal;
+        c.panic = crew.panic;
+        c.controlFocus = crew.controlFocus;
         view.crews.push_back(std::move(c));
     }
     return view;
@@ -1520,10 +1889,20 @@ std::uint64_t RaceSession::digest() const {
         d.add(crew.capability.topSpeedMps);
         d.add(crew.capability.accelerationMps2);
         d.add(crew.capability.handling);
+        d.add(crew.actionId);
+        d.add(crew.decisions);
+        d.add(crew.controlFocus);
+        d.add(crew.signal.value_or("-"));
+        d.add(static_cast<std::uint64_t>(crew.panic));
     }
     for (const auto& actor : actors_) {
         d.add(actor.characterId);
         d.add(actor.profile.stamina);
+        d.add(actor.states.fear);
+        d.add(actor.states.willToWin);
+        d.add(actor.states.excitement);
+        d.add(actor.states.pain);
+        d.add(actor.lastAction);
     }
     d.add(static_cast<std::uint64_t>(events_.size()));
     for (const auto& e : events_) {
@@ -1537,6 +1916,7 @@ std::uint64_t RaceSession::digest() const {
         d.add(e.otherCrewId);
         d.add(static_cast<std::uint64_t>(e.incidentId));
         d.add(e.severityMps);
+        d.add(e.actorId);
     }
     d.add(static_cast<std::uint64_t>(incidents_));
     for (const auto& [key, counters] : touching_) {

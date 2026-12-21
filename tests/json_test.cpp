@@ -143,6 +143,70 @@ int main() {
           "{\"sequence\":3,\"tick\":12,\"timeUs\":1234567,\"type\":\"section_entered\",\"crewId\":\"crew.a\",\"sectionId\":\"turn.north\",\"lap\":0}",
           "event line format");
 
+    // P4: schema 4, catalogue, commands, trace.
+    const auto decisions = json::parseRaceInput(readFixture("lanes/oval_v4.json"));
+    check(decisions.ok(), "schema 4 fixture parses");
+    if (decisions.ok()) {
+        check(json::writeRaceInput(*decisions.value) == json::writeRaceInput(fixtures::decisionsDemoInput()),
+              "schema 4 fixture file equals typed fixture");
+        check(validateInput(*decisions.value).ok(), "schema 4 fixture validates");
+        check(decisions.value->relationships.size() == 10 && decisions.value->crews[4].plan.risk == 2, "plans and relationships read");
+    }
+    auto earlyPlan = readFixture("lanes/oval_v3.json");
+    earlyPlan.replace(earlyPlan.find("\"controlMode\""), 13, "\"plan\": {\"pace\": 0.9}, \"controlMode\"");
+    check(rejectsAt(json::parseRaceInput(earlyPlan), "/crews/0/plan"), "plan rejected in a schema 3 file");
+    auto earlyRel = readFixture("lanes/oval_v3.json");
+    earlyRel.replace(earlyRel.find("\"characters\""), 12, "\"relationships\": [], \"characters\"");
+    check(rejectsAt(json::parseRaceInput(earlyRel), "/relationships"), "relationships rejected in a schema 3 file");
+    auto badRisk = readFixture("lanes/oval_v4.json");
+    badRisk.replace(badRisk.find("\"risk\": -2"), 11, "\"risk\": 1.5");
+    check(rejectsAt(json::parseRaceInput(badRisk), "/crews/0/plan/risk"), "non-integer risk rejected");
+
+    const auto catalog = json::parseActionCatalog(readFixture("catalog/starter.json"));
+    check(catalog.ok(), "starter catalogue file parses");
+    if (catalog.ok())
+        check(json::writeActionCatalog(*catalog.value) == json::writeActionCatalog(starterCatalog()),
+              "starter catalogue file equals the built-in catalogue");
+    auto badCatalog = readFixture("catalog/starter.json");
+    badCatalog.replace(badCatalog.find("\"weight\": 2"), 11, "\"weight\": 7");
+    check(!json::parseActionCatalog(badCatalog).ok(), "catalogue weight out of range rejected");
+    auto badEffect = readFixture("catalog/starter.json");
+    badEffect.replace(badEffect.find("\"pace_share\""), 12, "\"pace_sharp\"");
+    check(!json::parseActionCatalog(badEffect).ok(), "unknown effect rejected");
+    auto badRequirement = readFixture("catalog/starter.json");
+    badRequirement.replace(badRequirement.find("\"not_changing_lane\""), 19, "\"not_changing\"");
+    check(!json::parseActionCatalog(badRequirement).ok(), "unknown requirement rejected");
+
+    const auto commands = json::parseCommands(readFixture("lanes/oval_v4_player_journal.jsonl"));
+    check(commands.ok() && !commands.value->empty() && commands.value->front().kind == CommandKind::action,
+          "command journal parses");
+    if (commands.ok()) {
+        std::string again;
+        for (const auto& c : *commands.value) again += json::writeCommandLine(c) + "\n";
+        check(again == readFixture("lanes/oval_v4_player_journal.jsonl"), "command journal round trip");
+    }
+    check(!json::parseCommands("{\"tick\":5,\"crewId\":\"a\",\"kind\":\"action\",\"value\":\"x\"}\n"
+                               "{\"tick\":4,\"crewId\":\"a\",\"kind\":\"action\",\"value\":\"x\"}").ok(),
+          "commands out of tick order rejected");
+    check(rejectsAt(json::parseCommandLine(R"({"crewId":"a","kind":"order","value":"x"})"), "/kind"), "unknown command kind rejected");
+    DecisionTrace trace;
+    trace.tick = 3;
+    trace.crewId = "crew.a";
+    trace.actorId = "driver.a";
+    trace.chosen = "hold_pace";
+    trace.alternatives.push_back({"hold_pace", true, std::nullopt, 1.5, 1.0, {{"plan.pace", 0.5, 0.5}}});
+    const auto traceLine = json::writeTraceLine(trace);
+    check(traceLine.find("\"chosen\":\"hold_pace\"") != std::string::npos &&
+          traceLine.find("\"source\":\"plan.pace\"") != std::string::npos, "trace line format");
+    PendingDecision pending{"crew.a", 3, {{"block", false, Requirement::rivalBehindClose, 0.0, 0.0, {}}}};
+    check(json::writePendingLine(pending).find("\"failed\":\"rival_behind_close\"") != std::string::npos, "pending line names the failed requirement");
+    RaceEvent decided;
+    decided.type = EventType::decision_taken;
+    decided.crewId = "crew.a";
+    decided.reason = "accelerate";
+    decided.actorId = "driver.a";
+    check(json::writeEventLine(decided).find("\"actorId\":\"driver.a\"") != std::string::npos, "decision event carries the actor");
+
     std::cout << checks - failures << '/' << checks << " JSON adapter checks passed\n";
     return failures == 0 ? 0 : 1;
 }

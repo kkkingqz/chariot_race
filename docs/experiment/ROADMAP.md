@@ -37,6 +37,15 @@ Do not assume all P0 open questions solved by scaffolding. Detailed action catal
 - [x] Stamina from actual load; equipment wear from contacts; view and outcome report both.
 - [x] Directional tests, managed pace beats flat out on a long run, weak-link team test, seed series.
 
+## Next practical tickets (P4) — done locally 2026-12-21
+- [x] Action catalogue as data, GDD utility, requirements, validation; catalogue file and starter catalogue (ADR-0013).
+- [x] UtilityPolicy and GreedyPolicy through the policy port; ScriptedPolicy unchanged.
+- [x] Horse reactions and the CrewDynamics formula; race states with start and update formulas.
+- [x] Schema 4: race plans and relationships.
+- [x] Player commands with waiting_for_input, typed rejections, owner signals, command journal, `race-cli play` and `run --commands`.
+- [x] Events decision_taken, horse_refused, horse_panicked; DecisionTrace outside the digest.
+- [x] Autorace parity, rejected command without effect, policy swap, trace on/off tests.
+
 ## Next practical tickets (P2D, decision rules)
 - [ ] Owner: refine the two-crews-into-one-lane scheme (driver and horse checks, contest).
 - [ ] For each check point: list the actor parameters and coefficients; replayable rolls (ADR-0009 domains).

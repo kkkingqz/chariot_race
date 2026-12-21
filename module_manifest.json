@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "moduleId": "chariot.race",
   "contractVersion": 2,
-  "status": "P2-lanes-and-incidents",
+  "status": "P4-decisions-and-commands",
   "scope": "one race as an isolated nested simulation",
   "implementedOperations": [
     {
@@ -68,6 +68,36 @@
       "implementation": "race_core"
     },
     {
+      "id": "race.submit",
+      "kind": "command",
+      "reads": [
+        "RaceSession",
+        "PlayerCommand"
+      ],
+      "writes": [
+        "RaceSession"
+      ],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.pending_decisions",
+      "kind": "query",
+      "reads": [
+        "RaceSession"
+      ],
+      "writes": [],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.command_journal",
+      "kind": "query",
+      "reads": [
+        "RaceSession"
+      ],
+      "writes": [],
+      "implementation": "race_core"
+    },
+    {
       "id": "race.outcome",
       "kind": "query",
       "reads": [
@@ -78,17 +108,6 @@
     }
   ],
   "plannedOperations": [
-    {
-      "id": "race.submit",
-      "kind": "command",
-      "reads": [
-        "RaceSession",
-        "RaceCommand"
-      ],
-      "writes": [
-        "RaceSession"
-      ]
-    },
     {
       "id": "race.checkpoint",
       "kind": "query",
@@ -127,6 +146,8 @@
       "RaceSession.lane",
       "RaceSession.speed",
       "RaceSession.intent",
+      "RaceSession.raceStates",
+      "RaceSession.commandJournal",
       "RaceSession.time",
       "RaceEvent",
       "RaceOutcome"
@@ -179,6 +200,8 @@
     "targetArchitecture": "docs/architecture/TARGET_ARCHITECTURE.md",
     "sessionTests": "tests/session_test.cpp",
     "jsonAdapterTests": "tests/json_test.cpp",
+    "decisionTests": "tests/decisions_test.cpp",
+    "decisionDecision": "docs/architecture/adr/0013-decisions-and-commands.md",
     "laneModelDecision": "docs/architecture/adr/0007-lane-model.md"
   }
 }

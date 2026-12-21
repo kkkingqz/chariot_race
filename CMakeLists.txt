@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ChariotRaceSimulation VERSION 0.3.0 LANGUAGES CXX)
+project(ChariotRaceSimulation VERSION 0.4.0 LANGUAGES CXX)
 
 option(RACE_BUILD_CLI "Build standalone command-line host" ON)
 option(RACE_BUILD_JSON "Build the JSON file adapter (vendored nlohmann/json)" ON)
@@ -23,6 +23,7 @@ endfunction()
 # Core: no JSON, files, clock, UE or DB (ADR-0001, DEPENDENCIES.md).
 add_library(race_core STATIC
     src/core/validate.cpp
+    src/core/actions.cpp
     src/core/checks.cpp
     src/core/formulas.cpp
     src/core/rules.cpp
@@ -40,7 +41,7 @@ set_target_properties(race_core PROPERTIES CXX_EXTENSIONS OFF)
 race_warnings(race_core)
 
 # Reference policies outside the core, behind the ICrewPolicy port.
-add_library(race_policies STATIC src/policies/scripted.cpp)
+add_library(race_policies STATIC src/policies/scripted.cpp src/policies/utility.cpp)
 add_library(chariot::race_policies ALIAS race_policies)
 target_link_libraries(race_policies PUBLIC chariot::race_core)
 set_target_properties(race_policies PROPERTIES CXX_EXTENSIONS OFF)
@@ -77,6 +78,12 @@ if(BUILD_TESTING)
     race_warnings(race-session-tests)
     add_test(NAME session-p1 COMMAND race-session-tests)
 
+    add_executable(race-decision-tests tests/decisions_test.cpp)
+    target_link_libraries(race-decision-tests PRIVATE chariot::race_core chariot::race_policies)
+    target_include_directories(race-decision-tests PRIVATE fixtures)
+    race_warnings(race-decision-tests)
+    add_test(NAME decisions-p4 COMMAND race-decision-tests)
+
     if(RACE_BUILD_JSON)
         add_executable(race-json-tests tests/json_test.cpp)
         target_link_libraries(race-json-tests PRIVATE chariot::race_json)
@@ -98,7 +105,21 @@ if(BUILD_TESTING)
         add_test(NAME cli-validate-actors-file COMMAND race-cli validate ${FX}/lanes/oval_v3.json)
         add_test(NAME cli-run-actors-file COMMAND race-cli run ${FX}/lanes/oval_v3.json
                  --rules ${FX}/rules/baseline.json --script ${FX}/lanes/oval_script.json)
+        add_test(NAME cli-catalog COMMAND race-cli catalog)
+        add_test(NAME cli-validate-decisions-file COMMAND race-cli validate ${FX}/lanes/oval_v4.json)
+        add_test(NAME cli-run-utility COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json
+                 --policy utility --catalog ${FX}/catalog/starter.json --trace ${CMAKE_CURRENT_BINARY_DIR}/trace.jsonl
+                 --events ${CMAKE_CURRENT_BINARY_DIR}/events_p4.jsonl)
+        add_test(NAME cli-run-greedy COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json --policy greedy)
+        add_test(NAME cli-replay-journal COMMAND race-cli run ${FX}/lanes/oval_v4_player.json --rules ${FX}/rules/baseline.json
+                 --policy utility --commands ${FX}/lanes/oval_v4_player_journal.jsonl)
         set(EXPECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_exit.cmake)
+        add_test(NAME cli-player-without-commands COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;run;${FX}/lanes/oval_v4_player.json;--policy;utility"
+                 -DEXPECTED=1 -P ${EXPECT})
+        add_test(NAME cli-bad-policy COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;run;${FX}/lanes/oval_v4.json;--policy;random"
+                 -DEXPECTED=2 -P ${EXPECT})
         add_test(NAME cli-unsupported COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:race-cli>;run"
                  -DEXPECTED=2 -P ${EXPECT})
         add_test(NAME cli-bad-number COMMAND ${CMAKE_COMMAND}

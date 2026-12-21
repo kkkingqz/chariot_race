@@ -4,6 +4,7 @@
 // nlohmann/json internally; the race core never sees JSON. Comments in input
 // files are allowed. Unknown fields are errors, so typos do not pass silently.
 
+#include "chariot/race/actions.hpp"
 #include "chariot/race/contracts.hpp"
 #include "chariot/race/rules.hpp"
 #include "chariot/race/session.hpp"
@@ -31,10 +32,22 @@ struct Parsed {
 [[nodiscard]] Parsed<RaceInput> parseRaceInput(std::string_view text);
 [[nodiscard]] Parsed<Ruleset> parseRuleset(std::string_view text);
 [[nodiscard]] Parsed<policies::ScriptedPlan> parseScriptedPlan(std::string_view text);
+// P4 (ADR-0013): an action catalogue document (kind "race-action-catalog",
+// schema 1), checked by validateCatalog after parsing; one command per JSONL
+// line ({"tick", "crewId", "kind": action|signal, "value"}).
+[[nodiscard]] Parsed<ActionCatalog> parseActionCatalog(std::string_view text);
+[[nodiscard]] Parsed<PlayerCommand> parseCommandLine(std::string_view line);
+// Every nonblank line of a JSONL text; paths carry the line number.
+[[nodiscard]] Parsed<std::vector<PlayerCommand>> parseCommands(std::string_view text);
 
 // Canonical writers (stable key order, two-space indent for documents).
 [[nodiscard]] std::string writeRaceInput(const RaceInput& input);
 [[nodiscard]] std::string writeOutcome(const RaceOutcome& outcome);
 [[nodiscard]] std::string writeEventLine(const RaceEvent& event);  // One JSONL line, no newline.
+[[nodiscard]] std::string writeActionCatalog(const ActionCatalog& catalog);
+[[nodiscard]] std::string writeCommandLine(const PlayerCommand& command);   // No newline.
+[[nodiscard]] std::string writeTraceLine(const DecisionTrace& trace);       // No newline.
+// A pending decision for an interactive host (race-cli play), no newline.
+[[nodiscard]] std::string writePendingLine(const PendingDecision& pending);
 
 } // namespace chariot::race::json
