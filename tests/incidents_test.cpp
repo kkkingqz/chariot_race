@@ -141,8 +141,76 @@ void cut() {
     const auto failed = eventsOf(*s, EventType::lane_change_failed);
     check(!aggression.empty() && aggression[0].reason == "cut" && aggression[0].lane == std::optional<std::uint32_t>{1},
           "a cut is reported with the target lane");
-    check(!started.empty() || !failed.empty() || !eventsOf(*s, EventType::contact).empty(),
-          "a cut goes through the lane change machinery");
+    const bool intoTarget =
+        std::any_of(started.begin(), started.end(), [](const RaceEvent& e) { return e.crewId == "crew.1" && e.lane == 1u; }) ||
+        std::any_of(failed.begin(), failed.end(), [](const RaceEvent& e) { return e.crewId == "crew.1" && e.lane == 1u; });
+    check(intoTarget, "a cut is a lane change of the attacker into the target's lane");
+    // A cut whose lane change goes the other way is not a cut.
+    class WrongWay final : public ICrewPolicy {
+    public:
+        CrewIntent decide(const DecisionContext& c) const override {
+            CrewIntent intent;
+            intent.targetSpeedMps = c.topSpeedMps * 0.9;
+            if (c.crewId == "crew.2" && c.rivalBesideSide) {
+                intent.aggression = AggressionIntent{AggressionAct::cut, *c.rivalBesideSide};
+                intent.laneChange = LaneChangeRequest{-*c.rivalBesideSide, LaneChangeMode::forced};
+            }
+            return intent;
+        }
+    };
+    auto w = make(sideBySide(), std::make_shared<WrongWay>());
+    w->advance(1);
+    check(eventsOf(*w, EventType::aggression).empty(), "a cut away from the target is dropped");
+}
+
+// The second crew behind changes into the lane of a crew that becomes debris
+// by injury at the end of the tick: one contact, not a second one next tick.
+void injuryWreckFootprint() {
+    class Policy final : public ICrewPolicy {
+    public:
+        CrewIntent decide(const DecisionContext& c) const override {
+            if (c.crewId == "crew.1" && c.rivalBesideSide)
+                return intentFromAction(*findAction(*c.catalog, "strike", ActorRole::driver), c);
+            CrewIntent intent;
+            intent.targetSpeedMps = c.topSpeedMps * (c.crewId == "crew.3" ? 1.0 : 0.9);
+            if (c.crewId == "crew.3" && c.tick == 0 && !c.changingLane)
+                intent.laneChange = LaneChangeRequest{-1, LaneChangeMode::forced};
+            return intent;
+        }
+    };
+    auto input = sideBySide(3);
+    input.crews[2].startLane = 2;
+    input.crews[2].startRow = 1;
+    Setup s;
+    s.formulas.injuryRiskStrike = 0.95;  // Concussion: the driver is out.
+    auto race = make(input, std::make_shared<Policy>(), s);
+    race->advance(12);
+    check(!eventsOf(*race, EventType::actor_incapacitated).empty(), "the strike incapacitates the driver");
+    std::size_t pair = 0;
+    for (const auto& e : eventsOf(*race, EventType::contact))
+        if (e.crewId == "crew.3" && e.otherCrewId == "crew.2") ++pair;
+    check(pair == 1, "the injury wreck's footprint is one contact, not one per tick");
+}
+
+// The driver is incapacitated first; a horse then dies: the crew is DNF death.
+void deathAfterIncapacitation() {
+    class Grim final : public StubRaceChecks {
+    public:
+        InjuryAnswer injury(const InjuryCheck&) const override { return {StableId{"fracture"}}; }
+        FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& c) const override { return {c.role == ActorRole::horse}; }
+    };
+    SessionPorts p;
+    p.policy = std::make_shared<Aggressor>("press");
+    p.checks = std::make_shared<Grim>();
+    auto s = std::move(RaceSession::create(sideBySide(), {}, p).session);
+    runAll(*s);
+    const auto outcome = s->outcome();
+    check(outcome.has_value(), "grim race completes");
+    if (!outcome) return;
+    const auto entry = std::find_if(outcome->classification.begin(), outcome->classification.end(),
+                                    [](const ClassificationEntry& e) { return e.crewId == "crew.2"; });
+    check(entry->status == CrewStatus::incapacitated && entry->dnfReason == DnfReason::death,
+          "a death after incapacitation makes the crew DNF death");
 }
 
 void componentFailure() {
@@ -293,6 +361,46 @@ void determinism() {
         check(a->digest() == b->digest(), "aggressive race independent of chunking and trace");
         check(a->status() == SessionStatus::completed || a->status() == SessionStatus::faulted, "aggressive race ends");
         aggressive += eventsOf(*a, EventType::aggression).size();
+        // A player crew that presses whenever it can, an owner withdrawal, and
+        // a journal replay one tick at a time.
+        auto mixed = input;
+        mixed.crews[0].controlMode = ControlMode::player_driver;
+        auto play = [&](RaceSession& r, const std::vector<PlayerCommand>* journal) {
+            std::size_t next = 0;
+            for (int guard = 0; guard < 200000; ++guard) {
+                if (r.status() == SessionStatus::waiting_for_input) {
+                    if (journal) {
+                        while (next < journal->size() && (*journal)[next].tick == r.currentTick()) r.submit((*journal)[next++]);
+                    } else {
+                        for (const auto& pd : r.pendingDecisions()) {
+                            const bool press = std::any_of(pd.options.begin(), pd.options.end(), [](const ActionEvaluation& o) {
+                                return o.actionId == "press" && o.available; });
+                            r.submit({0, pd.crewId, CommandKind::action, press ? "press" : "accelerate"});
+                        }
+                    }
+                    continue;
+                }
+                if (r.status() != SessionStatus::ready && r.status() != SessionStatus::running) return;
+                if (journal) {
+                    while (next < journal->size() && (*journal)[next].tick == r.currentTick() &&
+                           (*journal)[next].kind == CommandKind::signal) r.submit((*journal)[next++]);
+                } else if (r.currentTick() == 40) {
+                    r.submit({0, input.crews[3].crewId, CommandKind::signal, "withdraw"});
+                }
+                r.advance(1);
+            }
+        };
+        SessionPorts mp;
+        mp.policy = std::make_shared<policies::UtilityPolicy>();
+        mp.catalog = wild;
+        mp.formulas = std::make_shared<BaselineFormulas>(rough.formulas);
+        auto m1 = std::move(RaceSession::create(mixed, {}, mp).session);
+        play(*m1, nullptr);
+        auto m2 = std::move(RaceSession::create(mixed, {}, mp).session);
+        const auto journal = m1->commandJournal();
+        play(*m2, &journal);
+        check(m1->digest() == m2->digest() && m2->commandJournal().size() == journal.size(),
+              "a pressing player crew and a withdrawal replay exactly");
         harmed += eventsOf(*a, EventType::injury_sustained).size();
         for (const auto& c : a->view().crews)
             for (const auto& act : c.actors)
@@ -307,6 +415,8 @@ int main() {
     press();
     strike();
     cut();
+    injuryWreckFootprint();
+    deathAfterIncapacitation();
     componentFailure();
     injuries();
     death();

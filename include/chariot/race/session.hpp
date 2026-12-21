@@ -288,7 +288,6 @@ private:
     // P5 harm, collected during the tick and resolved at stage 7.
     struct Harm {
         std::size_t crew{};
-        bool wearOnly{};                       // Only a component failure check.
         bool driverOnly{};                     // A strike harms the driver only.
         InjuryCause cause{InjuryCause::contact};
         double severity{};
@@ -388,9 +387,9 @@ private:
     [[nodiscard]] CheckFrame frame(std::int64_t atUs, std::uint64_t incident) const;
     [[nodiscard]] CheckCrew checkCrew(const Crew& crew) const;
     // Stops a crew as debris on its lanes. status/dnf: how it ends; harm: queue
-    // wreck injuries for its actors.
+    // wreck injuries for its actors with this severity (the incident's).
     void wreckCrew(std::size_t crew, const char* reason, std::uint64_t incident, std::int64_t atUs,
-                   CrewStatus status = CrewStatus::dnf, DnfReason dnf = DnfReason::wreck, bool harm = true);
+                   CrewStatus status, DnfReason dnf, bool harm, double severity = 0.0);
     [[nodiscard]] std::optional<std::pair<std::size_t, std::int32_t>> rivalBeside(const Crew& crew) const;
     void resolveAggression(std::int64_t t0Us);
     void resolveHarm(std::int64_t atUs);
