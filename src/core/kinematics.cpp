@@ -17,7 +17,7 @@ Phases phases(double v0, double target, double acceleration, double braking, dou
     }
     if (target < v0) {
         const double t = std::min(seconds, (v0 - target) / braking);
-        return {-braking, t, v0 - braking * t};
+        return {-braking, t, std::max(target, v0 - braking * t)};
     }
     return {0.0, 0.0, v0};
 }

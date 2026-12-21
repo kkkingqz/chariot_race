@@ -35,7 +35,7 @@ struct CheckFrame {
     std::uint64_t seed{};          // Race seed, for future replayable rolls (ADR-0009).
     std::uint64_t tick{};
     std::int64_t timeUs{};
-    std::uint64_t incidentId{};    // The incident the check belongs to; 0 when none.
+    std::uint64_t incidentId{};    // The incident the check belongs to (its contact carries it); 0 when none.
 };
 
 // One crew as a check sees it.
@@ -187,7 +187,7 @@ struct ObstacleNoticeCheck {
     CheckFrame frame;
     CheckCrew crew;
     CheckCrew wreck;
-    std::uint32_t lane{};          // The lane where the crew first finds the debris ahead.
+    std::uint32_t lane{};          // Where it lies ahead: the crew's own lane if there, else the innermost.
     double distanceMeters{};       // From the crew's front to the debris' rear.
 };
 struct ObstacleNoticeAnswer {

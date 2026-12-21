@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -861,6 +862,209 @@ void checkPointsAreAsked() {
           wreck->calls["controlRecovery"] == 2, "forced entry, control loss and recovery are asked");
 }
 
+// Generated races (fixed seed): no overlap in a lane outside side contacts,
+// finite non-negative speeds, termination, and replay across chunking.
+void invariantSweep() {
+    auto rng = makeStream(20261221, RngDomain::decision, "sweep", 0);
+    auto pick = [&](std::uint32_t n) { return static_cast<std::uint32_t>(rng.nextU32() % n); };
+    const Ruleset rules;
+    int created = 0, overlaps = 0, badNumbers = 0, replayBreaks = 0, unfinished = 0;
+    for (int run = 0; run < 200; ++run) {
+        const unsigned lanes = 1 + pick(5);
+        const unsigned crewCount = 2 + pick(7);
+        RaceInput input = fixtures::laneDemoInput(Category::one, crewCount);
+        input.seed = rng.nextU32();
+        input.track.laps = 1 + pick(2);
+        input.track.laneCount = lanes;
+        input.track.sections.clear();
+        const unsigned sections = 2 + pick(4);
+        for (unsigned k = 0; k < sections; ++k) {
+            TrackSection section;
+            section.sectionId = "s" + std::to_string(k);
+            section.lengthMeters = 60.0 + pick(200);
+            section.laneCount = lanes;
+            const auto kind = pick(3);
+            if (kind == 1) {
+                section.kind = SectionKind::turn;
+                section.innerRadiusMeters = 20.0 + pick(40);
+                section.laneSpacingMeters = 1.5;
+            } else if (kind == 2 && k > 0 && lanes > 1) {
+                section.kind = SectionKind::narrow;
+                section.laneCount = 1 + pick(lanes - 1);
+            }
+            input.track.sections.push_back(section);
+        }
+        std::set<std::pair<std::uint32_t, std::uint32_t>> slots;
+        for (unsigned c = 0; c < crewCount; ++c) {
+            std::pair<std::uint32_t, std::uint32_t> slot;
+            do slot = {pick(crewCount), pick(lanes)}; while (!slots.insert(slot).second);
+            input.crews[c].startRow = slot.first;
+            input.crews[c].startLane = slot.second;
+        }
+        input.maxTicks = 6000;
+        policies::ScriptedPlan plan;
+        for (const auto& crew : input.crews) {
+            auto& script = plan.crews[crew.crewId];
+            script.defaultSpeedMps = 10.0 + pick(8);
+            script.laneChangeMode = pick(3) == 0 ? LaneChangeMode::forced : LaneChangeMode::careful;
+            for (const auto& section : input.track.sections)
+                if (pick(2) == 0) script.sectionLane[section.sectionId] = pick(lanes);
+        }
+        StubCheckSettings stub;
+        stub.laneChangeSucceeds = pick(5) != 0;
+        stub.forcedSideEntry = pick(2) == 0 ? ForcedSideEntryOutcome::contact : ForcedSideEntryOutcome::backOff;
+        stub.mergeNoticed = pick(2) == 0;
+        stub.mergeChoice = static_cast<MergeAction>(pick(3));
+        stub.mergePullbackContact = pick(2) == 0;
+        stub.obstacleNoticed = pick(4) != 0;
+        stub.narrowingReactsInTime = pick(4) != 0;
+        stub.controlLossFromSeverityMps = 2.0 + pick(8);
+        stub.wreckFromSeverityMps = 4.0 + pick(10);
+        auto s = make(input, plan, rules, stub);
+        if (!s) continue;
+        ++created;
+        const auto& track = s->track();
+        const double length = crewLength(rules, input.category);
+        while (s->status() == SessionStatus::ready || s->status() == SessionStatus::running) {
+            s->advance(1);
+            const auto v = s->view();
+            for (const auto& c : v.crews)
+                if (!std::isfinite(c.speedMps) || c.speedMps < 0.0 || !std::isfinite(c.progressMeters)) ++badNumbers;
+            for (std::uint32_t lane = 0; lane < lanes; ++lane) {
+                for (std::size_t i = 0; i < v.crews.size(); ++i) {
+                    for (std::size_t j = i + 1; j < v.crews.size(); ++j) {
+                        const auto& a = v.crews[i];
+                        const auto& b = v.crews[j];
+                        if (a.status != CrewStatus::racing || b.status != CrewStatus::racing) continue;
+                        if (a.lane != lane || b.lane != lane || a.targetLane || b.targetLane || a.driftLane || b.driftLane) continue;
+                        if (a.controlLost || b.controlLost) continue;
+                        const double lap = track.lapLength(lane);
+                        const double pa = track.laneSectionStart(a.sectionIndex, lane) + a.sectionFraction * track.laneLength(a.sectionIndex, lane);
+                        const double pb = track.laneSectionStart(b.sectionIndex, lane) + b.sectionFraction * track.laneLength(b.sectionIndex, lane);
+                        const double d = std::fmod(std::fabs(pa - pb), lap);
+                        if (std::min(d, lap - d) < length - 1e-6) ++overlaps;
+                    }
+                }
+            }
+        }
+        if (s->status() != SessionStatus::completed) ++unfinished;
+        auto again = make(input, plan, rules, stub);
+        if (again) {
+            while (again->status() == SessionStatus::ready || again->status() == SessionStatus::running) again->advance(1000000);
+            if (again->digest() != s->digest()) ++replayBreaks;
+        }
+    }
+    std::cerr << "  sweep: " << created << " races, " << unfinished << " stopped by the tick guard\n";
+    check(created > 100, "the sweep creates most generated races");
+    check(overlaps == 0, "no two crews overlap in a lane outside a side contact");
+    check(badNumbers == 0, "speeds and progress stay finite and non-negative");
+    check(replayBreaks == 0, "generated races replay with the same digest in one chunk");
+}
+
+void catchUpIsTimestepStable() {
+    // A fast crew catches a slow one in its lane from many starting gaps: it
+    // brakes in time at dt 0.1 s and 0.05 s alike, with no rear contact.
+    int contacts[2]{};
+    const std::uint32_t dts[2]{100'000, 50'000};
+    for (int k = 0; k < 2; ++k) {
+        for (int row = 1; row <= 20; ++row) {
+            auto input = straightTrack(2, 1, 900.0);
+            input.tickDurationUs = dts[k];
+            input.maxTicks = 40000;
+            input.crews[0].startRow = 0;
+            input.crews[1].startRow = static_cast<std::uint32_t>(row);
+            policies::ScriptedPlan plan;
+            plan.crews["crew.1"].defaultSpeedMps = 2.0 + 0.02 * row;
+            plan.crews["crew.2"].defaultSpeedMps = 18.0;
+            auto s = make(input, plan);
+            if (!s) continue;
+            runToEnd(*s);
+            contacts[k] += static_cast<int>(eventsOf(*s, EventType::contact).size());
+        }
+    }
+    check(contacts[0] == 0 && contacts[1] == 0, "catching a slower crew brakes in time at both time steps");
+}
+
+void reviewEdgeCases() {
+    // A ControlLoss answer far beyond the race is clamped: no overflow, and the
+    // crew stays out of control (with its slide) until the tick guard.
+    struct HugeLoss final : IRaceChecks {
+        StubRaceChecks stub{[] { StubCheckSettings s; s.controlLossFromSeverityMps = 0.0; return s; }()};
+        LaneChangeAttemptAnswer laneChangeAttempt(const LaneChangeAttemptCheck& c) const override { return stub.laneChangeAttempt(c); }
+        ForcedSideEntryAnswer forcedSideEntry(const ForcedSideEntryCheck& c) const override { return stub.forcedSideEntry(c); }
+        MergeNoticeAnswer mergeNotice(const MergeNoticeCheck& c) const override { return stub.mergeNotice(c); }
+        MergeChoiceAnswer mergeChoice(const MergeChoiceCheck& c) const override { return stub.mergeChoice(c); }
+        MergeCrewActionAnswer mergeCrewAction(const MergeCrewActionCheck& c) const override { return stub.mergeCrewAction(c); }
+        MergeContestAnswer mergeContest(const MergeContestCheck& c) const override { return stub.mergeContest(c); }
+        MergePullbackAnswer mergePullback(const MergePullbackCheck& c) const override { return stub.mergePullback(c); }
+        NarrowingApproachAnswer narrowingApproach(const NarrowingApproachCheck& c) const override { return stub.narrowingApproach(c); }
+        ObstacleNoticeAnswer obstacleNotice(const ObstacleNoticeCheck& c) const override { return stub.obstacleNotice(c); }
+        ControlLossAnswer controlLoss(const ControlLossCheck&) const override {
+            return {ControlLoss{std::numeric_limits<std::int64_t>::max(), DriftSide::outer}};
+        }
+        ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& c) const override { return stub.controlRecovery(c); }
+    };
+    policies::ScriptedPlan forced;
+    forced.crews["crew.1"].sectionLane["straight"] = 1;
+    forced.crews["crew.1"].laneChangeMode = LaneChangeMode::forced;
+    auto input = sideBySide(0, 1, 400.0);
+    input.maxTicks = 300;
+    auto h = makeWith(input, forced, {}, std::make_shared<HugeLoss>());
+    if (!h) { check(false, "huge loss session"); return; }
+    runToEnd(*h);
+    const auto v = h->view();
+    check(h->status() == SessionStatus::faulted && v.crews[0].controlLost && v.crews[0].driftLane.has_value() &&
+          eventsOf(*h, EventType::control_regained).empty(), "a huge loss of control is clamped and stays coherent");
+
+    // A careful change into a lane that closes before the change can be done is refused.
+    struct OutwardAtWide final : ICrewPolicy {
+        CrewIntent decide(const DecisionContext& c) const override {
+            CrewIntent i;
+            i.targetSpeedMps = 15.0;
+            if (c.sectionId == "wide" && c.lane == 1) i.laneChange = LaneChangeRequest{1, LaneChangeMode::careful};
+            return i;
+        }
+    };
+    auto narrow = straightTrack(1, 4, 200.0);
+    narrow.track.sections = {{"run", SectionKind::straight, 200.0, 4, 0.0, 0.0},
+                             {"wide", SectionKind::straight, 15.0, 4, 0.0, 0.0},
+                             {"neck", SectionKind::narrow, 60.0, 2, 0.0, 0.0}};
+    narrow.crews[0].startLane = 1;
+    auto created = RaceSession::create(narrow, {}, std::make_shared<OutwardAtWide>());
+    if (!created.session) { check(false, "lane closing session"); return; }
+    runToEnd(*created.session);
+    const auto failed = eventsOf(*created.session, EventType::lane_change_failed);
+    check(!failed.empty() && failed[0].reason == "lane_closing" &&
+          eventsOf(*created.session, EventType::crew_wrecked).empty() &&
+          created.session->status() == SessionStatus::completed, "no change into a lane that closes before it is done");
+
+    // Running into debris from the side: severity is the speed relative to the
+    // debris plus the side term, and the racing crew is the one that ran in.
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].sectionLane["straight"] = 1;
+    plan.crews["crew.1"].laneChangeMode = LaneChangeMode::forced;
+    auto input3 = straightTrack(3, 4, 800.0);
+    input3.crews[0].startLane = 0; input3.crews[0].startRow = 0;
+    input3.crews[1].startLane = 1; input3.crews[1].startRow = 0;
+    input3.crews[2].startLane = 2; input3.crews[2].startRow = 2;
+    plan.crews["crew.3"].sectionLane["straight"] = 1;
+    plan.crews["crew.3"].laneChangeMode = LaneChangeMode::forced;
+    auto blind = alwaysWreck();
+    blind.obstacleNoticed = false;
+    auto d = make(input3, plan, {}, blind);
+    if (!d) { check(false, "side debris session"); return; }
+    runToEnd(*d);
+    std::map<std::string, std::int64_t> wreckedAt;
+    for (const auto& e : eventsOf(*d, EventType::crew_wrecked)) wreckedAt[e.crewId] = e.timeUs;
+    bool wreckRanIn = false;
+    for (const auto& e : eventsOf(*d, EventType::contact)) {
+        const auto it = wreckedAt.find(e.crewId);
+        if (it != wreckedAt.end() && it->second <= e.timeUs) wreckRanIn = true;
+    }
+    check(!wreckedAt.empty(), "the side debris scenario has a wreck");
+    check(!wreckRanIn, "debris is never reported as running into a crew");
+}
+
 void incidentDeterminism() {
     auto plan = demoScript();
     plan.crews["crew.1"].sectionLane["straight.back"] = 1;
@@ -994,6 +1198,9 @@ int main() {
     turnRisk();
     stubAnswers();
     checkPointsAreAsked();
+    catchUpIsTimestepStable();
+    invariantSweep();
+    reviewEdgeCases();
     incidentDeterminism();
     finishDetails();
     followerAtFinish();

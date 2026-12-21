@@ -263,6 +263,7 @@ std::optional<double> RaceSession::obstacleAheadOn(const Crew& crew, std::uint32
         const double ahead = positiveModulo(positionOn(other, lane) - self, lap);
         if (ahead > lap / 2.0) continue;
         const double gap = std::max(0.0, ahead - other.length);
+        if (gap >= distanceToFinish(crew)) continue;  // Beyond the finish line on the last lap.
         if (gap <= rules_.obstacleLookaheadMeters && (!nearest || gap < *nearest)) nearest = gap;
     }
     return nearest;
@@ -277,13 +278,15 @@ void RaceSession::noticeDebris(std::int64_t t0Us) {
         if (crew.status != CrewStatus::racing) continue;
         for (const auto& wreck : crews_) {
             if (!wreck.wreck || debrisSeen_.count({crew.crewId, wreck.crewId}) != 0) continue;
-            for (std::uint32_t lane = 0; lane < track_.laneCount(); ++lane) {
-                if (!occupies(wreck, lane)) continue;
+            // The crew's own lane first, then the others inward to outward.
+            for (std::uint32_t k = 0; k <= track_.laneCount(); ++k) {
+                const std::uint32_t lane = k == 0 ? crew.lane : k - 1;
+                if ((k > 0 && lane == crew.lane) || !occupies(wreck, lane)) continue;
                 const double lap = track_.lapLength(lane);
                 const double ahead = positiveModulo(positionOn(wreck, lane) - positionOn(crew, lane), lap);
                 if (ahead > lap / 2.0) continue;
                 const double gap = std::max(0.0, ahead - wreck.length);
-                if (gap > rules_.obstacleLookaheadMeters) continue;
+                if (gap > rules_.obstacleLookaheadMeters || gap >= distanceToFinish(crew)) continue;
                 ObstacleNoticeCheck check;
                 check.frame = frame(t0Us, 0);
                 check.crew = checkCrew(crew);
@@ -365,6 +368,31 @@ void RaceSession::abortChange(Crew& crew, const char* reason, double speedFactor
     crew.retryAtTick = tick_ + retryTicks;
 }
 
+bool RaceSession::stillTouching(const TouchMap& map, std::size_t a, std::size_t b, std::uint32_t lane) const {
+    const auto& x = crews_[a];
+    const auto& y = crews_[b];
+    const bool xFirst = x.crewId < y.crewId;
+    const auto it = map.find(xFirst ? TouchKey{x.crewId, y.crewId, lane} : TouchKey{y.crewId, x.crewId, lane});
+    if (it == map.end()) return false;
+    const auto now = xFirst ? std::pair{x.manoeuvres, y.manoeuvres} : std::pair{y.manoeuvres, x.manoeuvres};
+    return it->second == now;
+}
+
+void RaceSession::markTouching(TouchMap& map, std::size_t a, std::size_t b, std::uint32_t lane) const {
+    const auto& x = crews_[a];
+    const auto& y = crews_[b];
+    if (x.crewId < y.crewId) map[{x.crewId, y.crewId, lane}] = {x.manoeuvres, y.manoeuvres};
+    else map[{y.crewId, x.crewId, lane}] = {y.manoeuvres, x.manoeuvres};
+}
+
+// Distance along the crew's path to the finish line on its last lap; infinite otherwise.
+double RaceSession::distanceToFinish(const Crew& crew) const {
+    if (crew.lap + 1 < static_cast<std::int32_t>(input_.track.laps)) return std::numeric_limits<double>::infinity();
+    double toLine = (1.0 - crew.fraction) * effectiveLength(crew, crew.section);
+    for (std::size_t s = crew.section + 1; s < track_.sectionCount(); ++s) toLine += effectiveLength(crew, s);
+    return std::max(0.0, toLine);
+}
+
 CheckFrame RaceSession::frame(std::int64_t atUs, std::uint64_t incident) const {
     return {input_.seed, tick_, atUs, incident};
 }
@@ -381,10 +409,11 @@ CheckCrew RaceSession::checkCrew(const Crew& crew) const {
     return view;
 }
 
-void RaceSession::contact(std::size_t hitter, std::size_t hit, ContactKind kind, double severity, std::int64_t atUs) {
+void RaceSession::contact(std::size_t hitter, std::size_t hit, ContactKind kind, double severity, std::int64_t atUs,
+                          std::uint64_t incident) {
     auto& a = crews_[hitter];
     auto& b = crews_[hit];
-    const std::uint64_t incident = ++incidents_;
+    if (incident == 0) incident = ++incidents_;
     RaceEvent event;
     event.type = EventType::contact;
     event.timeUs = atUs;
@@ -418,10 +447,14 @@ void RaceSession::maybeLoseControl(std::size_t index, std::size_t other, Contact
     check.outerLaneOpen = track_.laneOpen(crew.section, crew.lane + 1);
     const auto answer = checks_->controlLoss(check);
     if (!answer.loss) return;
-    const std::int64_t duration = std::max<std::int64_t>(1, answer.loss->durationUs);
+    // No longer than the race can still run (guards the time arithmetic).
+    const std::int64_t guardUs = static_cast<std::int64_t>(input_.maxTicks) * input_.tickDurationUs;
+    const std::int64_t duration = std::clamp<std::int64_t>(answer.loss->durationUs, 1, std::max<std::int64_t>(1, guardUs));
     if (crew.toLane) abortChange(crew, "contact", 1.0, atUs);
     if (answer.loss->drift == DriftSide::inner && check.innerLaneOpen) crew.driftLane = crew.lane - 1;
     if (answer.loss->drift == DriftSide::outer && check.outerLaneOpen) crew.driftLane = crew.lane + 1;
+    if (crew.driftLane) ++crew.manoeuvres;
+    crew.controlTargetSpeed = crew.speed * rules_.controlLossSpeedFactor;
     crew.controlLostUntilUs = atUs + duration;
     crew.controlLostAtUs = atUs;
     crew.controlIncident = incident;
@@ -455,6 +488,20 @@ void RaceSession::wreckCrew(std::size_t index, const char* reason, std::uint64_t
     event.reason = reason;
     event.incidentId = incident;
     emit(event);
+    // Racing crews inside the new debris footprint run into it.
+    for (std::size_t j = 0; j < crews_.size(); ++j) {
+        auto& other = crews_[j];
+        if (j == index || other.status != CrewStatus::racing) continue;
+        for (std::uint32_t lane = 0; lane < track_.laneCount(); ++lane) {
+            if (!occupies(crew, lane) || !occupies(other, lane)) continue;
+            const double lap = track_.lapLength(lane);
+            const double ahead = positiveModulo(positionOn(crew, lane) - positionOn(other, lane), lap);
+            if (ahead >= crew.length || stillTouching(touching_, j, index, lane)) continue;
+            markTouching(sideTouching_, j, index, lane);
+            contact(j, index, ContactKind::obstacle, other.speed, atUs);
+            break;
+        }
+    }
 }
 
 // Two crews changing into the same lane with overlapping slots (owner's
@@ -480,7 +527,9 @@ void RaceSession::resolveMerge(std::size_t ia, std::size_t ib, std::int64_t t0Us
             const bool noticed = checks_->mergeNotice({at, actors[k], self, rival, lead}).noticed;
             choices[k] = checks_->mergeChoice({at, actors[k], self, rival, noticed, lead}).action;
         }
-        return checks_->mergeCrewAction({at, self, rival, choices[0], choices[1]}).action;
+        const auto action = checks_->mergeCrewAction({at, self, rival, choices[0], choices[1]}).action;
+        // An answer outside the enum counts as yielding (no overlap left behind).
+        return action == MergeAction::keepGoing || action == MergeAction::brake ? action : MergeAction::yield;
     };
     const auto ca = crewAction(viewA, viewB, leadA);
     const auto cb = crewAction(viewB, viewA, -leadA);
@@ -498,7 +547,7 @@ void RaceSession::resolveMerge(std::size_t ia, std::size_t ib, std::int64_t t0Us
     if (checks_->mergePullback({at, checkCrew(crews_[loser]), checkCrew(crews_[winner])}).contact) {
         const double severity = std::abs(a.speed - b.speed) + rules_.sideContactSeverityMps;
         abortChange(crews_[loser], "contact", 1.0, t0Us);
-        contact(loser, winner, ContactKind::merge, severity, t0Us);
+        contact(loser, winner, ContactKind::merge, severity, t0Us, incident);
     } else {
         abortChange(crews_[loser], "lost_merge", rules_.laneChangeFailSpeedFactor, t0Us);
     }
@@ -507,6 +556,7 @@ void RaceSession::resolveMerge(std::size_t ia, std::size_t ib, std::int64_t t0Us
 // Overlaps created by lane changes and slides, found in the committed state at
 // the start of the tick. Pairs go lane by lane, then by crew IDs.
 void RaceSession::resolveSideContacts(std::int64_t t0Us) {
+    std::set<std::pair<StableId, StableId>> contactedNow;  // Pairs met (and resolved) this tick.
     for (std::uint32_t lane = 0; lane < track_.laneCount(); ++lane) {
         const double lap = track_.lapLength(lane);
         for (std::size_t i = 0; i < crews_.size(); ++i) {
@@ -525,44 +575,64 @@ void RaceSession::resolveSideContacts(std::int64_t t0Us) {
                 const bool aSlides = a.driftLane && *a.driftLane == lane;
                 const bool bSlides = b.driftLane && *b.driftLane == lane;
                 if (!aChanges && !bChanges && !aSlides && !bSlides) continue;  // Same-lane order: following rules.
-                const auto key = std::minmax(a.crewId, b.crewId);
-                sideTouching_.insert(key);
-                if (touching_.count(key) != 0) continue;  // Still scraping from an earlier contact.
-                const double severity = std::abs(a.speed - b.speed) + rules_.sideContactSeverityMps;
-                if (aChanges && bChanges) {
+                // Once per pair per tick, and not again while still scraping from
+                // an earlier contact with no new manoeuvre since.
+                if (stillTouching(sideTouching_, i, j, lane)) continue;
+                const bool scraping = stillTouching(touching_, i, j, lane);
+                markTouching(sideTouching_, i, j, lane);
+                if (scraping) continue;
+                // One contact per pair per tick: met again in another lane, a crew
+                // still changing into this one gives up without a second contact.
+                if (contactedNow.count(std::minmax(a.crewId, b.crewId)) != 0) {
+                    if (aChanges) abortChange(a, "contact", 1.0, t0Us);
+                    if (bChanges) abortChange(b, "contact", 1.0, t0Us);
+                    markTouching(sideTouching_, i, j, lane);
+                    continue;
+                }
+                contactedNow.insert(std::minmax(a.crewId, b.crewId));
+                if (aChanges && bChanges && !a.wreck && !b.wreck) {
                     resolveMerge(i, j, t0Us);
+                    markTouching(sideTouching_, i, j, lane);
                     continue;
                 }
                 // The intruder runs into the other crew (a slide always hits).
-                const bool aIntrudes = aSlides || (aChanges && !bSlides);
+                // Debris never intrudes: the racing crew runs into it.
+                bool aIntrudes = aSlides || (aChanges && !bSlides);
+                if (a.wreck) aIntrudes = false;
+                if (b.wreck) aIntrudes = true;
                 const std::size_t hitter = aIntrudes ? i : j;
                 const std::size_t hit = aIntrudes ? j : i;
                 auto& intruder = crews_[hitter];
-                const bool slide = intruder.driftLane && *intruder.driftLane == lane;
                 const bool debris = crews_[hit].wreck;
+                const bool changing = intruder.toLane && *intruder.toLane == lane;
                 const ContactKind kind = debris ? ContactKind::obstacle : ContactKind::side;
-                const double hard = severity + (debris ? intruder.speed : 0.0);
-                if (slide) {
-                    contact(hitter, hit, kind, hard, t0Us);
+                // Relative speed (debris stands still) plus the side term.
+                const double severity = std::abs(intruder.speed - (debris ? 0.0 : crews_[hit].speed)) +
+                                        rules_.sideContactSeverityMps;
+                if (!changing) {  // A slide, or a crew caught by debris: always a contact.
+                    contact(hitter, hit, kind, severity, t0Us);
+                    markTouching(sideTouching_, i, j, lane);
                     continue;
                 }
                 // Debris cannot be avoided this way; a racing crew alongside is
                 // the ForcedSideEntry check point.
+                const std::uint64_t incident = ++incidents_;
                 bool touches = debris;
                 if (!debris) {
                     ForcedSideEntryCheck check;
-                    check.frame = frame(t0Us, 0);
+                    check.frame = frame(t0Us, incident);
                     check.intruder = checkCrew(intruder);
                     check.other = checkCrew(crews_[hit]);
                     check.mode = intruder.changeMode;
-                    touches = checks_->forcedSideEntry(check).outcome == ForcedSideEntryOutcome::contact;
+                    touches = checks_->forcedSideEntry(check).outcome != ForcedSideEntryOutcome::backOff;
                 }
                 if (touches) {
                     abortChange(intruder, "contact", 1.0, t0Us);
-                    contact(hitter, hit, kind, hard, t0Us);
+                    contact(hitter, hit, kind, severity, t0Us, incident);
                 } else {
                     abortChange(intruder, "no_room", rules_.laneChangeFailSpeedFactor, t0Us);
                 }
+                markTouching(sideTouching_, i, j, lane);
             }
         }
     }
@@ -602,6 +672,18 @@ void RaceSession::startLaneChanges(std::int64_t t0Us) {
             fail("lane_closed");
             continue;
         }
+        // The target lane closes in the next section before the change can be done,
+        // while the crew's own lane stays open there.
+        {
+            const std::size_t next = (crew.section + 1) % track_.sectionCount();
+            const bool finishing = next == 0 && crew.lap + 1 >= static_cast<std::int32_t>(input_.track.laps);
+            const double toEnd = (1.0 - crew.fraction) * track_.laneLength(crew.section, crew.lane);
+            const double needed = std::max(crew.speed, 1.0) * rules_.laneChangeDurationUs / 1e6;
+            if (!finishing && !track_.laneOpen(next, target) && track_.laneOpen(next, crew.lane) && toEnd < needed) {
+                fail("lane_closing");
+                continue;
+            }
+        }
         if (request.mode == LaneChangeMode::careful && !hasRoom(crew, target)) {
             fail("no_room");
             continue;
@@ -625,6 +707,7 @@ void RaceSession::startLaneChanges(std::int64_t t0Us) {
         crew.toLane = start.target;
         crew.changeMode = start.mode;
         crew.changeElapsedUs = 0;
+        ++crew.manoeuvres;
         RaceEvent event;
         event.type = EventType::lane_change_started;
         event.timeUs = t0Us;
@@ -635,9 +718,10 @@ void RaceSession::startLaneChanges(std::int64_t t0Us) {
     }
 }
 
-double RaceSession::targetSpeed(const Crew& crew) const {
+double RaceSession::targetSpeed(const Crew& crew, bool* heldBack) const {
+    if (heldBack) *heldBack = false;
     const double dt = input_.tickDurationUs / 1e6;
-    if (crew.controlLostUntilUs >= 0) return crew.speed * rules_.controlLossSpeedFactor;
+    if (crew.controlLostUntilUs >= 0) return std::min(crew.speed, crew.controlTargetSpeed);
     // While changing lanes the stricter corner limit of the two lanes applies.
     auto limitOn = [&](std::size_t section) {
         double limit = cornerSpeedLimit(track_.turnRadius(section, crew.lane), rules_.cornerLateralAccelMps2);
@@ -685,6 +769,26 @@ double RaceSession::targetSpeed(const Crew& crew) const {
     };
     brakeFor(crew.lane);
     if (crew.toLane) brakeFor(*crew.toLane);
+    // A slower racing crew ahead on a lane it occupies: keep the gap, braking
+    // in time to its speed (not side by side, not beyond the finish line).
+    auto follow = [&](std::uint32_t lane) {
+        const double lap = track_.lapLength(lane);
+        const double self = positionOn(crew, lane);
+        const double toLine = distanceToFinish(crew);
+        for (const auto& other : crews_) {
+            if (&other == &crew || other.status != CrewStatus::racing || !occupies(other, lane)) continue;
+            const double ahead = positiveModulo(positionOn(other, lane) - self, lap);
+            if (ahead > lap / 2.0 || ahead < other.length) continue;
+            const double gap = ahead - other.length;
+            if (gap >= toLine || gap > horizon) continue;
+            const double usable = std::max(0.0, gap - rules_.followGapMeters - std::max(0.0, crew.speed - other.speed) * dt);
+            v = std::min(v, std::sqrt(other.speed * other.speed + 2.0 * rules_.brakingMps2 * usable));
+        }
+    };
+    const double free = v;
+    follow(crew.lane);
+    if (crew.toLane) follow(*crew.toLane);
+    if (heldBack) *heldBack = v < free - 1e-9;
     return std::max(0.0, v);
 }
 
@@ -746,8 +850,8 @@ void RaceSession::tick() {
             crew.retryAtTick.reset();
         }
         const auto obstacle = obstacleAhead(crew);
-        const bool situation = (crew.blocked && !crew.wasBlocked) ||
-                               (!crew.toLane && !crew.retryAtTick && (obstacle.has_value() || closedAhead(crew)));
+        const bool situation = !crew.retryAtTick && ((crew.blocked && !crew.wasBlocked) ||
+                               (!crew.toLane && (obstacle.has_value() || closedAhead(crew))));
         if (!crew.decisionDue && !situation) continue;
         DecisionContext context;
         context.crewId = crew.crewId;
@@ -800,13 +904,14 @@ void RaceSession::tick() {
         double endSpeed{};
         double leaderMove{};  // How far this crew really moves, as seen by its follower.
         bool capped{};
+        bool heldBack{};      // Slowed for a slower crew ahead.
     };
     std::vector<Plan> plans(crews_.size());
     for (std::size_t i = 0; i < crews_.size(); ++i) {
         const auto& crew = crews_[i];
         if (crew.status != CrewStatus::racing) continue;
         auto& plan = plans[i];
-        plan.target = targetSpeed(crew);
+        plan.target = targetSpeed(crew, &plan.heldBack);
         plan.motion = integrateTick(crew.speed, plan.target, rules_.accelerationMps2, rules_.brakingMps2, dt);
         plan.distance = plan.motion.distanceMeters;
         plan.endSpeed = plan.motion.endSpeedMps;
@@ -830,7 +935,7 @@ void RaceSession::tick() {
         for (std::uint32_t lane = 0; lane < track_.laneCount(); ++lane)
             if (occupies(crews_[i], lane)) byLane[lane].push_back(i);
     }
-    struct Rear { std::size_t follower; std::size_t leader; double impactSpeed; };
+    struct Rear { std::size_t follower; std::size_t leader; double impactSpeed; std::uint32_t lane; };
     std::vector<Rear> rears;
     bool changed = true;
     for (std::size_t pass = 0; changed && pass <= 2 * crews_.size() + 2; ++pass) {
@@ -856,31 +961,55 @@ void RaceSession::tick() {
                 const double a = gapAhead(k), b = gapAhead(head);
                 if (a > b || (a == b && crews_[members[k]].crewId < crews_[members[head]].crewId)) head = k;
             }
+            auto moving = [&](const Crew& c) {
+                return (c.toLane && *c.toLane == lane) || (c.driftLane && *c.driftLane == lane);
+            };
             for (std::size_t step = 0; step < n; ++step) {
                 const std::size_t k = (head + n - step) % n;
                 const auto self = members[k];
-                const auto leader = members[(k + 1) % n];
                 if (crews_[self].status != CrewStatus::racing) continue;  // Debris does not move.
-                // Side by side (a slide into a lane): scraping is a side contact, not following.
-                if (gapAhead(k) < crews_[leader].length && !crews_[leader].wreck) continue;
-                const double leaderMove = step == 0 ? 0.0 : plans[leader].leaderMove;
-                const double room = gapAhead(k) + leaderMove - crews_[leader].length - rules_.followGapMeters;
+                // The first entity ahead that holds this crew back. One overlapping
+                // it because either is moving into this lane is a side contact
+                // (stage 1), not following: look past it to the next one.
+                std::size_t m = 1;
+                for (; m < n; ++m) {
+                    const auto ahead = members[(k + m) % n];
+                    const double gap = positiveModulo(position[ahead] - position[self], lapLength);
+                    if (gap < crews_[ahead].length && !crews_[ahead].wreck && (moving(crews_[self]) || moving(crews_[ahead])))
+                        continue;
+                    break;
+                }
+                if (m >= n) continue;
+                const auto leader = members[(k + m) % n];
+                const double gapToLeader = [&] {
+                    const double gap = positiveModulo(position[leader] - position[self], lapLength);
+                    return gap == 0.0 ? lapLength : gap;
+                }();
+                // Leaders up to the head were already planned in this pass; beyond it
+                // (round the lap) they count as standing still.
+                const bool planned = m <= (head + n - k) % n;
+                // Debris beyond the finish line does not hold a crew on its last lap.
+                if (crews_[leader].wreck && gapToLeader - crews_[leader].length >= distanceToFinish(crews_[self])) continue;
+                const double leaderMove = planned ? plans[leader].leaderMove : 0.0;
+                const double room = gapToLeader + leaderMove - crews_[leader].length - rules_.followGapMeters;
                 auto& plan = plans[self];
                 if (room < plan.distance) {
                     const double leaderSpeed = crews_[leader].status == CrewStatus::racing
-                                                   ? (step == 0 ? crews_[leader].speed : plans[leader].endSpeed)
+                                                   ? (planned ? plans[leader].endSpeed : crews_[leader].speed)
                                                    : 0.0;
                     // Contact only when even full braking cannot keep clear of the
                     // leader's real move (a finishing leader runs on past the line).
-                    const double realMove = step == 0 ? 0.0 : plans[leader].distance;
-                    const double physicalRoom = gapAhead(k) + realMove - crews_[leader].length;
-                    const double stopping = integrateTick(crews_[self].speed, 0.0, rules_.accelerationMps2,
-                                                          rules_.brakingMps2, dt).distanceMeters;
-                    if (physicalRoom < stopping - 1e-9 &&
+                    const double realMove = planned ? plans[leader].distance : 0.0;
+                    const double physicalRoom = gapToLeader + realMove - crews_[leader].length;
+                    // Braking at most at the ruleset rate, it cannot get down to the
+                    // leader's speed within the room left: contact.
+                    const double v0 = crews_[self].speed;
+                    const double stopping = std::max(0.0, v0 * v0 - leaderSpeed * leaderSpeed) / (2.0 * rules_.brakingMps2);
+                    if (v0 > leaderSpeed && physicalRoom < stopping - 1e-9 &&
                         std::none_of(rears.begin(), rears.end(), [&](const Rear& r) {
                             return r.follower == self && r.leader == leader; }))
                         rears.push_back({self, leader, std::sqrt(std::max(0.0, crews_[self].speed * crews_[self].speed -
-                                                                               2.0 * rules_.brakingMps2 * std::max(0.0, physicalRoom)))});
+                                                                               2.0 * rules_.brakingMps2 * std::max(0.0, physicalRoom))), lane});
                     plan.distance = std::max(0.0, room);
                     plan.leaderMove = std::min(plan.leaderMove, plan.distance);
                     plan.endSpeed = std::min(plan.endSpeed, leaderSpeed);
@@ -929,7 +1058,8 @@ void RaceSession::tick() {
             }
             const std::size_t next = (crew.section + 1) % track_.sectionCount();
             const bool finishing = next == 0 && crew.lap + 1 >= static_cast<std::int32_t>(input_.track.laps);
-            if (!finishing && (!track_.laneOpen(next, crew.lane) || (crew.toLane && !track_.laneOpen(next, *crew.toLane)))) {
+            if (!finishing && (!track_.laneOpen(next, crew.lane) || (crew.toLane && !track_.laneOpen(next, *crew.toLane)) ||
+                               (crew.driftLane && !track_.laneOpen(next, *crew.driftLane)))) {
                 // Did not get out of a closing lane in time (owner, 2026-12-21): wreck at the narrowing.
                 crew.fraction = std::nextafter(1.0, 0.0);
                 narrowWrecks.push_back(i);
@@ -956,7 +1086,7 @@ void RaceSession::tick() {
         }
         crew.speed = crew.status == CrewStatus::finished ? 0.0 : plan.endSpeed;
         crew.wasBlocked = crew.blocked;
-        crew.blocked = plan.capped;
+        crew.blocked = plan.capped || plan.heldBack;
         if (crew.toLane) {
             const std::int64_t before = crew.changeElapsedUs;
             crew.changeElapsedUs += dtUs;
@@ -977,7 +1107,11 @@ void RaceSession::tick() {
                 crew.decisionDue = true;
             }
         }
-        if (crew.status == CrewStatus::finished) crew.driftLane.reset();
+        if (crew.status == CrewStatus::finished) {
+            // A change or a loss of control in progress ends at the finish line.
+            crew.driftLane.reset();
+            crew.controlLostUntilUs = -1;
+        }
     }
     std::stable_sort(facts.begin(), facts.end(), [](const RaceEvent& a, const RaceEvent& b) {
         if (a.timeUs != b.timeUs) return a.timeUs < b.timeUs;
@@ -992,20 +1126,18 @@ void RaceSession::tick() {
         if (crews_[a.follower].crewId != crews_[b.follower].crewId) return crews_[a.follower].crewId < crews_[b.follower].crewId;
         return crews_[a.leader].crewId < crews_[b.leader].crewId;
     });
-    std::set<std::pair<StableId, StableId>> touching;
+    TouchMap touching;
     for (const auto& r : rears) {
         if (crews_[r.follower].status != CrewStatus::racing) continue;
         const bool debris = crews_[r.leader].wreck;
         const double leaderSpeed = debris ? 0.0 : plans[r.leader].motion.endSpeedMps;
         // Speed left at the leader's rear even under full braking.
         const double severity = std::max(0.0, r.impactSpeed - leaderSpeed);
-        const auto key = std::minmax(crews_[r.follower].crewId, crews_[r.leader].crewId);
-        touching.insert(key);
-        if (severity < rules_.minContactSeverityMps || touching_.count(key) != 0) continue;
-        contact(r.follower, r.leader, debris ? ContactKind::obstacle : ContactKind::rear, severity, t1Us);
+        const bool scraping = stillTouching(touching_, r.follower, r.leader, r.lane);
+        if (severity >= rules_.minContactSeverityMps && !scraping)
+            contact(r.follower, r.leader, debris ? ContactKind::obstacle : ContactKind::rear, severity, t1Us);
+        markTouching(touching, r.follower, r.leader, r.lane);
     }
-    touching.insert(sideTouching_.begin(), sideTouching_.end());
-    touching_ = std::move(touching);
     for (const auto i : narrowWrecks) {
         if (crews_[i].status == CrewStatus::racing) wreckCrew(i, "narrow", ++incidents_, t1Us);
     }
@@ -1032,6 +1164,9 @@ void RaceSession::tick() {
             emit(event);
         }
     }
+
+    for (const auto& [key, counters] : sideTouching_) touching.emplace(key, counters);
+    touching_ = std::move(touching);
 
     const bool anyRacing = std::any_of(crews_.begin(), crews_.end(),
                                        [](const Crew& c) { return c.status == CrewStatus::racing; });
@@ -1128,6 +1263,14 @@ std::uint64_t RaceSession::digest() const {
         d.add(static_cast<std::uint64_t>(crew.changeMode));
         d.add(crew.controlSeverity);
         d.add(static_cast<std::uint64_t>(crew.controlLostAtUs));
+        d.add(crew.controlTargetSpeed);
+        d.add(crew.manoeuvres);
+        d.add(static_cast<std::uint64_t>(crew.controlIncident));
+        d.add(crew.intentSpeed);
+        d.add(static_cast<std::uint64_t>(crew.retryAtTick.value_or(~0ULL)));
+        d.add(static_cast<std::uint64_t>(crew.decisionDue));
+        d.add(static_cast<std::uint64_t>(crew.blocked));
+        d.add(static_cast<std::uint64_t>(crew.wasBlocked));
     }
     d.add(static_cast<std::uint64_t>(events_.size()));
     for (const auto& e : events_) {
@@ -1143,9 +1286,12 @@ std::uint64_t RaceSession::digest() const {
         d.add(e.severityMps);
     }
     d.add(static_cast<std::uint64_t>(incidents_));
-    for (const auto& [a, b] : touching_) {
-        d.add(a);
-        d.add(b);
+    for (const auto& [key, counters] : touching_) {
+        d.add(std::get<0>(key));
+        d.add(std::get<1>(key));
+        d.add(static_cast<std::uint64_t>(std::get<2>(key)));
+        d.add(counters.first);
+        d.add(counters.second);
     }
     for (const auto& [key, reacts] : narrowingReact_) {
         d.add(key.first);
