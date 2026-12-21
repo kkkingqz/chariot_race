@@ -1,0 +1,318 @@
+// P5 tests (ADR-0014): aggression (cut, press, strike), component failures,
+// injuries from the catalogue, death by a chain of factors, DNF rules and the
+// outcome facts.
+
+#include "chariot/race/actions.hpp"
+#include "chariot/race/session.hpp"
+#include "chariot/race_policies/utility.hpp"
+#include "lanes_input.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+
+using namespace chariot::race;
+
+namespace {
+
+int failures = 0;
+int checks = 0;
+
+void check(bool condition, std::string_view scenario) {
+    ++checks;
+    if (!condition) {
+        ++failures;
+        std::cerr << "FAILED: " << scenario << '\n';
+    }
+}
+
+// Two crews side by side on a straight, lanes 0 and 1 (and a third behind if asked).
+RaceInput sideBySide(unsigned crews = 2, double length = 400.0) {
+    RaceInput input = fixtures::decisionsDemoInput(Category::one, crews);
+    input.relationships.clear();
+    input.track.laps = 1;
+    input.track.laneCount = 3;
+    input.track.sections = {{"straight", SectionKind::straight, length, 3, 0.0, 0.0}};
+    for (unsigned i = 0; i < crews; ++i) {
+        input.crews[i].startLane = i % 2;
+        input.crews[i].startRow = i / 2;
+    }
+    return input;
+}
+
+// crew.1 does `act` against the crew alongside whenever it can.
+class Aggressor final : public ICrewPolicy {
+public:
+    explicit Aggressor(std::string action) : action_(std::move(action)) {}
+    CrewIntent decide(const DecisionContext& c) const override {
+        if (c.crewId == "crew.1" && c.rivalBesideSide) {
+            if (const auto* a = findAction(*c.catalog, action_, ActorRole::driver)) return intentFromAction(*a, c);
+        }
+        CrewIntent intent;
+        intent.targetSpeedMps = c.topSpeedMps * 0.9;
+        return intent;
+    }
+
+private:
+    std::string action_;
+};
+
+struct Setup {
+    StubCheckSettings checks;
+    FormulaSettings formulas;
+    std::shared_ptr<const InjuryCatalog> injuries;
+    bool trace{};
+};
+
+std::unique_ptr<RaceSession> make(RaceInput input, std::shared_ptr<const ICrewPolicy> policy, Setup s = {}) {
+    SessionPorts p;
+    p.policy = std::move(policy);
+    p.checks = std::make_shared<StubRaceChecks>(s.checks);
+    p.formulas = std::make_shared<BaselineFormulas>(s.formulas);
+    p.injuries = s.injuries;
+    p.options.trace = s.trace;
+    auto created = RaceSession::create(std::move(input), {}, std::move(p));
+    for (const auto& issue : created.issues)
+        std::cerr << "  create issue " << toString(issue.code) << " at " << issue.field << ": " << issue.message << '\n';
+    return std::move(created.session);
+}
+
+void runAll(RaceSession& s, std::uint64_t chunk = 100000) {
+    while (s.status() == SessionStatus::ready || s.status() == SessionStatus::running) s.advance(chunk);
+}
+
+std::vector<RaceEvent> eventsOf(const RaceSession& s, EventType type) {
+    std::vector<RaceEvent> out;
+    for (const auto& e : s.events())
+        if (e.type == type) out.push_back(e);
+    return out;
+}
+
+const CrewView& crewOf(const RaceView& v, const StableId& id) {
+    return *std::find_if(v.crews.begin(), v.crews.end(), [&](const CrewView& c) { return c.crewId == id; });
+}
+
+void press() {
+    auto s = make(sideBySide(), std::make_shared<Aggressor>("press"));
+    s->advance(1);
+    const auto aggression = eventsOf(*s, EventType::aggression);
+    check(!aggression.empty() && aggression[0].reason == "press" && aggression[0].crewId == "crew.1" &&
+          aggression[0].otherCrewId == "crew.2", "press lands on the crew alongside");
+    const auto contacts = eventsOf(*s, EventType::contact);
+    check(!contacts.empty() && contacts[0].incidentId == aggression[0].incidentId && contacts[0].reason == "side",
+          "a landed press is a side contact of the same incident");
+    Setup missed;
+    missed.checks.aggressionLands = false;
+    auto m = make(sideBySide(), std::make_shared<Aggressor>("press"), missed);
+    m->advance(1);
+    const auto avoided = eventsOf(*m, EventType::aggression);
+    check(!avoided.empty() && avoided[0].reason == "press_avoided" && eventsOf(*m, EventType::contact).empty(),
+          "an avoided press makes no contact");
+}
+
+void strike() {
+    auto calm = make(sideBySide(), std::make_shared<Aggressor>("hold_pace"));
+    calm->advance(1);
+    const double before = crewOf(calm->view(), "crew.2").actors[0].states.fear;
+    Setup hard;
+    hard.formulas.injuryRiskStrike = 0.6;  // Sprain band.
+    auto s = make(sideBySide(), std::make_shared<Aggressor>("strike"), hard);
+    s->advance(1);
+    const auto after = crewOf(s->view(), "crew.2");
+    check(!eventsOf(*s, EventType::aggression).empty() && eventsOf(*s, EventType::aggression)[0].reason == "strike",
+          "strike event");
+    check(after.actors[0].states.fear > before + 1.0 && after.actors[1].states.fear > before + 1.0,
+          "a strike frightens the driver and the horses");
+    const auto injuries = eventsOf(*s, EventType::injury_sustained);
+    check(injuries.size() == 1 && injuries[0].actorId == after.actors[0].characterId && injuries[0].reason == "sprain",
+          "a strike can injure the driver only");
+    check(eventsOf(*s, EventType::contact).empty(), "a strike is not a contact");
+}
+
+void cut() {
+    auto s = make(sideBySide(), std::make_shared<Aggressor>("cut_in"));
+    s->advance(1);
+    const auto aggression = eventsOf(*s, EventType::aggression);
+    const auto started = eventsOf(*s, EventType::lane_change_started);
+    const auto failed = eventsOf(*s, EventType::lane_change_failed);
+    check(!aggression.empty() && aggression[0].reason == "cut" && aggression[0].lane == std::optional<std::uint32_t>{1},
+          "a cut is reported with the target lane");
+    check(!started.empty() || !failed.empty() || !eventsOf(*s, EventType::contact).empty(),
+          "a cut goes through the lane change machinery");
+}
+
+void componentFailure() {
+    Setup brittle;
+    brittle.checks.componentFailsAtCondition = 0.999;
+    auto s = make(sideBySide(), std::make_shared<Aggressor>("press"), brittle);
+    runAll(*s);
+    const auto failed = eventsOf(*s, EventType::component_failed);
+    check(failed.size() >= 1 && failed[0].reason == "frame", "worn component breaks");
+    if (failed.empty()) return;
+    const auto outcome = s->outcome();
+    check(outcome.has_value(), "race completes after a failure");
+    if (!outcome) return;
+    const auto entry = std::find_if(outcome->classification.begin(), outcome->classification.end(),
+                                    [&](const ClassificationEntry& e) { return e.crewId == failed[0].crewId; });
+    check(entry->dnfReason == DnfReason::componentFailure && !entry->place, "component failure is DNF without place");
+    const auto eq = std::find_if(outcome->equipment.begin(), outcome->equipment.end(),
+                                 [&](const CrewEquipmentFinal& e) { return e.crewId == failed[0].crewId; });
+    check(eq->failed == std::optional<ComponentKind>{ComponentKind::frame} && eq->frameCondition < 1.0,
+          "outcome reports the broken component and condition");
+    const auto wrecks = eventsOf(*s, EventType::crew_wrecked);
+    check(!wrecks.empty() && wrecks[0].reason == "component", "a broken crew becomes debris");
+}
+
+void injuries() {
+    Setup rough;
+    rough.formulas.injuryRiskPerSeverityMps = 1.0;  // Any real contact reaches fracture.
+    auto s = make(sideBySide(), std::make_shared<Aggressor>("press"), rough);
+    runAll(*s);
+    const auto injured = eventsOf(*s, EventType::injury_sustained);
+    const auto out = eventsOf(*s, EventType::actor_incapacitated);
+    check(!injured.empty() && !out.empty(), "a hard contact injures and incapacitates");
+    if (injured.empty()) return;
+    const auto outcome = s->outcome();
+    check(outcome && !outcome->injuries.empty() && outcome->injuries[0].injuryId == injured[0].reason &&
+          outcome->injuries[0].incidentId == injured[0].incidentId, "outcome lists injuries with their incident");
+    if (outcome) {
+        bool incapacitated = false;
+        for (const auto& c : outcome->classification)
+            if (c.status == CrewStatus::incapacitated) incapacitated = incapacitated || (c.dnfReason == DnfReason::injury && !c.place);
+        check(incapacitated, "an incapacitated crew is DNF injury without place");
+        bool flagged = false;
+        for (const auto& a : outcome->actors) flagged = flagged || a.incapacitated;
+        check(flagged && outcome->deaths.empty(), "outcome flags the actor; nobody died");
+    }
+    // A minor injury slows a horse for the rest of the race.
+    InjuryCatalog lame{"lame", 1, {{"lame", 2, 0.0, {ActorRole::horse}, 0.5, 1.0, 5.0, false}}};
+    Setup lameSetup;
+    lameSetup.injuries = std::make_shared<InjuryCatalog>(lame);
+    auto l = make(sideBySide(), std::make_shared<Aggressor>("press"), lameSetup);
+    l->advance(3);
+    auto base = make(sideBySide(), std::make_shared<Aggressor>("hold_pace"));
+    base->advance(3);
+    const auto lv = crewOf(l->view(), "crew.2");
+    const auto bv = crewOf(base->view(), "crew.2");
+    check(lv.actors[1].injuries == std::vector<StableId>{"lame"} && lv.topSpeedMps < 0.6 * bv.topSpeedMps,
+          "a horse injury lowers the crew's top speed");
+    check(lv.actors[0].injuries.empty(), "a horse-only injury spares the driver");
+}
+
+void death() {
+    Setup grim;
+    grim.formulas.injuryRiskPerSeverityMps = 1.0;
+    grim.checks.fatalFromScore = 0.0;
+    auto s = make(sideBySide(), std::make_shared<Aggressor>("press"), grim);
+    runAll(*s);
+    const auto died = eventsOf(*s, EventType::actor_died);
+    check(!died.empty(), "an injury chain can end in death");
+    if (died.empty()) return;
+    const auto outcome = s->outcome();
+    check(outcome && !outcome->deaths.empty() && outcome->deaths[0].characterId == died[0].actorId, "outcome lists deaths");
+    if (outcome) {
+        const auto entry = std::find_if(outcome->classification.begin(), outcome->classification.end(),
+                                        [&](const ClassificationEntry& e) { return e.crewId == died[0].crewId; });
+        check(entry->dnfReason == DnfReason::death && !entry->place, "death is DNF death");
+    }
+    // The baseline formula never reaches the stub's default threshold.
+    Setup rough;
+    rough.formulas.injuryRiskPerSeverityMps = 1.0;
+    auto r = make(sideBySide(), std::make_shared<Aggressor>("press"), rough);
+    runAll(*r);
+    check(eventsOf(*r, EventType::actor_died).empty(), "no death by default");
+}
+
+void withdraw() {
+    auto s = make(sideBySide(3), std::make_shared<Aggressor>("hold_pace"));
+    s->advance(5);
+    check(s->submit({0, "crew.2", CommandKind::signal, "withdraw"}).accepted, "withdraw accepted");
+    runAll(*s);
+    const auto events = eventsOf(*s, EventType::crew_withdrawn);
+    check(events.size() == 1 && events[0].crewId == "crew.2" && events[0].tick == 5, "crew_withdrawn at the next tick");
+    const auto v = crewOf(s->view(), "crew.2");
+    check(v.status == CrewStatus::withdrawn && !v.wreck, "a withdrawn crew leaves no debris");
+    const auto outcome = s->outcome();
+    check(outcome.has_value(), "race completes");
+    if (outcome) {
+        const auto entry = std::find_if(outcome->classification.begin(), outcome->classification.end(),
+                                        [&](const ClassificationEntry& e) { return e.crewId == "crew.2"; });
+        check(entry->dnfReason == DnfReason::withdrawn && !entry->place, "withdrawn without place");
+    }
+    check(s->commandJournal().size() == 1 && s->commandJournal()[0].value == "withdraw", "withdraw is journalled");
+    check(!s->submit({0, "crew.2", CommandKind::signal, "push"}).accepted, "no signals after withdrawal");
+}
+
+void catalogues() {
+    check(validateInjuryCatalog(starterInjuries()).empty(), "starter injuries valid");
+    check(validateCatalog(starterCatalog()).empty(), "starter catalogue with aggression valid");
+    InjuryCatalog bad = starterInjuries();
+    bad.injuries[0].severity = 9;
+    bad.injuries[1].roles.clear();
+    bad.injuries[2].speedFactor = 0.0;
+    bad.injuries[3].injuryId = bad.injuries[4].injuryId;
+    const auto issues = validateInjuryCatalog(bad);
+    check(issues.size() >= 4 && std::all_of(issues.begin(), issues.end(),
+                                            [](const ValidationIssue& i) { return i.code == IssueCode::invalidInjury; }),
+          "injury catalogue errors are invalid_injury");
+    Setup badSetup;
+    badSetup.injuries = std::make_shared<InjuryCatalog>(bad);
+    SessionPorts p;
+    p.policy = std::make_shared<Aggressor>("hold_pace");
+    p.injuries = badSetup.injuries;
+    check(!RaceSession::create(sideBySide(), {}, p).session, "an invalid injury catalogue stops create");
+}
+
+void determinism() {
+    // An aggressive catalogue over seeds: chunking and trace do not change the race.
+    auto wild = std::make_shared<ActionCatalog>(starterCatalog());
+    for (auto& a : wild->actions)
+        if (a.actionId == "cut_in" || a.actionId == "press" || a.actionId == "strike") a.base = 3.0;
+    std::size_t aggressive = 0, harmed = 0;
+    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+        auto input = fixtures::decisionsDemoInput(Category::two, 8);
+        input.seed = seed;
+        Setup rough;
+        rough.formulas.injuryRiskPerSeverityMps = 0.08;
+        auto build = [&](bool trace) {
+            SessionPorts p;
+            p.policy = std::make_shared<policies::UtilityPolicy>();
+            p.catalog = wild;
+            p.formulas = std::make_shared<BaselineFormulas>(rough.formulas);
+            p.options.trace = trace;
+            return std::move(RaceSession::create(input, {}, p).session);
+        };
+        auto a = build(false);
+        auto b = build(true);
+        runAll(*a);
+        runAll(*b, 3);
+        check(a->digest() == b->digest(), "aggressive race independent of chunking and trace");
+        check(a->status() == SessionStatus::completed || a->status() == SessionStatus::faulted, "aggressive race ends");
+        aggressive += eventsOf(*a, EventType::aggression).size();
+        harmed += eventsOf(*a, EventType::injury_sustained).size();
+        for (const auto& c : a->view().crews)
+            for (const auto& act : c.actors)
+                check(act.states.pain >= 0.0 && act.states.pain <= 100.0, "pain stays 0..100");
+    }
+    check(aggressive > 0 && harmed > 0, "aggression and injuries happen in the sweep");
+}
+
+} // namespace
+
+int main() {
+    press();
+    strike();
+    cut();
+    componentFailure();
+    injuries();
+    death();
+    withdraw();
+    catalogues();
+    determinism();
+    std::cout << checks << " checks; " << failures << " failures\n";
+    return failures == 0 ? 0 : 1;
+}

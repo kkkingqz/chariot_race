@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ChariotRaceSimulation VERSION 0.4.0 LANGUAGES CXX)
+project(ChariotRaceSimulation VERSION 0.5.0 LANGUAGES CXX)
 
 option(RACE_BUILD_CLI "Build standalone command-line host" ON)
 option(RACE_BUILD_JSON "Build the JSON file adapter (vendored nlohmann/json)" ON)
@@ -24,6 +24,7 @@ endfunction()
 add_library(race_core STATIC
     src/core/validate.cpp
     src/core/actions.cpp
+    src/core/injuries.cpp
     src/core/checks.cpp
     src/core/formulas.cpp
     src/core/rules.cpp
@@ -84,6 +85,12 @@ if(BUILD_TESTING)
     race_warnings(race-decision-tests)
     add_test(NAME decisions-p4 COMMAND race-decision-tests)
 
+    add_executable(race-incident-tests tests/incidents_test.cpp)
+    target_link_libraries(race-incident-tests PRIVATE chariot::race_core chariot::race_policies)
+    target_include_directories(race-incident-tests PRIVATE fixtures)
+    race_warnings(race-incident-tests)
+    add_test(NAME incidents-p5 COMMAND race-incident-tests)
+
     if(RACE_BUILD_JSON)
         add_executable(race-json-tests tests/json_test.cpp)
         target_link_libraries(race-json-tests PRIVATE chariot::race_json)
@@ -106,6 +113,9 @@ if(BUILD_TESTING)
         add_test(NAME cli-run-actors-file COMMAND race-cli run ${FX}/lanes/oval_v3.json
                  --rules ${FX}/rules/baseline.json --script ${FX}/lanes/oval_script.json)
         add_test(NAME cli-catalog COMMAND race-cli catalog)
+        add_test(NAME cli-injuries COMMAND race-cli injuries)
+        add_test(NAME cli-run-injuries COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json
+                 --policy utility --injuries ${FX}/catalog/injuries.json)
         add_test(NAME cli-validate-decisions-file COMMAND race-cli validate ${FX}/lanes/oval_v4.json)
         add_test(NAME cli-run-utility COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json
                  --policy utility --catalog ${FX}/catalog/starter.json --trace ${CMAKE_CURRENT_BINARY_DIR}/trace.jsonl

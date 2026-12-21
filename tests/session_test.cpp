@@ -825,6 +825,18 @@ public:
     RegainLaneAnswer regainLane(const RegainLaneCheck& c) const override {
         ++calls["regainLane"]; return stub_.regainLane(c);
     }
+    AggressionAnswer aggression(const AggressionCheck& c) const override {
+        ++calls["aggression"]; return stub_.aggression(c);
+    }
+    ComponentFailureAnswer componentFailure(const ComponentFailureCheck& c) const override {
+        ++calls["componentFailure"]; return stub_.componentFailure(c);
+    }
+    InjuryAnswer injury(const InjuryCheck& c) const override {
+        ++calls["injury"]; return stub_.injury(c);
+    }
+    FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& c) const override {
+        ++calls["fatalOutcome"]; return stub_.fatalOutcome(c);
+    }
 
 private:
     StubRaceChecks stub_;

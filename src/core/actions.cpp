@@ -13,7 +13,7 @@ constexpr std::pair<const char*, Requirement> requirementNames[] = {
     {"not_changing_lane", Requirement::notChangingLane}, {"lane_inside_open", Requirement::laneInsideOpen},
     {"lane_outside_open", Requirement::laneOutsideOpen}, {"rival_ahead_close", Requirement::rivalAheadClose},
     {"rival_behind_close", Requirement::rivalBehindClose}, {"hazard_ahead", Requirement::hazardAhead},
-    {"risky_signal", Requirement::riskySignal}};
+    {"risky_signal", Requirement::riskySignal}, {"rival_beside", Requirement::rivalBeside}};
 constexpr std::pair<const char*, FactorSource> sourceNames[] = {
     {"attribute", FactorSource::attribute}, {"skill", FactorSource::skill}, {"race_state", FactorSource::raceState},
     {"situation", FactorSource::situation}, {"relation", FactorSource::relation}, {"plan", FactorSource::plan},
@@ -22,7 +22,8 @@ constexpr std::pair<const char*, EffectKind> effectNames[] = {
     {"pace_share", EffectKind::paceShare}, {"lane_change_inward", EffectKind::laneChangeInward},
     {"lane_change_outward", EffectKind::laneChangeOutward}, {"lane_change_away", EffectKind::laneChangeAway},
     {"control_focus", EffectKind::controlFocus}, {"horse_pace", EffectKind::horsePace},
-    {"horse_refuse_risky", EffectKind::horseRefuseRisky}, {"horse_panic", EffectKind::horsePanic}};
+    {"horse_refuse_risky", EffectKind::horseRefuseRisky}, {"horse_panic", EffectKind::horsePanic},
+    {"cut_in", EffectKind::cutIn}, {"press", EffectKind::press}, {"strike", EffectKind::strike}};
 
 template<class Enum, std::size_t N>
 std::string_view nameOf(const std::pair<const char*, Enum> (&table)[N], Enum value) {
@@ -103,6 +104,7 @@ const std::vector<std::string_view>& situationKeys() {
         "stamina",          // The crew's lowest horse Stamina share, 0..1.
         "speed",            // Speed as a share of the crew's top speed, 0..1.
         "risky",            // Horses only: 1 when the driver asks for a risky move.
+        "rival_beside",     // P5: 1 when a racing crew is alongside in a neighbour lane.
     };
     return keys;
 }
@@ -309,6 +311,19 @@ CrewIntent intentFromAction(const ActionDefinition& action, const DecisionContex
                         }
                 break;
             }
+            case EffectKind::cutIn:
+                if (!context.changingLane && !intent.laneChange && context.rivalBesideSide &&
+                    free(lane + *context.rivalBesideSide)) {
+                    intent.laneChange = LaneChangeRequest{*context.rivalBesideSide, LaneChangeMode::forced};
+                    intent.aggression = AggressionIntent{AggressionAct::cut, *context.rivalBesideSide};
+                }
+                break;
+            case EffectKind::press:
+            case EffectKind::strike:
+                if (context.rivalBesideSide && !intent.aggression)
+                    intent.aggression = AggressionIntent{e.kind == EffectKind::press ? AggressionAct::press : AggressionAct::strike,
+                                                         *context.rivalBesideSide};
+                break;
             default: break;  // Horse effects are read by the session.
         }
     }
@@ -347,6 +362,18 @@ const ActionCatalog& starterCatalog() {
         action("safe_line", D, -0.5, {R::notChangingLane, R::laneInsideOpen},
                {{S::situation, "inner_lane", -2, false}, {S::raceState, "fear", 1, false}, {S::plan, "risk", -1, false}},
                {{E::paceShare, 0.85}, {E::laneChangeInward, 0.0}}),
+        action("cut_in", D, -2.5, {R::notChangingLane, R::rivalBeside},
+               {{S::raceState, "willToWin", 2, true}, {S::plan, "risk", 2, false},
+                {S::relation, "affection", -1, false}, {S::attribute, "pride", 1, false}},
+               {{E::paceShare, 1.0}, {E::cutIn, 1.0}}),
+        action("press", D, -3.0, {R::notChangingLane, R::rivalBeside},
+               {{S::plan, "risk", 2, false}, {S::relation, "affection", -2, false},
+                {S::attribute, "temperament", 1, false}, {S::raceState, "excitement", 1, false}},
+               {{E::paceShare, 1.0}, {E::press, 1.0}}),
+        action("strike", D, -4.0, {R::rivalBeside},
+               {{S::relation, "affection", -2, false}, {S::attribute, "temperament", 2, false},
+                {S::plan, "risk", 1, false}},
+               {{E::paceShare, 1.0}, {E::strike, 1.0}}),
         action("obey", H, 2.0, {}, {{S::attribute, "temperament", -1, false}, {S::raceState, "fear", -1, false}},
                {{E::horsePace, 1.0}}),
         action("hold_back", H, -0.5, {}, {{S::situation, "stamina", -2, false}, {S::raceState, "pain", 1, false}},

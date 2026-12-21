@@ -12,6 +12,7 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0011 Behaviour formulas](0011-behaviour-formulas.md)
 - [0012 Actors, equipment and crew performance](0012-actors-and-performance.md)
 - [0013 Decisions, horse reactions and player commands](0013-decisions-and-commands.md)
+- [0014 Aggression, component failures, injuries and DNF rules](0014-aggression-failures-injuries.md)
 - [Template](template.md)
 
 Numbers 0005 and 0006 are reserved for the presentation boundary and the Flutter viewer host (visualization branch).

@@ -505,14 +505,30 @@ std::string writeOutcome(const RaceOutcome& out) {
         ordered_json entry;
         entry["crewId"] = c.crewId;
         entry["status"] = std::string(toString(c.status));
-        if (c.status == CrewStatus::dnf) entry["dnfReason"] = std::string(toString(c.dnfReason));
+        if (c.dnfReason != DnfReason::none) entry["dnfReason"] = std::string(toString(c.dnfReason));
         entry["place"] = optionalU32(c.place);
         entry["finishTimeUs"] = optionalI64(c.finishTimeUs);
         d["classification"].push_back(std::move(entry));
     }
     d["actors"] = ordered_json::array();
     for (const auto& a : out.actors)
-        d["actors"].push_back({{"characterId", a.characterId}, {"finalStamina", a.finalStamina}});
+        d["actors"].push_back({{"characterId", a.characterId}, {"finalStamina", a.finalStamina},
+                               {"incapacitated", a.incapacitated}, {"dead", a.dead}});
+    d["injuries"] = ordered_json::array();
+    for (const auto& i : out.injuries)
+        d["injuries"].push_back({{"characterId", i.characterId}, {"crewId", i.crewId}, {"injuryId", i.injuryId},
+                                 {"severity", i.severity}, {"incidentId", i.incidentId}, {"tick", i.tick}});
+    d["deaths"] = ordered_json::array();
+    for (const auto& x : out.deaths)
+        d["deaths"].push_back({{"characterId", x.characterId}, {"crewId", x.crewId}, {"incidentId", x.incidentId},
+                               {"tick", x.tick}});
+    d["equipment"] = ordered_json::array();
+    for (const auto& e : out.equipment) {
+        ordered_json item{{"crewId", e.crewId}, {"frameCondition", e.frameCondition},
+                          {"runningGearCondition", e.runningGearCondition}, {"harnessCondition", e.harnessCondition}};
+        item["failed"] = e.failed ? ordered_json(nameOf(componentKinds, *e.failed)) : ordered_json(nullptr);
+        d["equipment"].push_back(std::move(item));
+    }
     return dumpSafe(d, 2) + "\n";
 }
 
@@ -627,6 +643,84 @@ Parsed<ActionCatalog> parseActionCatalog(std::string_view text) {
         if (result.issues.empty()) result.value = std::move(catalog);
     }
     return result;
+}
+
+Parsed<InjuryCatalog> parseInjuryCatalog(std::string_view text) {
+    Parsed<InjuryCatalog> result;
+    auto doc = parseText(text, result.issues);
+    if (!doc) return result;
+    Reader r;
+    InjuryCatalog catalog;
+    catalog.injuries.clear();
+    if (r.object(*doc, "", {"$comment", "kind", "schemaVersion", "catalogId", "version", "injuries"})) {
+        const json& d = *doc;
+        std::string kind;
+        r.string(d, "", "kind", kind);
+        if (!kind.empty() && kind != "race-injury-catalog") r.fail("/kind", "expected race-injury-catalog");
+        std::uint32_t schema = 0;
+        r.unsignedInt(d, "", "schemaVersion", schema);
+        if (d.contains("schemaVersion") && schema != 1) r.fail("/schemaVersion", "supported injury catalogue schema is 1");
+        r.string(d, "", "catalogId", catalog.catalogId);
+        r.unsignedInt(d, "", "version", catalog.version);
+        if (const auto* a = r.field(d, "", "injuries", true)) {
+            if (!a->is_array()) r.fail("/injuries", "expected an array");
+            else for (std::size_t i = 0; i < a->size(); ++i) {
+                const auto path = "/injuries/" + std::to_string(i);
+                const auto& node = (*a)[i];
+                InjuryDefinition injury;
+                if (!r.object(node, path, {"injuryId", "severity", "minRisk", "roles", "speedFactor", "handlingFactor",
+                                           "pain", "incapacitates"})) continue;
+                r.string(node, path, "injuryId", injury.injuryId);
+                r.unsignedInt(node, path, "severity", injury.severity);
+                r.number(node, path, "minRisk", injury.minRisk);
+                if (const auto* roleList = r.field(node, path, "roles", true)) {
+                    if (!roleList->is_array()) r.fail(path + "/roles", "expected an array");
+                    else for (std::size_t j = 0; j < roleList->size(); ++j) {
+                        ActorRole role{};
+                        if ((*roleList)[j].is_string() && enumFrom((*roleList)[j].get<std::string>(), roles, role))
+                            injury.roles.push_back(role);
+                        else r.fail(path + "/roles/" + std::to_string(j), "expected driver or horse");
+                    }
+                }
+                r.number(node, path, "speedFactor", injury.speedFactor, false);
+                r.number(node, path, "handlingFactor", injury.handlingFactor, false);
+                r.number(node, path, "pain", injury.pain, false);
+                r.boolean(node, path, "incapacitates", injury.incapacitates, false);
+                catalog.injuries.push_back(std::move(injury));
+            }
+        }
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) {
+        for (const auto& issue : validateInjuryCatalog(catalog)) {
+            std::string out = "/";
+            for (const char c : issue.field) {
+                if (c == '[' || c == '.') out += '/';
+                else if (c != ']') out += c;
+            }
+            result.issues.push_back({out, issue.message});
+        }
+        if (result.issues.empty()) result.value = std::move(catalog);
+    }
+    return result;
+}
+
+std::string writeInjuryCatalog(const InjuryCatalog& catalog) {
+    ordered_json d;
+    d["kind"] = "race-injury-catalog";
+    d["schemaVersion"] = 1;
+    d["catalogId"] = catalog.catalogId;
+    d["version"] = catalog.version;
+    d["injuries"] = ordered_json::array();
+    for (const auto& i : catalog.injuries) {
+        ordered_json roleNames = ordered_json::array();
+        for (const auto r : i.roles) roleNames.push_back(nameOf(roles, r));
+        d["injuries"].push_back({{"injuryId", i.injuryId}, {"severity", i.severity}, {"minRisk", i.minRisk},
+                                 {"roles", std::move(roleNames)}, {"speedFactor", i.speedFactor},
+                                 {"handlingFactor", i.handlingFactor}, {"pain", i.pain},
+                                 {"incapacitates", i.incapacitates}});
+    }
+    return dumpSafe(d, 2) + "\n";
 }
 
 std::string writeActionCatalog(const ActionCatalog& catalog) {

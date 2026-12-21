@@ -189,6 +189,36 @@ struct CrewDynamics {
     bool panic{};
 };
 
+// ---- Harm (P5, ADR-0014) ----------------------------------------------------
+
+// InjuryRisk: how exposed an actor is to injury, 0..1 (the Injury check reads
+// it against the catalogue), from what happened and the actor itself.
+struct InjuryRiskInput {
+    const ActorProfile* actor{};
+    InjuryCause cause{InjuryCause::contact};
+    double severityMps{};          // Contact or wreck severity; 0 for a strike.
+    double speedMps{};             // Of the actor's crew at the moment.
+    double attackerStrength{3.0};  // Strike: the striking driver's strength.
+};
+
+// FatalityRisk: a score for how close an injury chain comes to death; the
+// FatalOutcome check reads it.
+struct FatalityRiskInput {
+    const ActorProfile* actor{};
+    std::uint32_t injuries{};       // Injuries this race, the new one included.
+    std::uint32_t worstSeverity{};  // 1..5.
+    bool wreck{};                   // The crew is (or just became) a wreck.
+    double speedMps{};
+    double pain{};                  // 0..100, after the new injury.
+};
+
+// StrikeImpact: an actor's race states after a whip blow lands on its crew.
+struct StrikeImpactInput {
+    const ActorProfile* target{};
+    RaceStates current;
+    double attackerStrength{3.0};
+};
+
 // The port. Implementations must be pure functions of their input (replay).
 class IRaceFormulas {
 public:
@@ -205,6 +235,9 @@ public:
     [[nodiscard]] virtual RaceStates raceStateStart(const RaceStateStartInput& input) const = 0;
     [[nodiscard]] virtual RaceStates raceStateUpdate(const RaceStateUpdateInput& input) const = 0;
     [[nodiscard]] virtual CrewDynamics crewDynamics(const CrewDynamicsInput& input) const = 0;
+    [[nodiscard]] virtual double injuryRisk(const InjuryRiskInput& input) const = 0;
+    [[nodiscard]] virtual double fatalityRisk(const FatalityRiskInput& input) const = 0;
+    [[nodiscard]] virtual RaceStates strikeImpact(const StrikeImpactInput& input) const = 0;
 };
 
 // Reads a named parameter of a component, or its baseline default.
@@ -265,6 +298,21 @@ struct FormulaSettings {
     // Crew dynamics.
     double refuseShareToStop{0.5};         // Share of horses refusing that stops a risky change.
     double panicShareToBolt{0.5};          // Share of horses panicking that makes the team bolt.
+    // Harm.
+    double injuryRiskPerSeverityMps{0.04}; // Contact risk = severity times this...
+    double injuryRiskWreck{0.25};          // ...plus this for a wreck...
+    double injuryRiskPerSpeedMps{0.01};    // ...plus speed times this for a wreck.
+    double injuryRiskStrike{0.12};         // Strike risk at attacker strength 3...
+    double injuryRiskStrikePerStrength{0.04};  // ...per strength point above 3.
+    double injuryEnduranceSaving{0.08};    // Share of risk saved per endurance point above 3.
+    double fatalityPerSeverity{12.0};      // Score per point of the worst severity...
+    double fatalityPerInjury{8.0};         // ...per injury this race...
+    double fatalityWreck{15.0};            // ...for a wreck...
+    double fatalityPerSpeedMps{1.0};       // ...per m/s...
+    double fatalityPerPain{0.2};           // ...per point of pain.
+    double strikeFear{20.0};               // Race-state pushes when a blow lands (at strength 3).
+    double strikePain{10.0};
+    double strikeExcitement{10.0};
 };
 
 // Baseline formulas:
@@ -287,7 +335,11 @@ struct FormulaSettings {
 //   and tiredness;
 // - crew dynamics: the driver's target times the mean horse pace; a risky change
 //   refused when enough horses refuse; the team bolts at top speed when enough
-//   horses panic.
+//   horses panic;
+// - injury risk: contact severity, plus a wreck share and speed for a wreck, a
+//   fixed share for a strike (more for a strong striker), less for endurance;
+// - fatality score: a weighted sum of the injury chain;
+// - strike impact: fear, pain and excitement pushed up.
 // Component parameters and defaults: frame massKg 150, handling 1, durability 1;
 // running gear rollingDrag 0, handling 1, durability 1; harness transfer 1,
 // control 1, durability 1.
@@ -309,6 +361,9 @@ public:
     [[nodiscard]] RaceStates raceStateStart(const RaceStateStartInput& input) const override;
     [[nodiscard]] RaceStates raceStateUpdate(const RaceStateUpdateInput& input) const override;
     [[nodiscard]] CrewDynamics crewDynamics(const CrewDynamicsInput& input) const override;
+    [[nodiscard]] double injuryRisk(const InjuryRiskInput& input) const override;
+    [[nodiscard]] double fatalityRisk(const FatalityRiskInput& input) const override;
+    [[nodiscard]] RaceStates strikeImpact(const StrikeImpactInput& input) const override;
 
 private:
     FormulaSettings settings_;

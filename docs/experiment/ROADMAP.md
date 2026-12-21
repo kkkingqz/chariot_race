@@ -46,6 +46,13 @@ Do not assume all P0 open questions solved by scaffolding. Detailed action catal
 - [x] Events decision_taken, horse_refused, horse_panicked; DecisionTrace outside the digest.
 - [x] Autorace parity, rejected command without effect, policy swap, trace on/off tests.
 
+## Next practical tickets (P5) — done locally 2026-12-21
+- [x] Aggression actions cut_in, press, strike with the Aggression check and StrikeImpact (ADR-0014).
+- [x] Component failures (ComponentFailure check) as DNF with debris.
+- [x] Injury catalogue, InjuryRisk formula and Injury check; capability and pain effects; incapacitation.
+- [x] Death by a chain of factors (FatalityRisk formula, FatalOutcome check).
+- [x] DNF rules (wreck, component failure, injury, death, withdrawal) and outcome facts (injuries, deaths, equipment).
+
 ## Next practical tickets (P2D, decision rules)
 - [ ] Owner: refine the two-crews-into-one-lane scheme (driver and horse checks, contest).
 - [ ] For each check point: list the actor parameters and coefficients; replayable rolls (ADR-0009 domains).

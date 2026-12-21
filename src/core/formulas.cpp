@@ -171,4 +171,37 @@ CrewDynamics BaselineFormulas::crewDynamics(const CrewDynamicsInput& input) cons
     return out;
 }
 
+double BaselineFormulas::injuryRisk(const InjuryRiskInput& input) const {
+    double risk = 0.0;
+    switch (input.cause) {
+        case InjuryCause::contact: risk = settings_.injuryRiskPerSeverityMps * std::max(0.0, input.severityMps); break;
+        case InjuryCause::wreck:
+            risk = settings_.injuryRiskWreck + settings_.injuryRiskPerSeverityMps * std::max(0.0, input.severityMps) +
+                   settings_.injuryRiskPerSpeedMps * std::max(0.0, input.speedMps);
+            break;
+        case InjuryCause::strike:
+            risk = settings_.injuryRiskStrike + settings_.injuryRiskStrikePerStrength * (input.attackerStrength - 3.0);
+            break;
+    }
+    if (input.actor)
+        risk *= std::max(0.1, 1.0 - settings_.injuryEnduranceSaving * (static_cast<double>(input.actor->attributes.endurance) - 3.0));
+    return std::max(0.0, risk);
+}
+
+double BaselineFormulas::fatalityRisk(const FatalityRiskInput& input) const {
+    return settings_.fatalityPerSeverity * input.worstSeverity + settings_.fatalityPerInjury * input.injuries +
+           (input.wreck ? settings_.fatalityWreck : 0.0) + settings_.fatalityPerSpeedMps * std::max(0.0, input.speedMps) +
+           settings_.fatalityPerPain * std::max(0.0, input.pain);
+}
+
+RaceStates BaselineFormulas::strikeImpact(const StrikeImpactInput& input) const {
+    const double scale = std::max(0.0, input.attackerStrength / 3.0);
+    RaceStates out = input.current;
+    out.fear += settings_.strikeFear * scale;
+    out.pain += settings_.strikePain * scale;
+    out.excitement += settings_.strikeExcitement * scale;
+    for (double* v : {&out.fear, &out.willToWin, &out.excitement, &out.pain}) *v = std::clamp(*v, 0.0, 100.0);
+    return out;
+}
+
 } // namespace chariot::race

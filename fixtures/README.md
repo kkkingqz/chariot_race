@@ -7,6 +7,7 @@ Synthetic inputs, not balanced racing content.
 - `lanes/oval_v4.json` — schema 4 twin (`decisionsDemoInput`): varied temperament, will and pride, a race plan per crew and relationships between neighbouring drivers.
 - `lanes/oval_v4_player.json` + `lanes/oval_v4_player_journal.jsonl` — crew.1 driven by the player, crew.4 owner-observed; the journal was recorded with `race-cli play` (accelerate twice, then hold_pace, and a push signal for crew.4) and replays with `run --policy utility --commands`; `lanes/oval_v4_player_answers.jsonl` holds the same answers in the order they were sent to `play` (used by the cli-play-then-replay test).
 - `catalog/starter.json` — the built-in starter action catalogue as a file (placeholder weights).
+- `catalog/injuries.json` — the built-in starter injury catalogue as a file (placeholder numbers).
 - `lanes/oval_script.json` — scripted pace for the demo oval (P1 reference policy).
 - `rules/baseline.json` — the baseline ruleset; equals the defaults in rules.hpp (test hypotheses, not history).
 

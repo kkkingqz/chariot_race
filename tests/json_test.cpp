@@ -207,6 +207,29 @@ int main() {
     decided.actorId = "driver.a";
     check(json::writeEventLine(decided).find("\"actorId\":\"driver.a\"") != std::string::npos, "decision event carries the actor");
 
+    // P5: injury catalogue and outcome facts.
+    const auto injuries = json::parseInjuryCatalog(readFixture("catalog/injuries.json"));
+    check(injuries.ok() && json::writeInjuryCatalog(*injuries.value) == json::writeInjuryCatalog(starterInjuries()),
+          "injury catalogue file equals the built-in catalogue");
+    auto badInjury = readFixture("catalog/injuries.json");
+    badInjury.replace(badInjury.find("\"severity\": 1"), 13, "\"severity\": 7");
+    check(!json::parseInjuryCatalog(badInjury).ok(), "injury severity out of range rejected");
+    auto badRole = readFixture("catalog/injuries.json");
+    badRole.replace(badRole.find("\"horse\""), 7, "\"mule\"");
+    check(!json::parseInjuryCatalog(badRole).ok(), "unknown injury role rejected");
+    RaceOutcome harmed;
+    harmed.raceId = "r";
+    harmed.classification.push_back({"crew.a", CrewStatus::incapacitated, DnfReason::death, std::nullopt, std::nullopt});
+    harmed.actors.push_back({"driver.a", 50.0, true, true});
+    harmed.injuries.push_back({"driver.a", "crew.a", "fracture", 4, 7, 120});
+    harmed.deaths.push_back({"driver.a", "crew.a", 7, 120});
+    harmed.equipment.push_back({"crew.a", 0.5, 1.0, 1.0, ComponentKind::running_gear});
+    const auto harmedText = json::writeOutcome(harmed);
+    check(harmedText.find("\"dnfReason\": \"death\"") != std::string::npos &&
+          harmedText.find("\"injuryId\": \"fracture\"") != std::string::npos &&
+          harmedText.find("\"failed\": \"running_gear\"") != std::string::npos &&
+          harmedText.find("\"dead\": true") != std::string::npos, "outcome writes P5 facts");
+
     std::cout << checks - failures << '/' << checks << " JSON adapter checks passed\n";
     return failures == 0 ? 0 : 1;
 }

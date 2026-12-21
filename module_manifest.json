@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "moduleId": "chariot.race",
   "contractVersion": 2,
-  "status": "P4-decisions-and-commands",
+  "status": "P5-aggression-and-harm",
   "scope": "one race as an isolated nested simulation",
   "implementedOperations": [
     {
@@ -148,6 +148,7 @@
       "RaceSession.intent",
       "RaceSession.raceStates",
       "RaceSession.commandJournal",
+      "RaceSession.injuries",
       "RaceSession.time",
       "RaceEvent",
       "RaceOutcome"
@@ -201,6 +202,8 @@
     "sessionTests": "tests/session_test.cpp",
     "jsonAdapterTests": "tests/json_test.cpp",
     "decisionTests": "tests/decisions_test.cpp",
+    "incidentTests": "tests/incidents_test.cpp",
+    "harmDecision": "docs/architecture/adr/0014-aggression-failures-injuries.md",
     "decisionDecision": "docs/architecture/adr/0013-decisions-and-commands.md",
     "laneModelDecision": "docs/architecture/adr/0007-lane-model.md"
   }

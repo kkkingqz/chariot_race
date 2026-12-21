@@ -1,0 +1,27 @@
+# ADR 0014 — Aggression, component failures, injuries and DNF rules
+Status: accepted-for-prototype
+Date: 2026-12-21
+
+## Context and evidence
+P5 of the roadmap: aggressive actions (cut, press, strike), component failures, an injury catalogue, death by a chain of factors, DNF rules and outcome facts. Owner rules 2026-12-21: every decision or chance is a named check with a stub (ADR-0010), every behaviour number a named formula with simple baseline behaviour (ADR-0011); tuning comes later.
+
+## Decision
+- **Aggression as catalogue actions** (ADR-0013 machinery): new requirement `rival_beside` (a racing crew whose body overlaps this crew's along a neighbour lane), situation key `rival_beside`, effects `cut_in`, `press`, `strike`. Starter actions cut_in, press, strike with placeholder weights. The policy context names the side of the crew alongside (`rivalBesideSide`); `CrewIntent.aggression` carries the act. A cut is a forced lane change into the target's lane (the lane change checks decide what it leads to) and is reported as `aggression` with reason `cut`. Press and strike wait for stage 3 (after lane changes start) and need the target still alongside; the **Aggression check** decides whether they land (`press`/`strike`, or `press_avoided`/`strike_avoided`). A landed press is a side contact (ContactSeverity, fromSide) of the aggression's incident; a landed strike changes the race states of the target's driver and horses (**StrikeImpact formula**) and exposes the target's driver to injury. Aggression is a risky signal for the horses.
+- **Harm is resolved at the end of the tick** (stage 7, before race states), in the order it happened: contacts, wrecks and strikes queue harm during the tick, so no crew changes state in the middle of the motion stages because of an injury.
+- **Component failures**: after a contact, the **ComponentFailure check** asks about frame, running gear and harness (stub: at or below a condition). A failure emits `component_failed` and wrecks the crew (`crew_wrecked` reason `component`, DNF `component_failure`, debris).
+- **Injury catalogue** (`injuries.hpp`, content data, file kind `race-injury-catalog`): injury ID, severity 1..5, minimum risk, roles, speed factor (horses), handling factor, pain added, incapacitates. Starter: bruise, cut, sprain, fracture (incapacitates), concussion (driver, incapacitates). For each actor of a crew in a contact or a wreck (and the driver hit by a strike), the **InjuryRisk formula** gives a risk and the **Injury check** picks an injury (stub: the most severe one whose minimum risk is reached). An injury emits `injury_sustained`, adds pain, and lowers the crew's capability for the rest of the race.
+- **Death by a chain of factors**: after each injury the **FatalityRisk formula** scores the chain (worst severity, injuries this race, wreck, speed, pain) and the **FatalOutcome check** decides (stub: a threshold the baseline never reaches, so nobody dies by default). Death emits `actor_died`.
+- **DNF rules**: an incapacitated or dead actor stops the crew where it is, as debris (`crew_wrecked` reason `injury`; status `incapacitated`, DNF `injury` or `death`); a wreck stays DNF `wreck` (or `component_failure`); an owner signal `withdraw` takes a racing crew out at the start of the next tick, with no debris (`crew_withdrawn`, status `withdrawn`, DNF `withdrawn`). Only finished crews get places.
+- **Outcome facts** (outcome schema 2): injuries (actor, crew, injury, severity, incident, tick), deaths, per actor incapacitated/dead, per crew final equipment condition and the broken component. Events schema 3 adds `aggression`, `component_failed`, `injury_sustained`, `actor_incapacitated`, `actor_died`, `crew_withdrawn`.
+
+## Alternatives
+Injuries rolled inside the contact resolution: crews would leave the track in the middle of the motion and blocking passes. Death as one catalogue entry: the GDD asks for a chain of factors; a score over the chain keeps that open to tuning. A press as a new contact kind: the side contact already has formulas and checks; the aggression event links it by incident.
+
+## Consequences and ownership
+The decision-rules stage (P2D) tunes the new checks, the harm formulas and the catalogues without touching the session. Existing injuries from the world (an input schema) and recovery are not modelled; the outcome reports race facts for the world to apply.
+
+## Contract/version impact
+IRaceChecks gains aggression, componentFailure, injury, fatalOutcome; IRaceFormulas gains injuryRisk, fatalityRisk, strikeImpact; `SessionPorts.injuries`; DnfReason gains component_failure, injury, death, withdrawn; outcome schema 2; event schema 3; issue code `invalid_injury`; signal `withdraw`.
+
+## Verification and open questions
+Tests (tests/incidents_test.cpp): press lands and makes a side contact of its incident, an avoided press makes none; a strike frightens driver and horses and injures the driver only; a cut goes through the lane change machinery; a worn component breaks into a DNF with the outcome naming it; hard contacts injure and incapacitate, outcome lists injuries; a horse injury lowers top speed; a death threshold gives `actor_died` and DNF death, none by default; withdrawal leaves no debris and is journalled; catalogue validation; an aggressive sweep over seeds stays independent of chunking and trace. Open: which injuries and risks, whether horses keep running after the driver is out, injuries carried into the race from the world.

@@ -308,6 +308,134 @@
       ]
     },
     {
+      "actionId": "cut_in",
+      "actor": "driver",
+      "base": -2.5,
+      "requirements": [
+        "not_changing_lane",
+        "rival_beside"
+      ],
+      "factors": [
+        {
+          "source": "race_state",
+          "key": "willToWin",
+          "weight": 2,
+          "primary": true
+        },
+        {
+          "source": "plan",
+          "key": "risk",
+          "weight": 2,
+          "primary": false
+        },
+        {
+          "source": "relation",
+          "key": "affection",
+          "weight": -1,
+          "primary": false
+        },
+        {
+          "source": "attribute",
+          "key": "pride",
+          "weight": 1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 1.0
+        },
+        {
+          "kind": "cut_in",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "actionId": "press",
+      "actor": "driver",
+      "base": -3.0,
+      "requirements": [
+        "not_changing_lane",
+        "rival_beside"
+      ],
+      "factors": [
+        {
+          "source": "plan",
+          "key": "risk",
+          "weight": 2,
+          "primary": false
+        },
+        {
+          "source": "relation",
+          "key": "affection",
+          "weight": -2,
+          "primary": false
+        },
+        {
+          "source": "attribute",
+          "key": "temperament",
+          "weight": 1,
+          "primary": false
+        },
+        {
+          "source": "race_state",
+          "key": "excitement",
+          "weight": 1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 1.0
+        },
+        {
+          "kind": "press",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "actionId": "strike",
+      "actor": "driver",
+      "base": -4.0,
+      "requirements": [
+        "rival_beside"
+      ],
+      "factors": [
+        {
+          "source": "relation",
+          "key": "affection",
+          "weight": -2,
+          "primary": false
+        },
+        {
+          "source": "attribute",
+          "key": "temperament",
+          "weight": 2,
+          "primary": false
+        },
+        {
+          "source": "plan",
+          "key": "risk",
+          "weight": 1,
+          "primary": false
+        }
+      ],
+      "effects": [
+        {
+          "kind": "pace_share",
+          "value": 1.0
+        },
+        {
+          "kind": "strike",
+          "value": 1.0
+        }
+      ]
+    },
+    {
       "actionId": "obey",
       "actor": "horse",
       "base": 2.0,

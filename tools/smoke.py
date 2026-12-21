@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CXX = shlex.split(os.environ.get("CXX", "c++"))
 FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-I", str(ROOT / "include")]
-CORE = ["validate", "actions", "rules", "random", "track_model", "kinematics", "checks", "formulas", "session"]
+CORE = ["validate", "actions", "injuries", "rules", "random", "track_model", "kinematics", "checks", "formulas", "session"]
 
 
 def run(args, *, expected=0):
@@ -42,11 +42,12 @@ def main():
         run(CXX + FLAGS + fixtures + [ROOT / "tests/contracts_test.cpp", *objects, "-o", out / "contracts"])
         run(CXX + FLAGS + fixtures + [ROOT / "tests/session_test.cpp", *objects, *policy_objects, "-o", out / "session"])
         run(CXX + FLAGS + fixtures + [ROOT / "tests/decisions_test.cpp", *objects, *policy_objects, "-o", out / "decisions"])
+        run(CXX + FLAGS + fixtures + [ROOT / "tests/incidents_test.cpp", *objects, *policy_objects, "-o", out / "incidents"])
         run(CXX + FLAGS + fixtures + json_flags + [f"-DCHARIOT_SOURCE_DIR=\"{ROOT}\"", ROOT / "tests/json_test.cpp",
             adapter, *policy_objects, *objects, "-o", out / "json"])
         run(CXX + FLAGS + fixtures + json_flags + [ROOT / "apps/race_cli/main.cpp", adapter, *policy_objects, *objects,
             "-o", out / "race-cli"])
-        for test in ("contracts", "session", "decisions", "json"):
+        for test in ("contracts", "session", "decisions", "incidents", "json"):
             run([out / test])
         cli = out / "race-cli"
         run([cli, "--help"])
