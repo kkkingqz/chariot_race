@@ -39,6 +39,13 @@ ValidationResult validateRuleset(const Ruleset& rules) {
         add("followGapMeters", "must be finite and nonnegative");
     if (rules.laneChangeDurationUs == 0) add("laneChangeDurationUs", "must be positive");
     if (rules.finishTieUs == 0) add("finishTieUs", "must be at least 1 microsecond");
+    if (!std::isfinite(rules.laneChangeSuccessChance) || rules.laneChangeSuccessChance < 0.0 ||
+        rules.laneChangeSuccessChance > 1.0)
+        add("laneChangeSuccessChance", "must be within 0..1");
+    if (!std::isfinite(rules.laneChangeFailSpeedFactor) || rules.laneChangeFailSpeedFactor < 0.0 ||
+        rules.laneChangeFailSpeedFactor > 1.0)
+        add("laneChangeFailSpeedFactor", "must be within 0..1");
+    if (rules.decisionRetryUs == 0) add("decisionRetryUs", "must be positive");
     return result;
 }
 

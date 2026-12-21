@@ -25,7 +25,10 @@ inline constexpr std::uint32_t event_schema_version = 1;
 enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, completed, faulted, aborted };
 enum class CrewStatus : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
 enum class FaultReason : std::uint8_t { none, tickGuard };
-enum class EventType : std::uint8_t { started, section_entered, lap_completed, finish_crossed, completed, faulted };
+enum class EventType : std::uint8_t {
+    started, section_entered, lap_completed, finish_crossed, completed, faulted,
+    lane_change_started, lane_change_completed, lane_change_failed
+};
 
 struct RaceEvent {
     std::uint64_t sequence{};       // Strictly increasing from 1.
@@ -35,6 +38,8 @@ struct RaceEvent {
     StableId crewId;                // Empty for race-wide facts.
     StableId sectionId;             // section_entered only.
     std::int32_t lap{};             // Completed laps after the fact.
+    std::optional<std::uint32_t> lane;  // lane_change_*: the target lane.
+    std::string reason;             // lane_change_failed: no_lane, lane_closed, no_room, failed.
 };
 
 struct CrewView {
@@ -44,7 +49,9 @@ struct CrewView {
     std::size_t sectionIndex{};
     StableId sectionId;
     double sectionFraction{};       // 0..1 along the current section.
-    std::uint32_t lane{};
+    std::uint32_t lane{};           // While changing: the lane it left.
+    std::optional<std::uint32_t> targetLane;  // Set while changing lanes.
+    double laneChangeProgress{};    // 0..1 while changing.
     double speedMps{};
     double progressMeters{};        // Along lane 0 since the start line, laps included.
     bool blocked{};                 // Held back by a crew ahead in the lane this tick.
@@ -132,6 +139,11 @@ private:
         double length{};
         double intentSpeed{};
         bool decisionDue{true};
+        std::optional<std::uint64_t> retryAtTick;
+        std::optional<LaneChangeRequest> pendingChange;
+        std::optional<std::uint32_t> toLane;
+        std::int64_t changeElapsedUs{};
+        std::uint64_t changeAttempts{};
         bool blocked{};
         CrewStatus status{CrewStatus::racing};
         std::optional<std::int64_t> finishTimeUs;
@@ -140,10 +152,17 @@ private:
 
     RaceSession(RaceInput input, Ruleset rules, std::shared_ptr<const ICrewPolicy> policy);
     void tick();
+    void emit(RaceEvent event);
     void emit(EventType type, std::int64_t timeUs, const StableId& crewId,
               const StableId& sectionId, std::int32_t lap);
     void classify();
+    void startLaneChanges(std::int64_t t0Us);
+    [[nodiscard]] bool hasRoom(const Crew& crew, std::uint32_t target) const;
+    [[nodiscard]] bool occupies(const Crew& crew, std::uint32_t lane) const noexcept;
+    [[nodiscard]] double changeProgress(const Crew& crew) const noexcept;
+    [[nodiscard]] double effectiveLength(const Crew& crew, std::size_t section) const;
     [[nodiscard]] double lanePosition(const Crew& crew) const;
+    [[nodiscard]] double positionOn(const Crew& crew, std::uint32_t lane) const;
     [[nodiscard]] double targetSpeed(const Crew& crew) const;
 
     RaceInput input_;

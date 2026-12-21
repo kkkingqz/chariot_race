@@ -226,7 +226,8 @@ Parsed<Ruleset> parseRuleset(std::string_view text) {
     Ruleset rules;
     if (r.object(*doc, "", {"$comment", "rulesetId", "rulesetVersion", "maxSpeedMps", "accelerationMps2", "brakingMps2",
                             "cornerLateralAccelMps2", "crewLengthMeters", "startRowGapMeters", "followGapMeters",
-                            "finishTieUs", "laneChangeDurationUs"})) {
+                            "finishTieUs", "laneChangeDurationUs", "laneChangeSuccessChance",
+                            "laneChangeFailSpeedFactor", "decisionRetryUs"})) {
         const json& d = *doc;
         r.string(d, "", "rulesetId", rules.rulesetId);
         r.unsignedInt(d, "", "rulesetVersion", rules.rulesetVersion);
@@ -245,6 +246,9 @@ Parsed<Ruleset> parseRuleset(std::string_view text) {
         r.number(d, "", "followGapMeters", rules.followGapMeters);
         r.unsignedInt(d, "", "finishTieUs", rules.finishTieUs);
         r.unsignedInt(d, "", "laneChangeDurationUs", rules.laneChangeDurationUs);
+        r.number(d, "", "laneChangeSuccessChance", rules.laneChangeSuccessChance);
+        r.number(d, "", "laneChangeFailSpeedFactor", rules.laneChangeFailSpeedFactor);
+        r.unsignedInt(d, "", "decisionRetryUs", rules.decisionRetryUs);
     }
     result.issues = std::move(r.issues);
     if (result.issues.empty()) result.value = std::move(rules);
@@ -264,7 +268,7 @@ Parsed<policies::ScriptedPlan> parseScriptedPlan(std::string_view text) {
             else for (const auto& item : crews->items()) {
                 const auto path = "/crews/" + item.key();
                 policies::CrewScript script;
-                if (!r.object(item.value(), path, {"defaultSpeedMps", "sectionSpeedMps"})) continue;
+                if (!r.object(item.value(), path, {"defaultSpeedMps", "sectionSpeedMps", "sectionLane", "laneChangeMode"})) continue;
                 r.number(item.value(), path, "defaultSpeedMps", script.defaultSpeedMps, false);
                 if (const auto* sections = r.field(item.value(), path, "sectionSpeedMps", false)) {
                     if (!sections->is_object()) r.fail(path + "/sectionSpeedMps", "expected an object keyed by sectionId");
@@ -273,6 +277,18 @@ Parsed<policies::ScriptedPlan> parseScriptedPlan(std::string_view text) {
                         else r.fail(path + "/sectionSpeedMps/" + s.key(), "expected a number");
                     }
                 }
+                if (const auto* lanes = r.field(item.value(), path, "sectionLane", false)) {
+                    if (!lanes->is_object()) r.fail(path + "/sectionLane", "expected an object keyed by sectionId");
+                    else for (const auto& l : lanes->items()) {
+                        if (l.value().is_number_unsigned() && l.value().get<std::uint64_t>() < 32)
+                            script.sectionLane[l.key()] = static_cast<std::uint32_t>(l.value().get<std::uint64_t>());
+                        else r.fail(path + "/sectionLane/" + l.key(), "expected a lane index 0..31");
+                    }
+                }
+                std::string mode;
+                r.string(item.value(), path, "laneChangeMode", mode, false);
+                if (mode == "forced") script.laneChangeMode = LaneChangeMode::forced;
+                else if (!mode.empty() && mode != "careful") r.fail(path + "/laneChangeMode", "expected careful or forced");
                 plan.crews[item.key()] = std::move(script);
             }
         }
@@ -381,6 +397,8 @@ std::string writeEventLine(const RaceEvent& e) {
     if (!e.sectionId.empty()) d["sectionId"] = e.sectionId;
     if (e.type == EventType::lap_completed || e.type == EventType::finish_crossed ||
         e.type == EventType::section_entered) d["lap"] = e.lap;
+    if (e.lane) d["lane"] = *e.lane;
+    if (!e.reason.empty()) d["reason"] = e.reason;
     return dumpSafe(d, -1);
 }
 
