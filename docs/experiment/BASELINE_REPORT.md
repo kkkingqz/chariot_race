@@ -62,3 +62,12 @@ After the fixes: ctest 13/13 with GCC and Clang (`-DRACE_WARNINGS_AS_ERRORS=ON`)
 - Random draws of decisions are keyed by the crew's decision count, not the tick: the dt-sensitivity test (dt 0.1 s vs 0.05 s) failed with tick keys and passes with decision keys.
 - Horse reactions run with every policy, so P1–P3 scenarios now include them; with the starter weights the horses almost always obey and the earlier tests pass unchanged.
 - Evidence (tests): session 148, decisions 62, contracts 76, JSON adapter 52 checks; ctest 21/21 with GCC (Debug) and Clang (Release), both `-DRACE_WARNINGS_AS_ERRORS=ON`; core-only build 3/3; structure guard and smoke passed; `run-demo` digest a74fdbdc92f64408; the player journal fixture replays with the digest of the `play` run that recorded it.
+
+## P4 review fixes — 2026-12-21
+An independent review session (own clone at 0ae55ba) rebuilt with GCC, Clang, Release, core-only and ASan/UBSan, and probed chunk sizes, entry order, mixed player/AI races with random answers, signals and garbage commands over 30 seeds, and parity with signals. Fixed findings:
+- a signal sent during a pause to a crew that finished (or a race that ended) in that tick was journalled but never applied, so replay rejected it: signals are now journalled when they take effect;
+- a catalogue without a requirement-free driver action could leave a player crew waiting forever: such a catalogue is now invalid;
+- RaceStateStart answers are clamped like updates; a non-finite factor value counts as 0;
+- `already_answered` is reachable after the last answer; control focus no longer compounds through the non-finite fallback; effect values have per-kind ranges (pace 0..1.5, others 0..1); an unknown actor is not counted as a horse; `IssueCode` values of P3 and earlier keep their numbers;
+- CLI: a signal placed after its tick's answers is an error, `play --commands` is a usage error; catalogue issue paths are JSON pointers and command order errors give the file line; a new ctest plays a race from an answers file and requires the replay to give the same outcome and journal; RACE_API notes that horse reactions now modulate scripted races and that the journal stores no policy or seed.
+After the fixes: ctest 23/23 with GCC (Debug) and Clang (Release), `-DRACE_WARNINGS_AS_ERRORS=ON`; core-only 3/3; session 148, decisions 70, contracts 76, JSON adapter 52 checks; structure guard and smoke passed; `run-demo` digest a74fdbdc92f64408.

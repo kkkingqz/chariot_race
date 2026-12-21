@@ -32,11 +32,11 @@ enum class IssueCode {
     invalidRuleset,
     invalidPolicy,
     rulesetMismatch,
-    invalidCatalog,
-    invalidCommand,
     invalidAttribute,
     invalidComponent,
     unknownComponentType,
+    invalidCatalog,
+    invalidCommand,
     invalidPlan,
     invalidRelationship
 };

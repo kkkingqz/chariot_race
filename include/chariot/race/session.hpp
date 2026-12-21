@@ -222,7 +222,9 @@ public:
     // P4 player commands and decision trace.
     [[nodiscard]] const std::vector<PendingDecision>& pendingDecisions() const noexcept { return pending_; }
     SubmitResult submit(PlayerCommand command);
-    // Accepted commands in tick order (stable), each with the tick it applies at.
+    // Commands that took effect, in tick order (stable), each with the tick it
+    // applies at: answers when accepted, signals when applied at the start of
+    // their tick (a signal whose crew stopped racing first is not journalled).
     [[nodiscard]] const std::vector<PlayerCommand>& commandJournal() const noexcept { return journal_; }
     [[nodiscard]] const std::vector<DecisionTrace>& traces() const noexcept { return traces_; }
     [[nodiscard]] const ActionCatalog& catalog() const noexcept { return *catalog_; }
@@ -291,6 +293,7 @@ private:
         bool panic{};
         double tickSeverity{};                 // Hardest contact this tick (race states).
         std::uint64_t decisions{};             // Decisions taken: the key of their random draws.
+        double unfocusedHandling{1.0};         // CrewCapability handling before control focus.
     };
 
     RaceSession(RaceInput input, Ruleset rules, SessionPorts ports);

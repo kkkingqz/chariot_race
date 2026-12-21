@@ -113,7 +113,14 @@ if(BUILD_TESTING)
         add_test(NAME cli-run-greedy COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json --policy greedy)
         add_test(NAME cli-replay-journal COMMAND race-cli run ${FX}/lanes/oval_v4_player.json --rules ${FX}/rules/baseline.json
                  --policy utility --commands ${FX}/lanes/oval_v4_player_journal.jsonl)
+        add_test(NAME cli-play-then-replay COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:race-cli>
+                 -DINPUT=${FX}/lanes/oval_v4_player.json -DRULES=${FX}/rules/baseline.json
+                 -DANSWERS=${FX}/lanes/oval_v4_player_answers.jsonl -DWORK=${CMAKE_CURRENT_BINARY_DIR}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_play_replay.cmake)
         set(EXPECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_exit.cmake)
+        add_test(NAME cli-play-with-commands COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;play;${FX}/lanes/oval_v4_player.json;--commands;${FX}/lanes/oval_v4_player_journal.jsonl"
+                 -DEXPECTED=2 -P ${EXPECT})
         add_test(NAME cli-player-without-commands COMMAND ${CMAKE_COMMAND}
                  "-DCMD=$<TARGET_FILE:race-cli>;run;${FX}/lanes/oval_v4_player.json;--policy;utility"
                  -DEXPECTED=1 -P ${EXPECT})

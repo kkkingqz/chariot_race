@@ -122,7 +122,8 @@ std::vector<ValidationIssue> validateCatalog(const ActionCatalog& catalog) {
         if (a.actionId.empty()) add(field + ".actionId", "action ID must be nonempty");
         else if (!ids.insert(a.actionId).second) add(field + ".actionId", "action ID is already used");
         if (a.actor != ActorRole::driver && a.actor != ActorRole::horse) add(field + ".actor", "unknown actor");
-        (a.actor == ActorRole::driver ? driver : horse) = true;
+        else if (a.actor == ActorRole::horse) horse = true;
+        else if (a.requirements.empty()) driver = true;
         if (!std::isfinite(a.base)) add(field + ".base", "must be finite");
         for (const auto r : a.requirements) {
             if (r >= Requirement::count) add(field + ".requirements", "unknown requirement");
@@ -156,10 +157,14 @@ std::vector<ValidationIssue> validateCatalog(const ActionCatalog& catalog) {
             const bool horseEffect = e.kind == EffectKind::horsePace || e.kind == EffectKind::horseRefuseRisky ||
                                      e.kind == EffectKind::horsePanic;
             if (horseEffect != (a.actor == ActorRole::horse)) add(path + ".kind", "effect is not for this actor");
-            if (!std::isfinite(e.value) || e.value < 0.0 || e.value > 2.0) add(path + ".value", "must be finite, 0..2");
+            const double limit = e.kind == EffectKind::paceShare || e.kind == EffectKind::horsePace ? 1.5 : 1.0;
+            if (!std::isfinite(e.value) || e.value < 0.0 || e.value > limit)
+                add(path + ".value", limit > 1.0 ? "must be finite, 0..1.5" : "must be finite, 0..1");
         }
     }
-    if (!driver) add("actions", "at least one driver action required");
+    // A driver action without requirements is always available, so a decision
+    // always has a choice (a player crew could otherwise wait forever).
+    if (!driver) add("actions", "at least one driver action without requirements required");
     if (!horse) add("actions", "at least one horse action required");
     return issues;
 }
@@ -208,6 +213,7 @@ ActionEvaluation evaluateAction(const ActionDefinition& action, const DecisionSi
             case FactorSource::plan: x = f.key == "pace" ? std::clamp(s.planPace, 0.0, 1.0) : std::clamp(s.planRisk / 3.0, -1.0, 1.0); break;
             case FactorSource::signal: x = s.signal && *s.signal == f.key ? 1.0 : 0.0; break;
         }
+        if (!std::isfinite(x)) x = 0.0;
         const double c = (f.primary ? curve(f.weight) : static_cast<double>(f.weight)) * x;
         u += c;
         out.contributions.push_back({std::string(toString(f.source)) + "." + f.key, x, c});
