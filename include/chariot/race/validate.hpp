@@ -29,7 +29,9 @@ enum class IssueCode {
     occupiedStartLane,
     invalidTurnGeometry,
     invalidStartRow,
-    invalidRuleset
+    invalidRuleset,
+    invalidPolicy,
+    rulesetMismatch
 };
 
 struct ValidationIssue {

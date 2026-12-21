@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 2,
+  "raceId": "demo.oval",
+  "rulesetId": "baseline",
+  "rulesetVersion": 1,
+  "seed": 7,
+  "tickDurationUs": 100000,
+  "maxTicks": 6000,
+  "category": 1,
+  "track": {
+    "trackId": "demo.oval",
+    "laps": 2,
+    "laneCount": 4,
+    "sections": [
+      {
+        "sectionId": "straight.home",
+        "kind": "straight",
+        "lengthMeters": 1e400,
+        "laneCount": 4
+      },
+      {
+        "sectionId": "turn.north",
+        "kind": "turn",
+        "lengthMeters": 94.25,
+        "laneCount": 4,
+        "innerRadiusMeters": 30.0,
+        "laneSpacingMeters": 1.5
+      },
+      {
+        "sectionId": "straight.back",
+        "kind": "straight",
+        "lengthMeters": 1e400,
+        "laneCount": 4
+      },
+      {
+        "sectionId": "turn.south",
+        "kind": "turn",
+        "lengthMeters": 94.25,
+        "laneCount": 4,
+        "innerRadiusMeters": 30.0,
+        "laneSpacingMeters": 1.5
+      }
+    ]
+  },
+  "characters": [
+    {
+      "characterId": "driver.1",
+      "role": "driver",
+      "currentStamina": 90.0,
+      "maxStamina": 100.0
+    },
+    {
+      "characterId": "horse.1.1",
+      "role": "horse",
+      "currentStamina": 100.0,
+      "maxStamina": 110.0
+    },
+    {
+      "characterId": "driver.2",
+      "role": "driver",
+      "currentStamina": 90.0,
+      "maxStamina": 100.0
+    },
+    {
+      "characterId": "horse.2.1",
+      "role": "horse",
+      "currentStamina": 100.0,
+      "maxStamina": 110.0
+    },
+    {
+      "characterId": "driver.3",
+      "role": "driver",
+      "currentStamina": 90.0,
+      "maxStamina": 100.0
+    },
+    {
+      "characterId": "horse.3.1",
+      "role": "horse",
+      "currentStamina": 100.0,
+      "maxStamina": 110.0
+    },
+    {
+      "characterId": "driver.4",
+      "role": "driver",
+      "currentStamina": 90.0,
+      "maxStamina": 100.0
+    },
+    {
+      "characterId": "horse.4.1",
+      "role": "horse",
+      "currentStamina": 100.0,
+      "maxStamina": 110.0
+    },
+    {
+      "characterId": "driver.5",
+      "role": "driver",
+      "currentStamina": 90.0,
+      "maxStamina": 100.0
+    },
+    {
+      "characterId": "horse.5.1",
+      "role": "horse",
+      "currentStamina": 100.0,
+      "maxStamina": 110.0
+    },
+    {
+      "characterId": "driver.6",
+      "role": "driver",
+      "currentStamina": 90.0,
+      "maxStamina": 100.0
+    },
+    {
+      "characterId": "horse.6.1",
+      "role": "horse",
+      "currentStamina": 100.0,
+      "maxStamina": 110.0
+    }
+  ],
+  "crews": [
+    {
+      "crewId": "crew.1",
+      "driverId": "driver.1",
+      "horseIds": [
+        "horse.1.1"
+      ],
+      "startLane": 0,
+      "startRow": 0,
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard",
+      "controlMode": "automatic"
+    },
+    {
+      "crewId": "crew.2",
+      "driverId": "driver.2",
+      "horseIds": [
+        "horse.2.1"
+      ],
+      "startLane": 1,
+      "startRow": 0,
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard",
+      "controlMode": "automatic"
+    },
+    {
+      "crewId": "crew.3",
+      "driverId": "driver.3",
+      "horseIds": [
+        "horse.3.1"
+      ],
+      "startLane": 2,
+      "startRow": 0,
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard",
+      "controlMode": "automatic"
+    },
+    {
+      "crewId": "crew.4",
+      "driverId": "driver.4",
+      "horseIds": [
+        "horse.4.1"
+      ],
+      "startLane": 3,
+      "startRow": 0,
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard",
+      "controlMode": "automatic"
+    },
+    {
+      "crewId": "crew.5",
+      "driverId": "driver.5",
+      "horseIds": [
+        "horse.5.1"
+      ],
+      "startLane": 0,
+      "startRow": 1,
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard",
+      "controlMode": "automatic"
+    },
+    {
+      "crewId": "crew.6",
+      "driverId": "driver.6",
+      "horseIds": [
+        "horse.6.1"
+      ],
+      "startLane": 1,
+      "startRow": 1,
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard",
+      "controlMode": "automatic"
+    }
+  ]
+}

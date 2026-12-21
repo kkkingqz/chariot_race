@@ -89,12 +89,33 @@ const char* nameOf(std::initializer_list<std::pair<const char*, Enum>> table, En
 }
 
 std::optional<json> parseText(std::string_view text, std::vector<ParseIssue>& issues) {
+    // Duplicate keys are errors: nlohmann would silently keep the last value.
+    std::vector<std::set<std::string>> seen;
+    std::vector<std::string> duplicates;
+    const json::parser_callback_t callback = [&](int, json::parse_event_t event, json& parsed) {
+        if (event == json::parse_event_t::object_start) seen.emplace_back();
+        else if (event == json::parse_event_t::object_end && !seen.empty()) seen.pop_back();
+        else if (event == json::parse_event_t::key && !seen.empty() && parsed.is_string()) {
+            const auto key = parsed.get<std::string>();
+            if (!seen.back().insert(key).second) duplicates.push_back(key);
+        }
+        return true;
+    };
     try {
-        return json::parse(text.begin(), text.end(), nullptr, true, true);
-    } catch (const json::parse_error& error) {
+        auto doc = json::parse(text.begin(), text.end(), callback, true, true);
+        if (!duplicates.empty()) {
+            for (const auto& key : duplicates) issues.push_back({"/", "duplicate key \"" + key + "\""});
+            return std::nullopt;
+        }
+        return doc;
+    } catch (const json::exception& error) {
         issues.push_back({"/", std::string("malformed JSON: ") + error.what()});
         return std::nullopt;
     }
+}
+
+std::string dumpSafe(const ordered_json& d, int indent) {
+    return d.dump(indent, ' ', false, ordered_json::error_handler_t::replace);
 }
 
 ordered_json optionalU32(const std::optional<std::uint32_t>& v) { return v ? ordered_json(*v) : ordered_json(nullptr); }
@@ -209,21 +230,21 @@ Parsed<Ruleset> parseRuleset(std::string_view text) {
         const json& d = *doc;
         r.string(d, "", "rulesetId", rules.rulesetId);
         r.unsignedInt(d, "", "rulesetVersion", rules.rulesetVersion);
-        r.number(d, "", "maxSpeedMps", rules.maxSpeedMps, false);
-        r.number(d, "", "accelerationMps2", rules.accelerationMps2, false);
-        r.number(d, "", "brakingMps2", rules.brakingMps2, false);
-        r.number(d, "", "cornerLateralAccelMps2", rules.cornerLateralAccelMps2, false);
-        if (const auto* lengths = r.field(d, "", "crewLengthMeters", false)) {
+        r.number(d, "", "maxSpeedMps", rules.maxSpeedMps);
+        r.number(d, "", "accelerationMps2", rules.accelerationMps2);
+        r.number(d, "", "brakingMps2", rules.brakingMps2);
+        r.number(d, "", "cornerLateralAccelMps2", rules.cornerLateralAccelMps2);
+        if (const auto* lengths = r.field(d, "", "crewLengthMeters", true)) {
             if (!lengths->is_array() || lengths->size() != 3) r.fail("/crewLengthMeters", "expected [one, two, four] numbers");
             else for (std::size_t i = 0; i < 3; ++i) {
                 if ((*lengths)[i].is_number()) rules.crewLengthMeters[i] = (*lengths)[i].get<double>();
                 else r.fail("/crewLengthMeters/" + std::to_string(i), "expected a number");
             }
         }
-        r.number(d, "", "startRowGapMeters", rules.startRowGapMeters, false);
-        r.number(d, "", "followGapMeters", rules.followGapMeters, false);
-        r.unsignedInt(d, "", "finishTieUs", rules.finishTieUs, false);
-        r.unsignedInt(d, "", "laneChangeDurationUs", rules.laneChangeDurationUs, false);
+        r.number(d, "", "startRowGapMeters", rules.startRowGapMeters);
+        r.number(d, "", "followGapMeters", rules.followGapMeters);
+        r.unsignedInt(d, "", "finishTieUs", rules.finishTieUs);
+        r.unsignedInt(d, "", "laneChangeDurationUs", rules.laneChangeDurationUs);
     }
     result.issues = std::move(r.issues);
     if (result.issues.empty()) result.value = std::move(rules);
@@ -255,6 +276,15 @@ Parsed<policies::ScriptedPlan> parseScriptedPlan(std::string_view text) {
                 plan.crews[item.key()] = std::move(script);
             }
         }
+    }
+    auto speedOk = [&](double v, const std::string& path) {
+        if (!std::isfinite(v) || v < 0.0) r.fail(path, "speed must be finite and nonnegative");
+    };
+    speedOk(plan.defaultSpeedMps, "/defaultSpeedMps");
+    for (const auto& [crewId, script] : plan.crews) {
+        speedOk(script.defaultSpeedMps, "/crews/" + crewId + "/defaultSpeedMps");
+        for (const auto& [sectionId, v] : script.sectionSpeedMps)
+            speedOk(v, "/crews/" + crewId + "/sectionSpeedMps/" + sectionId);
     }
     result.issues = std::move(r.issues);
     if (result.issues.empty()) result.value = std::move(plan);
@@ -307,7 +337,7 @@ std::string writeRaceInput(const RaceInput& in) {
         crew["controlMode"] = nameOf(controlModes, c.controlMode);
         d["crews"].push_back(std::move(crew));
     }
-    return d.dump(2) + "\n";
+    return dumpSafe(d, 2) + "\n";
 }
 
 std::string writeOutcome(const RaceOutcome& out) {
@@ -338,7 +368,7 @@ std::string writeOutcome(const RaceOutcome& out) {
     d["actors"] = ordered_json::array();
     for (const auto& a : out.actors)
         d["actors"].push_back({{"characterId", a.characterId}, {"finalStamina", a.finalStamina}});
-    return d.dump(2) + "\n";
+    return dumpSafe(d, 2) + "\n";
 }
 
 std::string writeEventLine(const RaceEvent& e) {
@@ -351,7 +381,7 @@ std::string writeEventLine(const RaceEvent& e) {
     if (!e.sectionId.empty()) d["sectionId"] = e.sectionId;
     if (e.type == EventType::lap_completed || e.type == EventType::finish_crossed ||
         e.type == EventType::section_entered) d["lap"] = e.lap;
-    return d.dump();
+    return dumpSafe(d, -1);
 }
 
 } // namespace chariot::race::json

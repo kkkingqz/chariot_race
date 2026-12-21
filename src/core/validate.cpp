@@ -60,6 +60,8 @@ std::string_view toString(IssueCode code) noexcept {
         case IssueCode::invalidTurnGeometry: return "invalid_turn_geometry";
         case IssueCode::invalidStartRow: return "invalid_start_row";
         case IssueCode::invalidRuleset: return "invalid_ruleset";
+        case IssueCode::invalidPolicy: return "invalid_policy";
+        case IssueCode::rulesetMismatch: return "ruleset_mismatch";
     }
     return "unknown_issue";
 }
@@ -80,6 +82,8 @@ ValidationResult validateInput(const RaceInput& input) {
     const bool lanes = input.schemaVersion == input_schema_version_lanes;
     if (lanes && (input.track.laneCount == 0 || input.track.laneCount > 32))
         add(IssueCode::invalidTrack, "track.laneCount", "track lane count must be 1..32");
+    if (!lanes && input.track.laneCount != 0)
+        add(IssueCode::invalidTrack, "track.laneCount", "track lane count is a schema 2 field");
     requireId(input.raceId, "raceId");
     requireId(input.rulesetId, "rulesetId");
     // We validate shape/positive version, not a loaded ruleset's compatibility.
@@ -126,6 +130,17 @@ ValidationResult validateInput(const RaceInput& input) {
             } else if (radiusSet) {
                 add(IssueCode::invalidTurnGeometry, field, "only turn sections have a radius");
             }
+            if (section.kind == SectionKind::turn && std::isfinite(section.lengthMeters) && section.lengthMeters > 0.0 &&
+                std::isfinite(section.innerRadiusMeters) && section.innerRadiusMeters > 0.0 &&
+                std::isfinite(section.laneSpacingMeters) && section.laneSpacingMeters > 0.0) {
+                const double lanesOut = input.track.laneCount == 0 ? 0.0 : input.track.laneCount - 1.0;
+                const double outer = section.lengthMeters *
+                    (section.innerRadiusMeters + lanesOut * section.laneSpacingMeters) / section.innerRadiusMeters;
+                if (!std::isfinite(outer) || !std::isfinite(outer * static_cast<double>(input.track.laps)))
+                    add(IssueCode::invalidTurnGeometry, field, "outer lane length must be finite");
+            }
+        } else if (section.innerRadiusMeters != 0.0 || section.laneSpacingMeters != 0.0) {
+            add(IssueCode::invalidTurnGeometry, field, "turn geometry is a schema 2 field");
         }
     }
     if (!std::isfinite(lapLength * static_cast<double>(input.track.laps)))

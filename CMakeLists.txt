@@ -3,13 +3,20 @@ project(ChariotRaceSimulation VERSION 0.2.0 LANGUAGES CXX)
 
 option(RACE_BUILD_CLI "Build standalone command-line host" ON)
 option(RACE_BUILD_JSON "Build the JSON file adapter (vendored nlohmann/json)" ON)
+option(RACE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (CI turns this on)" OFF)
 include(CTest)
 
 function(race_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive-)
+        if(RACE_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        if(RACE_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
     endif()
 endfunction()
 
@@ -86,7 +93,11 @@ if(BUILD_TESTING)
         add_test(NAME cli-run-file COMMAND race-cli run ${FX}/lanes/oval_v2.json
                  --rules ${FX}/rules/baseline.json --script ${FX}/lanes/oval_script.json)
         add_test(NAME cli-run-demo COMMAND race-cli run-demo)
-        add_test(NAME cli-unsupported COMMAND race-cli run)
-        set_tests_properties(cli-unsupported PROPERTIES WILL_FAIL TRUE)
+        set(EXPECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_exit.cmake)
+        add_test(NAME cli-unsupported COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:race-cli>;run"
+                 -DEXPECTED=2 -P ${EXPECT})
+        add_test(NAME cli-bad-number COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;validate;${CMAKE_CURRENT_SOURCE_DIR}/tests/data/overflow_number.json"
+                 -DEXPECTED=1 -P ${EXPECT})
     endif()
 endif()

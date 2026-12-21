@@ -64,6 +64,12 @@ int main() {
     check(rejectsAt(json::parseRaceInput(negative), "/crews/1/startLane"), "negative integer rejected");
     check(json::parseRaceInput("// comment\n" + readFixture("lanes/oval_v2.json")).ok(), "comments allowed");
 
+    const auto overflow = json::parseRaceInput(readFixture("../tests/data/overflow_number.json"));
+    check(!overflow.value && !overflow.issues.empty(), "number overflow is a parse error, not a crash");
+    check(rejectsAt(json::parseRaceInput(R"({"schemaVersion":1,"seed":1,"seed":99})"), "/"), "duplicate key rejected");
+    check(rejectsAt(json::parseScriptedPlan(R"({"crews":{"a":{"defaultSpeedMps":1},"a":{"defaultSpeedMps":2}}})"), "/"),
+          "duplicate nested key rejected");
+
     const auto rules = json::parseRuleset(readFixture("rules/baseline.json"));
     check(rules.ok(), "baseline ruleset parses");
     if (rules.ok()) {
@@ -77,6 +83,14 @@ int main() {
     }
     check(rejectsAt(json::parseRuleset("{\"rulesetId\":\"x\",\"rulesetVersion\":1,\"crewLengthMeters\":[1,2]}"),
                     "/crewLengthMeters"), "crew lengths need three values");
+    check(rejectsAt(json::parseRuleset(R"({"rulesetId":"x","rulesetVersion":1})"), "/maxSpeedMps"),
+          "every ruleset number is required");
+    check(rejectsAt(json::parseScriptedPlan(R"({"crews":{"crew.1":{"defaultSpeedMps":-3}}})"), "/crews/crew.1/defaultSpeedMps"),
+          "negative pace rejected");
+    RaceEvent odd;
+    odd.type = EventType::started;
+    odd.crewId = std::string("bad\xff");
+    check(!json::writeEventLine(odd).empty(), "writer survives invalid UTF-8 in IDs");
 
     const auto script = json::parseScriptedPlan(readFixture("lanes/oval_script.json"));
     check(script.ok() && script.value->crews.size() == 6 &&

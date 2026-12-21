@@ -60,6 +60,11 @@ int main() {
     rejectedLanes("same start slot", IssueCode::occupiedStartLane, [](auto& in){ in.crews[4].startLane = in.crews[5].startLane; });
     rejectedLanes("start row too deep", IssueCode::invalidStartRow, [](auto& in){ in.crews[5].startRow = 64; });
     rejected("start row in schema 1", IssueCode::invalidStartRow, [](auto& in){ in.crews[1].startRow = 1; });
+    rejected("track lanes in schema 1", IssueCode::invalidTrack, [](auto& in){ in.track.laneCount = 2; });
+    rejected("turn geometry in schema 1", IssueCode::invalidTurnGeometry, [](auto& in){
+        in.track.sections[1].innerRadiusMeters = 30.0; in.track.sections[1].laneSpacingMeters = -200.0; });
+    rejectedLanes("infinite outer lane", IssueCode::invalidTurnGeometry, [](auto& in){
+        in.track.sections[1].laneSpacingMeters = 1e308; });
     rejected("unsupported schema", IssueCode::unsupportedSchema, [](auto& in){ in.schemaVersion = 3; });
     rejected("empty race ID", IssueCode::missingId, [](auto& in){ in.raceId.clear(); });
     rejected("empty ruleset ID", IssueCode::missingId, [](auto& in){ in.rulesetId.clear(); });
