@@ -1,6 +1,6 @@
 # Границы и ответственность текущего модуля
 
-RaceSimulation — один независимый bounded domain из целевого framework. Вход создаётся внешним composition root, заезд исполняется в памяти, итог возвращается хосту. Авторитетный RaceSession необходим, но его реализация начнётся P1. В P0 — только contract types и проверка входов.
+RaceSimulation — один независимый bounded domain из целевого framework. Вход создаётся внешним composition root, заезд исполняется в памяти, итог возвращается хосту. Авторитетный RaceSession реализован с P1 (include/chariot/race/session.hpp): движение по дорожкам, финиш, события, итог. TrackModel, кинематика и случайные потоки — отдельные чистые части ядра.
 
 ```mermaid
 flowchart TD

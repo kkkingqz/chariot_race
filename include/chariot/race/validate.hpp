@@ -26,7 +26,10 @@ enum class IssueCode {
     characterReused,
     characterUnassigned,
     invalidStartLane,
-    occupiedStartLane
+    occupiedStartLane,
+    invalidTurnGeometry,
+    invalidStartRow,
+    invalidRuleset
 };
 
 struct ValidationIssue {
@@ -42,7 +45,8 @@ struct ValidationResult {
 
 [[nodiscard]] std::string_view toString(IssueCode code) noexcept;
 
-// Pure P0 profile checks, not world qualification or complete race physics.
+// Pure input checks for schema 1 (P0 profile) and schema 2 (lane model),
+// not world qualification or complete race physics.
 [[nodiscard]] ValidationResult validateInput(const RaceInput& input);
 
 } // namespace chariot::race

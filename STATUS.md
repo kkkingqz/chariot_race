@@ -1,31 +1,26 @@
 # Состояние проекта
 
-**Дата baseline:** 2026-12-20. **Активный этап:** P0.
+**Дата:** 2026-12-21. **Активный этап:** P1 завершён локально, следующий — P2.
 **Отличать:** принятое направление / рабочий проект контракта / реализованная возможность.
 
-## Реализовано в стартовом наборе
-- публичные C++ DTO минимального профиля P0: идентификаторы, track sections, characters, crews, Stamina, состояния компонентов, ограничения времени;
-- чистый валидатор input с понятными ошибками и отсутствием DB/UE/IO;
-- демонстрационный typed fixture и CLI `validate-demo`;
-- тесты валидатора (включая категории 1/2/4, ошибки состава, диапазонов, геометрии baseline и идентичности);
-- автономная CMake-конфигурация и CI workflow; локальный fallback smoke;
-- документированные будущие контракты, источники, цели, ограничения и roadmap.
+## Реализовано
+- P0: публичные DTO, чистый валидатор входа, фикстуры, CLI, CMake и CI.
+- S0: модель дорожек (ADR-0007), финиш и ничьи (ADR-0008), случайные потоки и числа (ADR-0009); вход schema 2 (дорожки трассы, открытые дорожки секции, геометрия поворотов, стартовые ряды); Ruleset и его проверка; JSON-адаптер на nlohmann/json 3.11.3 (third_party).
+- P1: RaceSession (create, advance, view, events, outcome, digest); точное движение внутри тика; предел скорости в повороте и торможение заранее; длины дорожек в поворотах; стартовая решётка рядами; удержание за впереди идущим на своей дорожке; круги, финиш с временем внутри тика, общие места при разнице меньше 1 мс; fault по maxTicks; сценарная политика (target pace) через порт ICrewPolicy.
+- CLI: `validate <file>`, `run <input> [--rules] [--script] [--out] [--events]`, `run-demo`.
 
 ## Не реализовано
-- RaceSession, движение, решение действий, RNG, time stepping, finish, collision, injury, JSON5 parsing, события, telemetry, checkpoint, replay, Workbench;
-- контракт полного набора психологии, effects, goals, RacePlan и action catalog;
-- внешние адаптеры мира, DuckDB/Lua/UE;
-- числовой баланс и кроссплатформенный детерминизм;
-- проверка применимости архитектуры к глобальной стратегии.
+- Перестроения, контакты, аварии, узкие секции, закрывающие дорожки (P2).
+- Stamina, характеристики, навыки, компоненты, 2/4 лошади в динамике (P3).
+- Решения NPC, каталог действий, команды игрока, waiting_for_input (P4).
+- Травмы, отказы, сходы (P5); checkpoint/replay по журналу, batch, тестовый мир (P6).
+- Подключение снимков RaceSession к границе показа (ветка визуализации ещё не в main).
 
 ## Verification evidence
-See [baseline report](docs/experiment/BASELINE_REPORT.md). Direct native smoke: 38 checks, zero failures; structure guard passed. CMake config and multiplatform CI not executed locally.
+See [baseline report](docs/experiment/BASELINE_REPORT.md).
 
 ## Do next
-1. Подтвердить/уточнить P0 контракт (размеры, стартовый grid, шкалы, ID, error semantics).
-2. Принять ADR по модели времени и представлению progress/lateral; уточнить numeric profile.
-3. P1: написать failing scenario tests, добавить RaceSession и действительный headless заезд с scripted intents.
-4. Добавить файловый adapter, без включения JSON-парсера в core.
-5. Отметить результаты в этом документе, не выдавать проект документации за реализацию.
+1. P2: попытки перестроения и четыре вида контакта (ROADMAP, «Next practical tickets (P2)»).
+2. Подключить RaceSession к IRacePresenter после слияния ветки визуализации.
 
 Прогресс отмечается после фактического тестирования. Не объявлять будущие этапы завершёнными на основании наличия интерфейса.

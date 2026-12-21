@@ -57,6 +57,9 @@ std::string_view toString(IssueCode code) noexcept {
         case IssueCode::characterUnassigned: return "character_unassigned";
         case IssueCode::invalidStartLane: return "invalid_start_lane";
         case IssueCode::occupiedStartLane: return "occupied_start_lane";
+        case IssueCode::invalidTurnGeometry: return "invalid_turn_geometry";
+        case IssueCode::invalidStartRow: return "invalid_start_row";
+        case IssueCode::invalidRuleset: return "invalid_ruleset";
     }
     return "unknown_issue";
 }
@@ -72,8 +75,11 @@ ValidationResult validateInput(const RaceInput& input) {
         }
     };
 
-    if (input.schemaVersion != input_schema_version)
-        add(IssueCode::unsupportedSchema, "schemaVersion", "P0 supports input schema version 1 only");
+    if (input.schemaVersion != input_schema_version && input.schemaVersion != input_schema_version_lanes)
+        add(IssueCode::unsupportedSchema, "schemaVersion", "supported input schema versions are 1 and 2");
+    const bool lanes = input.schemaVersion == input_schema_version_lanes;
+    if (lanes && (input.track.laneCount == 0 || input.track.laneCount > 32))
+        add(IssueCode::invalidTrack, "track.laneCount", "track lane count must be 1..32");
     requireId(input.raceId, "raceId");
     requireId(input.rulesetId, "rulesetId");
     // We validate shape/positive version, not a loaded ruleset's compatibility.
@@ -108,6 +114,19 @@ ValidationResult validateInput(const RaceInput& input) {
             lapLength += section.lengthMeters;
         if (section.laneCount == 0 || section.laneCount > 32)
             add(IssueCode::invalidTrack, field + ".laneCount", "P0 nominal lane count must be 1..32");
+        else if (lanes && input.track.laneCount != 0 && section.laneCount > input.track.laneCount)
+            add(IssueCode::invalidTrack, field + ".laneCount", "open lanes exceed track lane count");
+        if (lanes) {
+            const bool radiusSet = section.innerRadiusMeters != 0.0 || section.laneSpacingMeters != 0.0;
+            if (section.kind == SectionKind::turn) {
+                if (!std::isfinite(section.innerRadiusMeters) || section.innerRadiusMeters <= 0.0)
+                    add(IssueCode::invalidTurnGeometry, field + ".innerRadiusMeters", "turn needs a finite positive inner radius");
+                if (!std::isfinite(section.laneSpacingMeters) || section.laneSpacingMeters <= 0.0)
+                    add(IssueCode::invalidTurnGeometry, field + ".laneSpacingMeters", "turn needs a finite positive lane spacing");
+            } else if (radiusSet) {
+                add(IssueCode::invalidTurnGeometry, field, "only turn sections have a radius");
+            }
+        }
     }
     if (!std::isfinite(lapLength * static_cast<double>(input.track.laps)))
         add(IssueCode::invalidTrack, "track", "total nominal distance must be finite");
@@ -131,7 +150,7 @@ ValidationResult validateInput(const RaceInput& input) {
         add(IssueCode::invalidCrewSize, "crews", "at least one crew required");
     std::set<StableId> crewIds;
     std::set<StableId> assigned;
-    std::set<std::uint32_t> startLanes;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> startSlots;  // (row, lane)
     const auto firstLaneCount = input.track.sections.empty() ? 0u : input.track.sections.front().laneCount;
 
     auto assign = [&](const StableId& id, ActorRole role, const std::string& field) {
@@ -162,10 +181,14 @@ ValidationResult validateInput(const RaceInput& input) {
         for (std::size_t j = 0; j < crew.horseIds.size(); ++j)
             assign(crew.horseIds[j], ActorRole::horse, indexed(field + ".horseIds", j));
 
+        if (!lanes && crew.startRow != 0)
+            add(IssueCode::invalidStartRow, field + ".startRow", "schema 1 has a single start row");
+        if (lanes && crew.startRow > 63)
+            add(IssueCode::invalidStartRow, field + ".startRow", "start row must be 0..63");
         if (crew.startLane >= firstLaneCount)
             add(IssueCode::invalidStartLane, field + ".startLane", "start lane is outside first section");
-        else if (!startLanes.insert(crew.startLane).second)
-            add(IssueCode::occupiedStartLane, field + ".startLane", "P0 requires distinct starting lanes");
+        else if (!startSlots.insert({crew.startRow, crew.startLane}).second)
+            add(IssueCode::occupiedStartLane, field + ".startLane", "start slot (row, lane) is already taken");
         requireId(crew.frameTypeId, field + ".frameTypeId");
         requireId(crew.runningGearTypeId, field + ".runningGearTypeId");
         requireId(crew.harnessTypeId, field + ".harnessTypeId");

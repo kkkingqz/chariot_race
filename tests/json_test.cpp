@@ -1,0 +1,107 @@
+// JSON adapter: fixture files equal the typed fixtures, strict field checks,
+// ruleset and script parsing, canonical outcome and event writers.
+
+#include "chariot/race/validate.hpp"
+#include "chariot/race_json/race_json.hpp"
+#include "demo_input.hpp"
+#include "lanes_input.hpp"
+
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <string_view>
+
+using namespace chariot::race;
+
+namespace {
+int failures = 0;
+int checks = 0;
+void check(bool condition, std::string_view scenario) {
+    ++checks;
+    if (!condition) {
+        ++failures;
+        std::cerr << "FAILED: " << scenario << '\n';
+    }
+}
+std::string readFixture(const std::string& relative) {
+    std::ifstream file(std::string(CHARIOT_SOURCE_DIR) + "/fixtures/" + relative, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    return buffer.str();
+}
+template<class T>
+bool rejectsAt(const json::Parsed<T>& parsed, std::string_view path) {
+    for (const auto& issue : parsed.issues)
+        if (issue.path == path) return !parsed.value.has_value();
+    return false;
+}
+} // namespace
+
+int main() {
+    const auto lanes = json::parseRaceInput(readFixture("lanes/oval_v2.json"));
+    check(lanes.ok(), "lane fixture parses");
+    if (lanes.ok()) {
+        check(json::writeRaceInput(*lanes.value) == json::writeRaceInput(fixtures::laneDemoInput()),
+              "lane fixture file equals typed fixture");
+        check(validateInput(*lanes.value).ok(), "lane fixture validates");
+        const auto again = json::parseRaceInput(json::writeRaceInput(*lanes.value));
+        check(again.ok() && json::writeRaceInput(*again.value) == json::writeRaceInput(*lanes.value), "round trip is stable");
+    }
+    const auto p0 = json::parseRaceInput(readFixture("minimal_race_input.json"));
+    check(p0.ok() && json::writeRaceInput(*p0.value) == json::writeRaceInput(fixtures::demoInput()),
+          "P0 JSON example equals the P0 typed fixture");
+
+    check(rejectsAt(json::parseRaceInput("{\"schemaVersion\":2,"), "/"), "malformed JSON rejected");
+    auto text = readFixture("lanes/oval_v2.json");
+    const auto typo = text.replace(text.find("\"startRow\""), 10, "\"startRaw\"");
+    check(rejectsAt(json::parseRaceInput(typo), "/crews/0/startRaw"), "unknown field rejected with path");
+    auto kind = readFixture("lanes/oval_v2.json");
+    kind.replace(kind.find("\"turn\""), 6, "\"bend\"");
+    check(rejectsAt(json::parseRaceInput(kind), "/track/sections/1/kind"), "unknown section kind rejected");
+    auto negative = readFixture("lanes/oval_v2.json");
+    negative.replace(negative.find("\"startLane\": 1"), 14, "\"startLane\": -1");
+    check(rejectsAt(json::parseRaceInput(negative), "/crews/1/startLane"), "negative integer rejected");
+    check(json::parseRaceInput("// comment\n" + readFixture("lanes/oval_v2.json")).ok(), "comments allowed");
+
+    const auto rules = json::parseRuleset(readFixture("rules/baseline.json"));
+    check(rules.ok(), "baseline ruleset parses");
+    if (rules.ok()) {
+        const Ruleset defaults;
+        const auto& r = *rules.value;
+        check(r.maxSpeedMps == defaults.maxSpeedMps && r.accelerationMps2 == defaults.accelerationMps2 &&
+              r.brakingMps2 == defaults.brakingMps2 && r.cornerLateralAccelMps2 == defaults.cornerLateralAccelMps2 &&
+              r.crewLengthMeters == defaults.crewLengthMeters && r.startRowGapMeters == defaults.startRowGapMeters &&
+              r.followGapMeters == defaults.followGapMeters && r.finishTieUs == defaults.finishTieUs &&
+              r.laneChangeDurationUs == defaults.laneChangeDurationUs, "baseline file equals Ruleset defaults");
+    }
+    check(rejectsAt(json::parseRuleset("{\"rulesetId\":\"x\",\"rulesetVersion\":1,\"crewLengthMeters\":[1,2]}"),
+                    "/crewLengthMeters"), "crew lengths need three values");
+
+    const auto script = json::parseScriptedPlan(readFixture("lanes/oval_script.json"));
+    check(script.ok() && script.value->crews.size() == 6 &&
+          script.value->crews.at("crew.3").sectionSpeedMps.at("straight.back") == 17.0, "script parses");
+
+    RaceOutcome outcome;
+    outcome.raceId = "r";
+    outcome.digest = 0x0123456789abcdefULL;
+    outcome.classification.push_back({"crew.a", CrewStatus::finished, 1u, 1500000});
+    outcome.classification.push_back({"crew.b", CrewStatus::dnf, std::nullopt, std::nullopt});
+    const auto written = json::writeOutcome(outcome);
+    check(written.find("\"digest\": \"0123456789abcdef\"") != std::string::npos, "digest written as 16 hex digits");
+    check(written.find("\"place\": null") != std::string::npos, "DNF has no place");
+    RaceEvent event;
+    event.sequence = 3;
+    event.tick = 12;
+    event.timeUs = 1234567;
+    event.type = EventType::section_entered;
+    event.crewId = "crew.a";
+    event.sectionId = "turn.north";
+    event.lap = 0;
+    check(json::writeEventLine(event) ==
+          "{\"sequence\":3,\"tick\":12,\"timeUs\":1234567,\"type\":\"section_entered\",\"crewId\":\"crew.a\",\"sectionId\":\"turn.north\",\"lap\":0}",
+          "event line format");
+
+    std::cout << checks - failures << '/' << checks << " JSON adapter checks passed\n";
+    return failures == 0 ? 0 : 1;
+}

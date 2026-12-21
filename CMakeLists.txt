@@ -1,16 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(ChariotRaceSimulation VERSION 0.1.0 LANGUAGES CXX)
+project(ChariotRaceSimulation VERSION 0.2.0 LANGUAGES CXX)
 
 option(RACE_BUILD_CLI "Build standalone command-line host" ON)
+option(RACE_BUILD_JSON "Build the JSON file adapter (vendored nlohmann/json)" ON)
 include(CTest)
-
-add_library(race_core STATIC src/core/validate.cpp)
-add_library(chariot::race_core ALIAS race_core)
-target_include_directories(race_core PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-)
-target_compile_features(race_core PUBLIC cxx_std_20)
-set_target_properties(race_core PROPERTIES CXX_EXTENSIONS OFF)
 
 function(race_warnings target)
     if(MSVC)
@@ -19,11 +12,45 @@ function(race_warnings target)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 endfunction()
+
+# Core: no JSON, files, clock, UE or DB (ADR-0001, DEPENDENCIES.md).
+add_library(race_core STATIC
+    src/core/validate.cpp
+    src/core/rules.cpp
+    src/core/random.cpp
+    src/core/track_model.cpp
+    src/core/kinematics.cpp
+    src/core/session.cpp
+)
+add_library(chariot::race_core ALIAS race_core)
+target_include_directories(race_core PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_compile_features(race_core PUBLIC cxx_std_20)
+set_target_properties(race_core PROPERTIES CXX_EXTENSIONS OFF)
 race_warnings(race_core)
 
-if(RACE_BUILD_CLI)
+# Reference policies outside the core, behind the ICrewPolicy port.
+add_library(race_policies STATIC src/policies/scripted.cpp)
+add_library(chariot::race_policies ALIAS race_policies)
+target_link_libraries(race_policies PUBLIC chariot::race_core)
+set_target_properties(race_policies PROPERTIES CXX_EXTENSIONS OFF)
+race_warnings(race_policies)
+
+if(RACE_BUILD_JSON)
+    add_library(race_json STATIC adapters/race_json/src/race_json.cpp)
+    add_library(chariot::race_json ALIAS race_json)
+    target_include_directories(race_json PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/adapters/race_json/include>)
+    target_include_directories(race_json SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+    target_link_libraries(race_json PUBLIC chariot::race_core chariot::race_policies)
+    set_target_properties(race_json PROPERTIES CXX_EXTENSIONS OFF)
+    race_warnings(race_json)
+endif()
+
+if(RACE_BUILD_CLI AND RACE_BUILD_JSON)
     add_executable(race-cli apps/race_cli/main.cpp)
-    target_link_libraries(race-cli PRIVATE chariot::race_core)
+    target_link_libraries(race-cli PRIVATE chariot::race_core chariot::race_policies chariot::race_json)
     target_include_directories(race-cli PRIVATE fixtures)
     race_warnings(race-cli)
 endif()
@@ -34,9 +61,31 @@ if(BUILD_TESTING)
     target_include_directories(race-contract-tests PRIVATE fixtures)
     race_warnings(race-contract-tests)
     add_test(NAME contract-validation COMMAND race-contract-tests)
-    if(RACE_BUILD_CLI)
+
+    add_executable(race-session-tests tests/session_test.cpp)
+    target_link_libraries(race-session-tests PRIVATE chariot::race_core chariot::race_policies)
+    target_include_directories(race-session-tests PRIVATE fixtures)
+    race_warnings(race-session-tests)
+    add_test(NAME session-p1 COMMAND race-session-tests)
+
+    if(RACE_BUILD_JSON)
+        add_executable(race-json-tests tests/json_test.cpp)
+        target_link_libraries(race-json-tests PRIVATE chariot::race_json)
+        target_include_directories(race-json-tests PRIVATE fixtures)
+        target_compile_definitions(race-json-tests PRIVATE CHARIOT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        race_warnings(race-json-tests)
+        add_test(NAME json-adapter COMMAND race-json-tests)
+    endif()
+
+    if(RACE_BUILD_CLI AND RACE_BUILD_JSON)
+        set(FX ${CMAKE_CURRENT_SOURCE_DIR}/fixtures)
         add_test(NAME cli-help COMMAND race-cli --help)
         add_test(NAME cli-validate-demo COMMAND race-cli validate-demo)
+        add_test(NAME cli-validate-file COMMAND race-cli validate ${FX}/lanes/oval_v2.json)
+        add_test(NAME cli-validate-p0-file COMMAND race-cli validate ${FX}/minimal_race_input.json)
+        add_test(NAME cli-run-file COMMAND race-cli run ${FX}/lanes/oval_v2.json
+                 --rules ${FX}/rules/baseline.json --script ${FX}/lanes/oval_script.json)
+        add_test(NAME cli-run-demo COMMAND race-cli run-demo)
         add_test(NAME cli-unsupported COMMAND race-cli run)
         set_tests_properties(cli-unsupported PROPERTIES WILL_FAIL TRUE)
     endif()
