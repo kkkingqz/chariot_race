@@ -1,5 +1,5 @@
 {
-  "$comment": "Baseline ruleset: test hypotheses, not historical data. Same values as Ruleset defaults in rules.hpp. Decisions and chances are race checks (ADR-0010), not ruleset numbers.",
+  "$comment": "Baseline ruleset: test hypotheses, not historical data. Same values as Ruleset defaults in rules.hpp. Decisions are race checks (ADR-0010) and behaviour formulas have their own settings (ADR-0011); only physical constants are here.",
   "rulesetId": "baseline",
   "rulesetVersion": 1,
   "maxSpeedMps": 18.0,
@@ -11,13 +11,8 @@
   "followGapMeters": 0.5,
   "finishTieUs": 1000,
   "laneChangeDurationUs": 1500000,
-  "laneChangeFailSpeedFactor": 0.9,
   "decisionRetryUs": 500000,
-  "sideContactSeverityMps": 3.0,
   "minContactSeverityMps": 0.5,
-  "contactSpeedFactorHitter": 0.85,
-  "contactSpeedFactorHit": 0.92,
-  "controlLossSpeedFactor": 0.5,
   "wreckLengthMeters": 10.0,
   "obstacleLookaheadMeters": 40.0
 }

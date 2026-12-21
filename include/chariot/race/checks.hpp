@@ -199,9 +199,24 @@ struct ObstacleNoticeAnswer {
 enum class ContactKind : std::uint8_t { side, rear, merge, obstacle };
 enum class DriftSide : std::uint8_t { inner, outer };
 
+// SlideContact: a crew out of control slides into a neighbour lane where a
+// racing crew is alongside. Does the slide touch it, or does that crew get out
+// of the way in time (owner, 2026-12-21)? Debris cannot dodge: a slide into a
+// wreck is always a contact.
+struct SlideContactCheck {
+    CheckFrame frame;
+    CheckCrew sliding;
+    CheckCrew other;
+    std::uint32_t lane{};          // The lane slid into.
+};
+struct SlideContactAnswer {
+    bool contact{true};
+};
+
 // ControlLoss: after a contact, does this crew lose control? If it does: for
 // how long, and which neighbour lane it slides into (only open lanes are
-// offered; with none open it stays in its lane).
+// offered; with none open it stays in its lane). When control returns the crew
+// is in the lane it slid into (owner, 2026-12-21).
 struct ControlLossCheck {
     CheckFrame frame;
     CheckCrew crew;
@@ -248,6 +263,7 @@ public:
     [[nodiscard]] virtual MergePullbackAnswer mergePullback(const MergePullbackCheck& check) const = 0;
     [[nodiscard]] virtual NarrowingApproachAnswer narrowingApproach(const NarrowingApproachCheck& check) const = 0;
     [[nodiscard]] virtual ObstacleNoticeAnswer obstacleNotice(const ObstacleNoticeCheck& check) const = 0;
+    [[nodiscard]] virtual SlideContactAnswer slideContact(const SlideContactCheck& check) const = 0;
     [[nodiscard]] virtual ControlLossAnswer controlLoss(const ControlLossCheck& check) const = 0;
     [[nodiscard]] virtual ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const = 0;
 };
@@ -262,6 +278,7 @@ struct StubCheckSettings {
     bool mergePullbackContact{true};
     bool narrowingReactsInTime{true};
     bool obstacleNoticed{true};
+    bool slideContact{true};
     double controlLossFromSeverityMps{6.0};  // Lose control at or above this severity.
     std::int64_t controlLossUs{2'000'000};
     double wreckFromSeverityMps{10.0};       // Recovery ends in a wreck at or above this.
@@ -277,10 +294,12 @@ struct StubCheckSettings {
 // - the pullback touches the winner (settings);
 // - a crew reacts in time to a narrowing ahead (settings);
 // - debris ahead is noticed (settings);
+// - a slide touches the crew alongside (settings);
 // - control is lost from a severity threshold for a fixed time, sliding outward
 //   when the outer lane is open, else inward;
 // - recovery ends in a wreck from a severity threshold, else control returns.
-class StubRaceChecks final : public IRaceChecks {
+// Not final: a test or a partial rule set can override single answers.
+class StubRaceChecks : public IRaceChecks {
 public:
     StubRaceChecks() = default;
     explicit StubRaceChecks(StubCheckSettings settings) : settings_(settings) {}
@@ -295,6 +314,7 @@ public:
     [[nodiscard]] MergePullbackAnswer mergePullback(const MergePullbackCheck& check) const override;
     [[nodiscard]] NarrowingApproachAnswer narrowingApproach(const NarrowingApproachCheck& check) const override;
     [[nodiscard]] ObstacleNoticeAnswer obstacleNotice(const ObstacleNoticeCheck& check) const override;
+    [[nodiscard]] SlideContactAnswer slideContact(const SlideContactCheck& check) const override;
     [[nodiscard]] ControlLossAnswer controlLoss(const ControlLossCheck& check) const override;
     [[nodiscard]] ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const override;
 

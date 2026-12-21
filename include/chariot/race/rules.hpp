@@ -9,7 +9,8 @@
 namespace chariot::race {
 
 // Every tunable number of the race model, named with units (ADR-0007..0010).
-// Decisions and chances are not here: they are race checks (checks.hpp).
+// Decisions and chances are race checks (checks.hpp); behaviour formulas and
+// their settings are in formulas.hpp. Only physical constants are here.
 // Values below are the "baseline" ruleset: test hypotheses, not history.
 struct Ruleset {
     StableId rulesetId{"baseline"};
@@ -23,15 +24,10 @@ struct Ruleset {
     double followGapMeters{0.5};            // Minimum gap behind a crew in lane.
     std::uint32_t finishTieUs{1000};        // Finish times closer than this share a place.
     std::uint32_t laneChangeDurationUs{1'500'000};  // A change occupies both lanes this long.
-    double laneChangeFailSpeedFactor{0.9};          // Speed kept after a failed attempt.
     std::uint32_t decisionRetryUs{500'000};         // New decision after a failed or finished change.
-    // Contacts and their physical consequences. Whether a contact happens, or
-    // costs control, is a race check (ADR-0010), not a ruleset number.
-    double sideContactSeverityMps{3.0};             // Severity added to |dv| for a side contact.
+    // Contacts. Whether a contact happens or costs control is a race check
+    // (ADR-0010); how much it costs is a formula (ADR-0011).
     double minContactSeverityMps{0.5};              // A rear touch below this is no contact.
-    double contactSpeedFactorHitter{0.85};          // Speed kept by the crew that ran in.
-    double contactSpeedFactorHit{0.92};             // Speed kept by the crew that was hit.
-    double controlLossSpeedFactor{0.5};             // Out of control: speed falls toward this share.
     double wreckLengthMeters{10.0};                 // Debris left on the lanes until the end.
     double obstacleLookaheadMeters{40.0};           // A crew reacts to debris this far ahead.
 };

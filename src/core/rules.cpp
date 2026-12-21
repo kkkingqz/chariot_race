@@ -39,21 +39,11 @@ ValidationResult validateRuleset(const Ruleset& rules) {
         add("followGapMeters", "must be finite and nonnegative");
     if (rules.laneChangeDurationUs == 0) add("laneChangeDurationUs", "must be positive");
     if (rules.finishTieUs == 0) add("finishTieUs", "must be at least 1 microsecond");
-    if (!std::isfinite(rules.laneChangeFailSpeedFactor) || rules.laneChangeFailSpeedFactor < 0.0 ||
-        rules.laneChangeFailSpeedFactor > 1.0)
-        add("laneChangeFailSpeedFactor", "must be within 0..1");
     if (rules.decisionRetryUs == 0) add("decisionRetryUs", "must be positive");
-    auto share = [&](double v, const char* field) {
-        if (!std::isfinite(v) || v < 0.0 || v > 1.0) add(field, "must be within 0..1");
-    };
     auto nonnegative = [&](double v, const char* field) {
         if (!std::isfinite(v) || v < 0.0) add(field, "must be finite and nonnegative");
     };
-    nonnegative(rules.sideContactSeverityMps, "sideContactSeverityMps");
     nonnegative(rules.minContactSeverityMps, "minContactSeverityMps");
-    share(rules.contactSpeedFactorHitter, "contactSpeedFactorHitter");
-    share(rules.contactSpeedFactorHit, "contactSpeedFactorHit");
-    share(rules.controlLossSpeedFactor, "controlLossSpeedFactor");
     positive(rules.wreckLengthMeters, "wreckLengthMeters");
     nonnegative(rules.obstacleLookaheadMeters, "obstacleLookaheadMeters");
     return result;
