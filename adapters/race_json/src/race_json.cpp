@@ -226,8 +226,8 @@ Parsed<Ruleset> parseRuleset(std::string_view text) {
     Ruleset rules;
     if (r.object(*doc, "", {"$comment", "rulesetId", "rulesetVersion", "maxSpeedMps", "accelerationMps2", "brakingMps2",
                             "cornerLateralAccelMps2", "crewLengthMeters", "startRowGapMeters", "followGapMeters",
-                            "finishTieUs", "laneChangeDurationUs", "laneChangeSuccessChance",
-                            "laneChangeFailSpeedFactor", "decisionRetryUs"})) {
+                            "finishTieUs", "laneChangeDurationUs",
+                            "laneChangeFailSpeedFactor", "decisionRetryUs", "sideContactSeverityMps", "minContactSeverityMps", "contactSpeedFactorHitter", "contactSpeedFactorHit", "controlLossSpeedFactor", "wreckLengthMeters", "obstacleLookaheadMeters"})) {
         const json& d = *doc;
         r.string(d, "", "rulesetId", rules.rulesetId);
         r.unsignedInt(d, "", "rulesetVersion", rules.rulesetVersion);
@@ -246,9 +246,15 @@ Parsed<Ruleset> parseRuleset(std::string_view text) {
         r.number(d, "", "followGapMeters", rules.followGapMeters);
         r.unsignedInt(d, "", "finishTieUs", rules.finishTieUs);
         r.unsignedInt(d, "", "laneChangeDurationUs", rules.laneChangeDurationUs);
-        r.number(d, "", "laneChangeSuccessChance", rules.laneChangeSuccessChance);
         r.number(d, "", "laneChangeFailSpeedFactor", rules.laneChangeFailSpeedFactor);
         r.unsignedInt(d, "", "decisionRetryUs", rules.decisionRetryUs);
+        r.number(d, "", "sideContactSeverityMps", rules.sideContactSeverityMps);
+        r.number(d, "", "minContactSeverityMps", rules.minContactSeverityMps);
+        r.number(d, "", "contactSpeedFactorHitter", rules.contactSpeedFactorHitter);
+        r.number(d, "", "contactSpeedFactorHit", rules.contactSpeedFactorHit);
+        r.number(d, "", "controlLossSpeedFactor", rules.controlLossSpeedFactor);
+        r.number(d, "", "wreckLengthMeters", rules.wreckLengthMeters);
+        r.number(d, "", "obstacleLookaheadMeters", rules.obstacleLookaheadMeters);
     }
     result.issues = std::move(r.issues);
     if (result.issues.empty()) result.value = std::move(rules);
@@ -377,6 +383,7 @@ std::string writeOutcome(const RaceOutcome& out) {
         ordered_json entry;
         entry["crewId"] = c.crewId;
         entry["status"] = std::string(toString(c.status));
+        if (c.status == CrewStatus::dnf) entry["dnfReason"] = std::string(toString(c.dnfReason));
         entry["place"] = optionalU32(c.place);
         entry["finishTimeUs"] = optionalI64(c.finishTimeUs);
         d["classification"].push_back(std::move(entry));
@@ -399,6 +406,9 @@ std::string writeEventLine(const RaceEvent& e) {
         e.type == EventType::section_entered) d["lap"] = e.lap;
     if (e.lane) d["lane"] = *e.lane;
     if (!e.reason.empty()) d["reason"] = e.reason;
+    if (!e.otherCrewId.empty()) d["otherCrewId"] = e.otherCrewId;
+    if (e.incidentId != 0) d["incidentId"] = e.incidentId;
+    if (e.type == EventType::contact) d["severityMps"] = e.severityMps;
     return dumpSafe(d, -1);
 }
 

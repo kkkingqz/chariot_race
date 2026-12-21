@@ -2,7 +2,7 @@
 
 ## Implemented (S0/P1)
 - JSON adapter `race_json` (adapters/race_json) built on vendored nlohmann/json 3.11.3 (third_party/nlohmann, MIT). The core never includes it.
-- Files: race input (schema 1 or 2), ruleset, scripted pace plan. Comments are allowed (JSON5 stand-in); unknown fields, duplicate keys, wrong types, out-of-range numbers and unknown enum names are errors with a path. Every ruleset field is required (no hidden defaults behind a ruleset ID). Pace values must be finite and nonnegative; the CLI also rejects plans naming crews or sections that are not in the race. Field names follow fixtures/lanes/oval_v2.json and fixtures/rules/baseline.json.
+- Files: race input (schema 1 or 2), ruleset, scripted plan (pace per crew and section, wished lane per section, lane change mode careful/forced). Comments are allowed (JSON5 stand-in); unknown fields, duplicate keys, wrong types, out-of-range numbers and unknown enum names are errors with a path. Every ruleset field is required (no hidden defaults behind a ruleset ID). The ruleset holds physics and timing only; decisions and chances are race checks (ADR-0010), not ruleset numbers. Pace values must be finite and nonnegative; the CLI also rejects plans naming crews or sections that are not in the race. Field names follow fixtures/lanes/oval_v2.json and fixtures/rules/baseline.json.
 - Writers: canonical input, `race-outcome` JSON, events as JSONL (one fact per line).
 - Tests: file fixtures equal the typed fixtures, round trip, strict checks.
 

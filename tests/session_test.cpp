@@ -50,11 +50,32 @@ policies::ScriptedPlan demoScript() {
     return plan;
 }
 
-std::unique_ptr<RaceSession> make(RaceInput input, policies::ScriptedPlan plan = {}, Ruleset rules = {}) {
-    auto created = RaceSession::create(std::move(input), std::move(rules), pace(std::move(plan)));
+std::unique_ptr<RaceSession> makeWith(RaceInput input, policies::ScriptedPlan plan, Ruleset rules,
+                                      std::shared_ptr<const IRaceChecks> checks) {
+    auto created = RaceSession::create(std::move(input), std::move(rules), pace(std::move(plan)), std::move(checks));
     for (const auto& issue : created.issues)
         std::cerr << "  create issue " << toString(issue.code) << " at " << issue.field << ": " << issue.message << '\n';
     return std::move(created.session);
+}
+
+std::unique_ptr<RaceSession> make(RaceInput input, policies::ScriptedPlan plan = {}, Ruleset rules = {},
+                                  StubCheckSettings settings = {}) {
+    return makeWith(std::move(input), std::move(plan), std::move(rules), std::make_shared<StubRaceChecks>(settings));
+}
+
+// Stub answers that never cost control: keeps contact tests about the contact.
+StubCheckSettings keepControl() {
+    StubCheckSettings c;
+    c.controlLossFromSeverityMps = 1e9;
+    return c;
+}
+
+// Every contact costs control, and every loss of control ends in a wreck.
+StubCheckSettings alwaysWreck() {
+    StubCheckSettings c;
+    c.controlLossFromSeverityMps = 0.0;
+    c.wreckFromSeverityMps = 0.0;
+    return c;
 }
 
 RaceInput straightTrack(unsigned crews, unsigned lanes, double length = 400.0) {
@@ -364,7 +385,6 @@ void laneChangeBasics() {
     policies::ScriptedPlan plan;
     plan.crews["crew.1"].sectionLane["straight"] = 2;
     Ruleset sure;
-    sure.laneChangeSuccessChance = 1.0;
     auto s = make(input, plan, sure);
     if (!s) { check(false, "lane change session"); return; }
     runToEnd(*s);
@@ -396,27 +416,31 @@ void laneChangeBasics() {
     auto narrow = straightTrack(1, 4);
     narrow.track.sections[0].laneCount = 2;
     narrow.crews[0].startLane = 1;
-    policies::ScriptedPlan out;
-    out.crews["crew.1"].sectionLane["straight"] = 3;
-    auto n = make(narrow, out, sure);
+    struct Inward final : ICrewPolicy {
+        CrewIntent decide(const DecisionContext&) const override {
+            CrewIntent i; i.targetSpeedMps = 15.0; i.laneChange = LaneChangeRequest{1, LaneChangeMode::careful}; return i;
+        }
+    };
+    auto created = RaceSession::create(narrow, sure, std::make_shared<Inward>());
+    auto n = std::move(created.session);
     if (n) {
         n->advance(3);
         const auto failed = eventsOf(*n, EventType::lane_change_failed);
         check(!failed.empty() && failed[0].reason == "lane_closed", "closed lane refused");
     } else check(false, "narrow session");
 
-    // With zero success chance every attempt fails and costs speed.
-    Ruleset never = sure;
-    never.laneChangeSuccessChance = 0.0;
+    // When the LaneChangeAttempt check says no, every attempt fails and costs speed.
+    StubCheckSettings never;
+    never.laneChangeSucceeds = false;
     policies::ScriptedPlan one;
     one.crews["crew.1"].sectionLane["straight"] = 1;
-    auto f = make(straightTrack(1, 4), one, never);
+    auto f = make(straightTrack(1, 4), one, sure, never);
     if (f) {
         runToEnd(*f);
         const auto failed = eventsOf(*f, EventType::lane_change_failed);
         check(!failed.empty() && failed[0].reason == "failed" && eventsOf(*f, EventType::lane_change_started).empty(),
               "failed rolls never start a change");
-        check(failed.size() >= 2 && failed[1].tick - failed[0].tick == never.decisionRetryUs / input.tickDurationUs,
+        check(failed.size() >= 2 && failed[1].tick - failed[0].tick == sure.decisionRetryUs / input.tickDurationUs,
               "a failed attempt is retried after the retry delay");
     } else check(false, "failing session");
 }
@@ -431,7 +455,6 @@ void carefulNeedsRoom() {
     plan.crews["crew.1"].defaultSpeedMps = 15.0;
     plan.crews["crew.2"].defaultSpeedMps = 15.0;
     Ruleset sure;
-    sure.laneChangeSuccessChance = 1.0;
     auto s = make(input, plan, sure);
     if (!s) { check(false, "careful session"); return; }
     s->advance(5);
@@ -450,7 +473,6 @@ void overtake() {
     plan.crews["crew.2"].defaultSpeedMps = 16.0;
     plan.crews["crew.2"].sectionLane["straight"] = 1;
     Ruleset sure;
-    sure.laneChangeSuccessChance = 1.0;
     auto s = make(input, plan, sure);
     if (!s) { check(false, "overtake session"); return; }
     const Ruleset rules;
@@ -481,7 +503,6 @@ void changingCrewBlocksBothLanes() {
     plan.crews["crew.1"].sectionLane["straight"] = 1;
     plan.crews["crew.2"].defaultSpeedMps = 16.0;
     Ruleset sure;
-    sure.laneChangeSuccessChance = 1.0;
     auto s = make(input, plan, sure);
     if (!s) { check(false, "both lanes session"); return; }
     bool blocked = false;
@@ -510,6 +531,357 @@ void laneChangeDeterminism() {
     const auto a = run(fixtures::laneDemoInput(), 1000000);
     check(a != 0 && a == run(fixtures::laneDemoInput(), 3) && a == run(reversed, 1000000),
           "lane changes keep replay, chunking and order independence");
+}
+
+// Two crews side by side on lanes `a` and `b` of a long straight.
+RaceInput sideBySide(std::uint32_t a, std::uint32_t b, double length = 600.0) {
+    auto input = straightTrack(2, 4, length);
+    input.crews[0].startLane = a; input.crews[0].startRow = 0;
+    input.crews[1].startLane = b; input.crews[1].startRow = 0;
+    return input;
+}
+
+
+void forcedIntoOccupied() {
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].sectionLane["straight"] = 1;
+    plan.crews["crew.1"].laneChangeMode = LaneChangeMode::forced;
+    plan.crews["crew.2"].defaultSpeedMps = 15.0;
+    const Ruleset rules;
+    auto s = make(sideBySide(0, 1), plan, rules, keepControl());
+    if (!s) { check(false, "forced session"); return; }
+    s->advance(5);
+    const auto contacts = eventsOf(*s, EventType::contact);
+    check(!eventsOf(*s, EventType::lane_change_started, "crew.1").empty(), "forced change starts beside a crew");
+    check(contacts.size() == 1 && contacts[0].crewId == "crew.1" && contacts[0].otherCrewId == "crew.2" &&
+          contacts[0].reason == "side" && contacts[0].severityMps >= rules.sideContactSeverityMps,
+          "forced change into an occupied slot is a side contact");
+    const auto failed = eventsOf(*s, EventType::lane_change_failed, "crew.1");
+    check(!failed.empty() && failed[0].reason == "contact" && s->view().crews[0].lane == 0 &&
+          !s->view().crews[0].targetLane, "the intruder goes back to its own lane");
+    auto backOff = keepControl();
+    backOff.forcedSideEntry = ForcedSideEntryOutcome::backOff;
+    auto clean = make(sideBySide(0, 1), plan, rules, backOff);
+    if (clean) {
+        clean->advance(5);
+        const auto f = eventsOf(*clean, EventType::lane_change_failed, "crew.1");
+        check(eventsOf(*clean, EventType::contact).empty() && !f.empty() && f[0].reason == "no_room",
+              "without contact the intruder pulls back cleanly");
+    } else check(false, "clean session");
+}
+
+void mergeConflict() {
+    // Lanes 0 and 2 both change into lane 1 side by side.
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].sectionLane["straight"] = 1;
+    plan.crews["crew.2"].sectionLane["straight"] = 1;
+    // Stub: nobody notices, both go on, the pullback touches.
+    auto s = make(sideBySide(0, 2), plan, {}, keepControl());
+    if (!s) { check(false, "merge session"); return; }
+    s->advance(30);
+    const auto contacts = eventsOf(*s, EventType::contact);
+    check(contacts.size() == 1 && contacts[0].reason == "merge", "both going on into one lane: one merge contact");
+    const auto view = s->view();
+    const bool oneWins = (view.crews[0].lane == 1) != (view.crews[1].lane == 1);
+    check(oneWins, "exactly one crew gets the lane");
+
+    // Both notice and both yield: both go back.
+    auto yield = keepControl();
+    yield.mergeNoticed = true;
+    yield.mergeChoice = MergeAction::yield;
+    auto y = make(sideBySide(0, 2), plan, {}, yield);
+    if (y) {
+        y->advance(3);
+        const auto f1 = eventsOf(*y, EventType::lane_change_failed, "crew.1");
+        const auto f2 = eventsOf(*y, EventType::lane_change_failed, "crew.2");
+        check(!f1.empty() && !f2.empty() && f1[0].reason == "yielded" && f2[0].reason == "yielded" &&
+              eventsOf(*y, EventType::contact).empty(), "both yield, no contact");
+    } else check(false, "yield session");
+
+    // A clean pullback: the loser returns with lost_merge. Level and equally
+    // fast, the stub contest goes to the lower crewId.
+    auto clean = keepControl();
+    clean.mergePullbackContact = false;
+    auto l = make(sideBySide(0, 2), plan, {}, clean);
+    if (l) {
+        l->advance(30);
+        const auto f = eventsOf(*l, EventType::lane_change_failed, "crew.2");
+        check(!f.empty() && f[0].reason == "lost_merge" && eventsOf(*l, EventType::contact).empty(),
+              "the contest loser pulls back cleanly");
+        check(l->view().crews[0].lane == 1 && l->view().crews[1].lane == 2, "the contest winner takes the lane");
+    } else check(false, "clean merge session");
+}
+
+void stubAnswers() {
+    // The stub's fixed answers, asked directly.
+    const StubRaceChecks stub;
+    MergeContestCheck contest;
+    contest.first.speedMps = 10.0;
+    contest.second.speedMps = 12.0;
+    contest.firstLeadMeters = 2.0;
+    check(stub.mergeContest(contest).winner == MergeWinner::first, "stub contest: the crew ahead wins");
+    contest.firstLeadMeters = -2.0;
+    check(stub.mergeContest(contest).winner == MergeWinner::second, "stub contest: from behind it loses");
+    contest.firstLeadMeters = 0.0;
+    check(stub.mergeContest(contest).winner == MergeWinner::second, "stub contest: level, the faster wins");
+    contest.second.speedMps = 10.0;
+    check(stub.mergeContest(contest).winner == MergeWinner::first, "stub contest: level and equal, the lower ID");
+    MergeChoiceCheck choice;
+    check(stub.mergeChoice(choice).action == MergeAction::keepGoing, "stub: an actor that did not notice keeps going");
+    MergeCrewActionCheck crew;
+    crew.driver = MergeAction::brake;
+    crew.horses = MergeAction::keepGoing;
+    check(stub.mergeCrewAction(crew).action == MergeAction::brake, "stub: the crew follows its driver");
+    ControlLossCheck loss;
+    loss.severityMps = 5.9;
+    loss.innerLaneOpen = loss.outerLaneOpen = true;
+    check(!stub.controlLoss(loss).loss, "stub: below the threshold control stays");
+    loss.severityMps = 6.0;
+    const auto lost = stub.controlLoss(loss).loss;
+    check(lost && lost->durationUs == 2'000'000 && lost->drift == DriftSide::outer, "stub: 2 s, sliding outward");
+    loss.outerLaneOpen = false;
+    check(stub.controlLoss(loss).loss->drift == DriftSide::inner, "stub: inward when the outer lane is closed");
+    ControlRecoveryCheck recovery;
+    recovery.severityMps = 9.9;
+    check(stub.controlRecovery(recovery).outcome == ControlRecoveryOutcome::regain, "stub: a softer contact regains");
+    recovery.severityMps = 10.0;
+    check(stub.controlRecovery(recovery).outcome == ControlRecoveryOutcome::wreck, "stub: a hard contact wrecks");
+}
+
+void controlLossAndWreck() {
+    // Forced side contact that always costs control and always ends in a wreck.
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].sectionLane["straight"] = 1;
+    plan.crews["crew.1"].laneChangeMode = LaneChangeMode::forced;
+    auto checks = alwaysWreck();
+    auto s = make(sideBySide(0, 1, 400.0), plan, {}, checks);
+    if (!s) { check(false, "wreck session"); return; }
+    runToEnd(*s);
+    const auto lost = eventsOf(*s, EventType::control_lost);
+    const auto wrecks = eventsOf(*s, EventType::crew_wrecked);
+    check(lost.size() == 2, "both crews in a hard contact lose control");
+    check(wrecks.size() == 2 && wrecks[0].reason == "control", "loss of control ends in a wreck");
+    check(!lost.empty() && !wrecks.empty() && wrecks[0].incidentId == lost[0].incidentId,
+          "wreck carries the incident of the contact");
+    const auto out = s->outcome();
+    check(out && out->classification.size() == 2 && out->classification[0].status == CrewStatus::dnf &&
+          out->classification[0].dnfReason == DnfReason::wreck && !out->classification[0].place &&
+          !out->classification[0].finishTimeUs, "wrecked crews are DNF without place or time");
+    bool spanOk = true;
+    for (std::size_t i = 0; i < lost.size() && i < wrecks.size(); ++i) {
+        const auto span = wrecks[i].timeUs - lost[i].timeUs;
+        if (span < checks.controlLossUs || span > checks.controlLossUs + 100'000) spanOk = false;
+    }
+    check(spanOk, "loss of control lasts the time the ControlLoss check gave");
+
+    // Regain instead of wreck when the ControlRecovery check says so. Here
+    // crew.1 forces in only once, at the start.
+    struct OnceForced final : ICrewPolicy {
+        CrewIntent decide(const DecisionContext& c) const override {
+            CrewIntent i;
+            i.targetSpeedMps = 15.0;
+            if (c.tick == 0 && c.crewId == "crew.1") i.laneChange = LaneChangeRequest{1, LaneChangeMode::forced};
+            return i;
+        }
+    };
+    checks.wreckFromSeverityMps = 1e9;
+    auto created = RaceSession::create(sideBySide(0, 1, 400.0), {}, std::make_shared<OnceForced>(),
+                                       std::make_shared<StubRaceChecks>(checks));
+    auto r = std::move(created.session);
+    if (r) {
+        runToEnd(*r);
+        check(eventsOf(*r, EventType::control_regained).size() >= 2 && eventsOf(*r, EventType::crew_wrecked).empty() &&
+              r->outcome().has_value(), "crews regain control and finish");
+    } else check(false, "regain session");
+}
+
+void debrisIsAvoidedOrHit() {
+    // crew.1 forces into lane 3 beside crew.2: both wreck there, leaving debris
+    // on lanes 2 and 3. crew.3 follows on lane 2.
+    auto input = straightTrack(3, 4, 800.0);
+    input.crews[0].startLane = 2; input.crews[0].startRow = 0;
+    input.crews[1].startLane = 3; input.crews[1].startRow = 0;
+    input.crews[2].startLane = 2; input.crews[2].startRow = 3;
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].sectionLane["straight"] = 3;
+    plan.crews["crew.1"].laneChangeMode = LaneChangeMode::forced;
+    plan.crews["crew.3"].defaultSpeedMps = 12.0;
+    auto s = make(input, plan, {}, alwaysWreck());
+    if (!s) { check(false, "debris session"); return; }
+    runToEnd(*s);
+    const auto wrecks = eventsOf(*s, EventType::crew_wrecked);
+    check(wrecks.size() == 2, "two crews wreck");
+    const auto out = s->outcome();
+    bool crew3Done = false;
+    if (out) for (const auto& c : out->classification) if (c.crewId == "crew.3") crew3Done = c.status == CrewStatus::finished;
+    check(out.has_value() && crew3Done, "the crew behind gets around the debris and finishes");
+    check(!eventsOf(*s, EventType::lane_change_started, "crew.3").empty() &&
+          eventsOf(*s, EventType::contact, "crew.3").empty(), "the crew behind changed lanes to avoid debris");
+
+    // When the ObstacleNotice check says it did not see the debris, crew.3 runs on into it.
+    auto blind = alwaysWreck();
+    blind.obstacleNoticed = false;
+    auto b = make(input, plan, {}, blind);
+    if (!b) { check(false, "blind debris session"); return; }
+    runToEnd(*b);
+    const auto hits = eventsOf(*b, EventType::contact, "crew.3");
+    check(!hits.empty() && hits[0].reason == "obstacle", "a crew that did not see the debris hits it");
+}
+
+void narrowSection() {
+    // Four lanes, then a section with two open lanes.
+    auto input = straightTrack(1, 4, 200.0);
+    input.track.laps = 1;
+    input.track.sections = {{"wide", SectionKind::straight, 150.0, 4, 0.0, 0.0},
+                            {"neck", SectionKind::narrow, 60.0, 2, 0.0, 0.0},
+                            {"exit", SectionKind::straight, 100.0, 4, 0.0, 0.0}};
+    input.crews[0].startLane = 3;
+    auto s = make(input, {}, Ruleset{});
+    if (!s) { check(false, "narrow session"); return; }
+    runToEnd(*s);
+    check(s->status() == SessionStatus::completed && eventsOf(*s, EventType::crew_wrecked).empty() &&
+          eventsOf(*s, EventType::lane_change_completed).size() >= 2, "crew moves in before the narrowing");
+
+    // It cannot change lanes and the driver does not react in time: wreck at the narrowing.
+    StubCheckSettings stuck;
+    stuck.laneChangeSucceeds = false;
+    auto late = stuck;
+    late.narrowingReactsInTime = false;
+    auto w = make(input, {}, {}, late);
+    if (!w) { check(false, "narrow wreck session"); return; }
+    runToEnd(*w);
+    const auto wrecks = eventsOf(*w, EventType::crew_wrecked);
+    check(wrecks.size() == 1 && wrecks[0].reason == "narrow", "too late for the narrowing is a wreck");
+
+    // It cannot change lanes but brakes normally: it stops and waits.
+    auto stop = input;
+    stop.maxTicks = 600;
+    auto st = make(stop, {}, {}, stuck);
+    if (!st) { check(false, "narrow wait session"); return; }
+    runToEnd(*st);
+    const auto v = st->view();
+    check(st->status() == SessionStatus::faulted && v.crews[0].sectionIndex == 0 && v.crews[0].speedMps < 0.5 &&
+          eventsOf(*st, EventType::crew_wrecked).empty(), "a crew that cannot get out stops before the narrowing");
+}
+
+// Test checks: the stub, with the LaneChangeAttempt answer and a call log
+// replaced. Counters are mutable: the session only calls the checks from one thread.
+class RecordingChecks final : public IRaceChecks {
+public:
+    explicit RecordingChecks(StubCheckSettings settings = {}, bool failOnTurn = false)
+        : stub_(settings), failOnTurn_(failOnTurn) {}
+    mutable std::map<std::string, int> calls;
+    mutable std::vector<bool> attemptsOnTurn;
+
+    LaneChangeAttemptAnswer laneChangeAttempt(const LaneChangeAttemptCheck& c) const override {
+        ++calls["laneChangeAttempt"];
+        attemptsOnTurn.push_back(c.onTurn);
+        if (failOnTurn_ && c.onTurn) return {false};
+        return stub_.laneChangeAttempt(c);
+    }
+    ForcedSideEntryAnswer forcedSideEntry(const ForcedSideEntryCheck& c) const override {
+        ++calls["forcedSideEntry"]; return stub_.forcedSideEntry(c);
+    }
+    MergeNoticeAnswer mergeNotice(const MergeNoticeCheck& c) const override {
+        ++calls[c.actor == CrewActor::driver ? "mergeNotice.driver" : "mergeNotice.horses"]; return stub_.mergeNotice(c);
+    }
+    MergeChoiceAnswer mergeChoice(const MergeChoiceCheck& c) const override {
+        ++calls["mergeChoice"]; return stub_.mergeChoice(c);
+    }
+    MergeCrewActionAnswer mergeCrewAction(const MergeCrewActionCheck& c) const override {
+        ++calls["mergeCrewAction"]; return stub_.mergeCrewAction(c);
+    }
+    MergeContestAnswer mergeContest(const MergeContestCheck& c) const override {
+        ++calls["mergeContest"]; return stub_.mergeContest(c);
+    }
+    MergePullbackAnswer mergePullback(const MergePullbackCheck& c) const override {
+        ++calls["mergePullback"]; return stub_.mergePullback(c);
+    }
+    NarrowingApproachAnswer narrowingApproach(const NarrowingApproachCheck& c) const override {
+        ++calls["narrowingApproach"]; return stub_.narrowingApproach(c);
+    }
+    ObstacleNoticeAnswer obstacleNotice(const ObstacleNoticeCheck& c) const override {
+        ++calls["obstacleNotice"]; return stub_.obstacleNotice(c);
+    }
+    ControlLossAnswer controlLoss(const ControlLossCheck& c) const override {
+        ++calls["controlLoss"]; return stub_.controlLoss(c);
+    }
+    ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& c) const override {
+        ++calls["controlRecovery"]; return stub_.controlRecovery(c);
+    }
+
+private:
+    StubRaceChecks stub_;
+    bool failOnTurn_;
+};
+
+void turnRisk() {
+    // The LaneChangeAttempt check knows a change starts on a turn; a rule that
+    // refuses turns keeps the crew in its lane there.
+    auto input = straightTrack(1, 4, 300.0);
+    input.track.sections = {{"bend", SectionKind::turn, 300.0, 4, 200.0, 1.5}};
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].sectionLane["bend"] = 1;
+    auto checks = std::make_shared<RecordingChecks>(StubCheckSettings{}, true);
+    auto s = makeWith(input, plan, {}, checks);
+    if (!s) { check(false, "turn risk session"); return; }
+    s->advance(200);
+    check(!checks->attemptsOnTurn.empty() &&
+              std::all_of(checks->attemptsOnTurn.begin(), checks->attemptsOnTurn.end(), [](bool t) { return t; }),
+          "a change on a turn reaches the check marked as on a turn");
+    check(eventsOf(*s, EventType::lane_change_started).empty() && eventsOf(*s, EventType::lane_change_failed).size() > 3,
+          "a refused attempt on the turn keeps the crew in its lane");
+}
+
+void checkPointsAreAsked() {
+    // Merge: each crew asks notice and choice for driver and horses, then the
+    // crew action; both go on, so contest and pullback are asked once.
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].sectionLane["straight"] = 1;
+    plan.crews["crew.2"].sectionLane["straight"] = 1;
+    auto merge = std::make_shared<RecordingChecks>(keepControl());
+    auto s = makeWith(sideBySide(0, 2), plan, {}, merge);
+    if (!s) { check(false, "check points session"); return; }
+    s->advance(3);
+    auto& c = merge->calls;
+    check(c["mergeNotice.driver"] == 2 && c["mergeNotice.horses"] == 2 && c["mergeChoice"] == 4 &&
+          c["mergeCrewAction"] == 2 && c["mergeContest"] == 1 && c["mergePullback"] == 1,
+          "a merge asks notice and choice of drivers and horses, then crew action, contest and pullback");
+    check(c["controlLoss"] == 2, "the pullback contact asks ControlLoss for both crews");
+
+    // Forced side entry, loss of control and recovery.
+    policies::ScriptedPlan forced;
+    forced.crews["crew.1"].sectionLane["straight"] = 1;
+    forced.crews["crew.1"].laneChangeMode = LaneChangeMode::forced;
+    auto wreck = std::make_shared<RecordingChecks>(alwaysWreck());
+    auto w = makeWith(sideBySide(0, 1, 400.0), forced, {}, wreck);
+    if (!w) { check(false, "check points wreck session"); return; }
+    runToEnd(*w);
+    check(wreck->calls["forcedSideEntry"] == 1 && wreck->calls["controlLoss"] == 2 &&
+          wreck->calls["controlRecovery"] == 2, "forced entry, control loss and recovery are asked");
+}
+
+void incidentDeterminism() {
+    auto plan = demoScript();
+    plan.crews["crew.1"].sectionLane["straight.back"] = 1;
+    plan.crews["crew.1"].laneChangeMode = LaneChangeMode::forced;
+    plan.crews["crew.3"].sectionLane["straight.back"] = 1;
+    plan.crews["crew.2"].sectionLane["turn.north"] = 0;
+    plan.crews["crew.2"].laneChangeMode = LaneChangeMode::forced;
+    plan.crews["crew.5"].sectionLane["straight.home"] = 1;
+    plan.crews["crew.5"].laneChangeMode = LaneChangeMode::forced;
+    auto run = [&](RaceInput in, std::uint64_t chunk) {
+        auto s = make(std::move(in), plan);
+        if (!s) return std::pair<std::uint64_t, std::size_t>{0, 0};
+        while (s->status() == SessionStatus::ready || s->status() == SessionStatus::running) s->advance(chunk);
+        return std::pair<std::uint64_t, std::size_t>{s->digest(), eventsOf(*s, EventType::contact).size()};
+    };
+    auto reversed = fixtures::laneDemoInput();
+    std::reverse(reversed.crews.begin(), reversed.crews.end());
+    const auto a = run(fixtures::laneDemoInput(), 1000000);
+    check(a.second > 0, "incident scenario has contacts");
+    check(a.first != 0 && a.first == run(fixtures::laneDemoInput(), 3).first && a.first == run(reversed, 1000000).first,
+          "contacts keep replay, chunking and order independence");
 }
 
 void ties() {
@@ -614,6 +986,15 @@ int main() {
     overtake();
     changingCrewBlocksBothLanes();
     laneChangeDeterminism();
+    forcedIntoOccupied();
+    mergeConflict();
+    controlLossAndWreck();
+    debrisIsAvoidedOrHit();
+    narrowSection();
+    turnRisk();
+    stubAnswers();
+    checkPointsAreAsked();
+    incidentDeterminism();
     finishDetails();
     followerAtFinish();
     blockedBehind();

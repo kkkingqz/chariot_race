@@ -8,6 +8,7 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0007 Lane model](0007-lane-model.md)
 - [0008 Finish, ties and tick guard](0008-finish-and-ties.md)
 - [0009 Random streams and numeric profile](0009-random-and-numbers.md)
+- [0010 Decision and check points on the track](0010-race-checks.md)
 - [Template](template.md)
 
 Numbers 0005 and 0006 are reserved for the presentation boundary and the Flutter viewer host (visualization branch).

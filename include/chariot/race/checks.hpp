@@ -1,0 +1,305 @@
+#pragma once
+
+// Decision and check points on the track (ADR-0010).
+//
+// Every place where the race needs a decision or a roll of chance is a named
+// question below, with its facts in a context struct. The session asks the
+// question through IRaceChecks and acts on the answer; it never decides these
+// things itself.
+//
+// For now the only implementation is StubRaceChecks: fixed, deterministic
+// answers with no randomness and no crew attributes. How each answer really
+// depends on the actors (driver and horses, their parameters and coefficients,
+// GDD §24) is a separate later stage. The contexts already carry what a real
+// rule will need to roll replayable chances: the race seed, the incident ID and
+// the crews involved.
+//
+// Lane-change wishes and target pace are not here: they come from the crew's
+// policy (ICrewPolicy). These checks cover what happens once a manoeuvre or an
+// incident is under way.
+
+#include "chariot/race/contracts.hpp"
+#include "chariot/race/policy.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+namespace chariot::race {
+
+// Who answers a check inside a crew: the driver or the horses (owner, 2026-12-21).
+enum class CrewActor : std::uint8_t { driver, horses };
+
+// Facts about the race moment shared by every check.
+struct CheckFrame {
+    std::uint64_t seed{};          // Race seed, for future replayable rolls (ADR-0009).
+    std::uint64_t tick{};
+    std::int64_t timeUs{};
+    std::uint64_t incidentId{};    // The incident the check belongs to; 0 when none.
+};
+
+// One crew as a check sees it.
+struct CheckCrew {
+    StableId crewId;
+    Category category{Category::one};
+    std::uint32_t lane{};
+    std::optional<std::uint32_t> targetLane;  // Set while changing lanes.
+    double speedMps{};
+    std::size_t sectionIndex{};
+    SectionKind sectionKind{SectionKind::straight};
+};
+
+// ---- Lane change ---------------------------------------------------------
+
+// LaneChangeAttempt: a crew starts moving into the neighbour lane (the target
+// lane is open and, for a careful change, has room). Does the manoeuvre itself
+// work: the horses respond and the driver handles it? A change that starts on
+// a turn is meant to be riskier. A failed attempt costs speed and the crew
+// stays in its lane.
+struct LaneChangeAttemptCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    std::uint32_t targetLane{};
+    LaneChangeMode mode{LaneChangeMode::careful};
+    bool onTurn{};
+    std::uint32_t attempt{};       // Attempts by this crew so far in the race.
+};
+struct LaneChangeAttemptAnswer {
+    bool succeeds{true};
+};
+
+// ForcedSideEntry: a crew moving into a lane finds another racing crew
+// alongside it there. Does the intruder push in and touch the other crew, or
+// does it back off to its own lane in time? (Debris cannot be avoided this way:
+// running into a wreck is always a contact.)
+struct ForcedSideEntryCheck {
+    CheckFrame frame;
+    CheckCrew intruder;
+    CheckCrew other;
+    LaneChangeMode mode{LaneChangeMode::careful};  // How the intruder started the change.
+};
+enum class ForcedSideEntryOutcome : std::uint8_t { contact, backOff };
+struct ForcedSideEntryAnswer {
+    ForcedSideEntryOutcome outcome{ForcedSideEntryOutcome::contact};
+};
+
+// ---- Two crews changing into one lane at once (owner, 2026-12-21) --------
+// Steps: each actor of each crew notices the other's move or not (MergeNotice),
+// then chooses what to do (MergeChoice); the crew's action combines the
+// driver's choice and the horses' reaction (MergeCrewAction). If both crews
+// keep going, MergeContest says who gets the lane, and MergePullback whether
+// the loser gets back to its lane cleanly.
+
+enum class MergeAction : std::uint8_t {
+    keepGoing,  // Continue into the lane.
+    yield,      // Return to its own lane, keeping its speed.
+    brake       // Brake and tuck in behind (costs speed), returning to its lane.
+};
+
+// MergeNotice: does this actor see the other crew moving into the same lane?
+struct MergeNoticeCheck {
+    CheckFrame frame;
+    CrewActor actor{CrewActor::driver};
+    CheckCrew self;
+    CheckCrew rival;
+    double leadMeters{};           // > 0: self is ahead of the rival along the lane.
+};
+struct MergeNoticeAnswer {
+    bool noticed{};
+};
+
+// MergeChoice: what this actor wants to do now. Meant to depend on how much the
+// driver wants the lane, how they rate their own technique, their attitude to
+// the rival, and for horses their temperament.
+struct MergeChoiceCheck {
+    CheckFrame frame;
+    CrewActor actor{CrewActor::driver};
+    CheckCrew self;
+    CheckCrew rival;
+    bool noticed{};
+    double leadMeters{};
+};
+struct MergeChoiceAnswer {
+    MergeAction action{MergeAction::keepGoing};
+};
+
+// MergeCrewAction: what the crew actually does, from the driver's choice and
+// the horses' reaction (the horses may not obey).
+struct MergeCrewActionCheck {
+    CheckFrame frame;
+    CheckCrew self;
+    CheckCrew rival;
+    MergeAction driver{MergeAction::keepGoing};
+    MergeAction horses{MergeAction::keepGoing};
+};
+struct MergeCrewActionAnswer {
+    MergeAction action{MergeAction::keepGoing};
+};
+
+// MergeContest: both crews keep going. Who gets the lane? Meant to compare
+// technique and speed, with an advantage to the crew ahead.
+struct MergeContestCheck {
+    CheckFrame frame;
+    CheckCrew first;               // Lower crewId of the pair.
+    CheckCrew second;
+    double firstLeadMeters{};      // > 0: first is ahead of second.
+};
+enum class MergeWinner : std::uint8_t { first, second };
+struct MergeContestAnswer {
+    MergeWinner winner{MergeWinner::first};
+};
+
+// MergePullback: the crew that lost the contest goes back to its lane. Does it
+// get back cleanly, or touch the winner on the way?
+struct MergePullbackCheck {
+    CheckFrame frame;
+    CheckCrew loser;
+    CheckCrew winner;
+};
+struct MergePullbackAnswer {
+    bool contact{};
+};
+
+// ---- Narrow sections -------------------------------------------------------
+
+// NarrowingApproach: the crew is in a lane that closes in a section ahead and
+// that section is now within braking range. Does the driver react in time:
+// brake to stop before the narrowing and wait for a gap? If not, the crew runs
+// into the narrowing and wrecks there (owner, 2026-12-21). Asked once per
+// crew and narrowing on each lap.
+struct NarrowingApproachCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    std::size_t narrowingSectionIndex{};
+    double distanceMeters{};       // From the crew's front to the narrowing.
+};
+struct NarrowingApproachAnswer {
+    bool reactsInTime{true};
+};
+
+// ---- Debris ---------------------------------------------------------------
+
+// ObstacleNotice: a wreck lies ahead, within the lookahead, on a lane this crew
+// is in or could move to. Does the driver see it in time? A crew that saw it
+// brakes for it and can steer around it (its policy hears about it); one that
+// did not runs on and may hit it. Asked once per crew and wreck.
+struct ObstacleNoticeCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    CheckCrew wreck;
+    std::uint32_t lane{};          // The lane where the crew first finds the debris ahead.
+    double distanceMeters{};       // From the crew's front to the debris' rear.
+};
+struct ObstacleNoticeAnswer {
+    bool noticed{true};
+};
+
+// ---- Contacts and their consequences --------------------------------------
+
+enum class ContactKind : std::uint8_t { side, rear, merge, obstacle };
+enum class DriftSide : std::uint8_t { inner, outer };
+
+// ControlLoss: after a contact, does this crew lose control? If it does: for
+// how long, and which neighbour lane it slides into (only open lanes are
+// offered; with none open it stays in its lane).
+struct ControlLossCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    CheckCrew other;
+    ContactKind kind{ContactKind::side};
+    bool crewRanIn{};              // This crew is the one that ran into the other.
+    double severityMps{};
+    bool innerLaneOpen{};
+    bool outerLaneOpen{};
+};
+struct ControlLoss {
+    std::int64_t durationUs{};     // Must be positive.
+    std::optional<DriftSide> drift;  // Ignored when that side is not open.
+};
+struct ControlLossAnswer {
+    std::optional<ControlLoss> loss;  // Empty: the crew keeps control.
+};
+
+// ControlRecovery: the loss of control has run its time. Does the driver get
+// the crew back, or does it end in a wreck (debris on its lanes, DNF)?
+struct ControlRecoveryCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    double severityMps{};          // Of the contact that cost control.
+    std::int64_t lostForUs{};
+};
+enum class ControlRecoveryOutcome : std::uint8_t { regain, wreck };
+struct ControlRecoveryAnswer {
+    ControlRecoveryOutcome outcome{ControlRecoveryOutcome::regain};
+};
+
+// The port. Implementations must be pure functions of the check (replay relies
+// on it): any chance must come from a keyed stream of the frame's seed and
+// incident (ADR-0009), never from shared state.
+class IRaceChecks {
+public:
+    virtual ~IRaceChecks() = default;
+    [[nodiscard]] virtual LaneChangeAttemptAnswer laneChangeAttempt(const LaneChangeAttemptCheck& check) const = 0;
+    [[nodiscard]] virtual ForcedSideEntryAnswer forcedSideEntry(const ForcedSideEntryCheck& check) const = 0;
+    [[nodiscard]] virtual MergeNoticeAnswer mergeNotice(const MergeNoticeCheck& check) const = 0;
+    [[nodiscard]] virtual MergeChoiceAnswer mergeChoice(const MergeChoiceCheck& check) const = 0;
+    [[nodiscard]] virtual MergeCrewActionAnswer mergeCrewAction(const MergeCrewActionCheck& check) const = 0;
+    [[nodiscard]] virtual MergeContestAnswer mergeContest(const MergeContestCheck& check) const = 0;
+    [[nodiscard]] virtual MergePullbackAnswer mergePullback(const MergePullbackCheck& check) const = 0;
+    [[nodiscard]] virtual NarrowingApproachAnswer narrowingApproach(const NarrowingApproachCheck& check) const = 0;
+    [[nodiscard]] virtual ObstacleNoticeAnswer obstacleNotice(const ObstacleNoticeCheck& check) const = 0;
+    [[nodiscard]] virtual ControlLossAnswer controlLoss(const ControlLossCheck& check) const = 0;
+    [[nodiscard]] virtual ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const = 0;
+};
+
+// Fixed answers of the stub. Defaults keep a race flowing and make each
+// mechanic reachable in tests; they are placeholders, not game balance.
+struct StubCheckSettings {
+    bool laneChangeSucceeds{true};
+    ForcedSideEntryOutcome forcedSideEntry{ForcedSideEntryOutcome::contact};
+    bool mergeNoticed{false};
+    MergeAction mergeChoice{MergeAction::keepGoing};  // Every actor that noticed.
+    bool mergePullbackContact{true};
+    bool narrowingReactsInTime{true};
+    bool obstacleNoticed{true};
+    double controlLossFromSeverityMps{6.0};  // Lose control at or above this severity.
+    std::int64_t controlLossUs{2'000'000};
+    double wreckFromSeverityMps{10.0};       // Recovery ends in a wreck at or above this.
+};
+
+// Stub answers (no randomness, no attributes):
+// - a lane change attempt succeeds (settings);
+// - a forced side entry ends in contact (settings);
+// - nobody notices a merge; an actor that noticed takes settings.mergeChoice;
+//   the crew follows the driver;
+// - the merge contest goes to the crew ahead; level: the faster one; then the
+//   lower crewId;
+// - the pullback touches the winner (settings);
+// - a crew reacts in time to a narrowing ahead (settings);
+// - debris ahead is noticed (settings);
+// - control is lost from a severity threshold for a fixed time, sliding outward
+//   when the outer lane is open, else inward;
+// - recovery ends in a wreck from a severity threshold, else control returns.
+class StubRaceChecks final : public IRaceChecks {
+public:
+    StubRaceChecks() = default;
+    explicit StubRaceChecks(StubCheckSettings settings) : settings_(settings) {}
+    [[nodiscard]] const StubCheckSettings& settings() const noexcept { return settings_; }
+
+    [[nodiscard]] LaneChangeAttemptAnswer laneChangeAttempt(const LaneChangeAttemptCheck& check) const override;
+    [[nodiscard]] ForcedSideEntryAnswer forcedSideEntry(const ForcedSideEntryCheck& check) const override;
+    [[nodiscard]] MergeNoticeAnswer mergeNotice(const MergeNoticeCheck& check) const override;
+    [[nodiscard]] MergeChoiceAnswer mergeChoice(const MergeChoiceCheck& check) const override;
+    [[nodiscard]] MergeCrewActionAnswer mergeCrewAction(const MergeCrewActionCheck& check) const override;
+    [[nodiscard]] MergeContestAnswer mergeContest(const MergeContestCheck& check) const override;
+    [[nodiscard]] MergePullbackAnswer mergePullback(const MergePullbackCheck& check) const override;
+    [[nodiscard]] NarrowingApproachAnswer narrowingApproach(const NarrowingApproachCheck& check) const override;
+    [[nodiscard]] ObstacleNoticeAnswer obstacleNotice(const ObstacleNoticeCheck& check) const override;
+    [[nodiscard]] ControlLossAnswer controlLoss(const ControlLossCheck& check) const override;
+    [[nodiscard]] ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const override;
+
+private:
+    StubCheckSettings settings_;
+};
+
+} // namespace chariot::race

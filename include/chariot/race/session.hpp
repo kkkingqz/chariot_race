@@ -1,8 +1,10 @@
 #pragma once
 
-// RaceSession (P1): one local race in logical ticks. Owns all mutable race
-// state; reads an immutable RaceInput and Ruleset; asks a policy for intents.
+// RaceSession (P1/P2): one local race in logical ticks. Owns all mutable race
+// state; reads an immutable RaceInput and Ruleset; asks a policy for intents
+// and the race checks (ADR-0010) for every decision or chance on the track.
 
+#include "chariot/race/checks.hpp"
 #include "chariot/race/contracts.hpp"
 #include "chariot/race/policy.hpp"
 #include "chariot/race/rules.hpp"
@@ -11,8 +13,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,9 +30,11 @@ inline constexpr std::uint32_t event_schema_version = 1;
 enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, completed, faulted, aborted };
 enum class CrewStatus : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
 enum class FaultReason : std::uint8_t { none, tickGuard };
+enum class DnfReason : std::uint8_t { none, wreck };
 enum class EventType : std::uint8_t {
     started, section_entered, lap_completed, finish_crossed, completed, faulted,
-    lane_change_started, lane_change_completed, lane_change_failed
+    lane_change_started, lane_change_completed, lane_change_failed,
+    contact, control_lost, control_regained, crew_wrecked
 };
 
 struct RaceEvent {
@@ -39,7 +46,12 @@ struct RaceEvent {
     StableId sectionId;             // section_entered only.
     std::int32_t lap{};             // Completed laps after the fact.
     std::optional<std::uint32_t> lane;  // lane_change_*: the target lane.
-    std::string reason;             // lane_change_failed: no_lane, lane_closed, no_room, failed.
+    // lane_change_failed: no_lane, lane_closed, no_room, failed, yielded, braked, lost_merge, contact.
+    // contact: side, rear, merge, obstacle. crew_wrecked: control, narrow.
+    std::string reason;
+    StableId otherCrewId;           // contact: the other crew (or the wreck's crew).
+    std::uint64_t incidentId{};     // contact and its consequences share one incident.
+    double severityMps{};           // contact: relative speed plus side term.
 };
 
 struct CrewView {
@@ -52,6 +64,9 @@ struct CrewView {
     std::uint32_t lane{};           // While changing: the lane it left.
     std::optional<std::uint32_t> targetLane;  // Set while changing lanes.
     double laneChangeProgress{};    // 0..1 while changing.
+    std::optional<std::uint32_t> driftLane;  // Neighbour lane a crew out of control slides into.
+    bool controlLost{};
+    bool wreck{};                   // Stopped as debris on its lanes.
     double speedMps{};
     double progressMeters{};        // Along lane 0 since the start line, laps included.
     bool blocked{};                 // Held back by a crew ahead in the lane this tick.
@@ -69,6 +84,7 @@ struct RaceView {
 struct ClassificationEntry {
     StableId crewId;
     CrewStatus status{CrewStatus::finished};
+    DnfReason dnfReason{DnfReason::none};
     std::optional<std::uint32_t> place;
     std::optional<std::int64_t> finishTimeUs;
 };
@@ -107,8 +123,10 @@ struct CreateResult {
 class RaceSession {
 public:
     // Validates input and ruleset, places the start grid. No partial session on error.
+    // Without checks the session uses StubRaceChecks with default settings.
     [[nodiscard]] static CreateResult create(RaceInput input, Ruleset rules,
-                                             std::shared_ptr<const ICrewPolicy> policy);
+                                             std::shared_ptr<const ICrewPolicy> policy,
+                                             std::shared_ptr<const IRaceChecks> checks = nullptr);
 
     // Runs at most maxTicks logical ticks; stops early when completed/faulted.
     StepResult advance(std::uint64_t maxTicks);
@@ -131,6 +149,7 @@ public:
 private:
     struct Crew {
         StableId crewId;
+        Category category{Category::one};
         std::int32_t lap{};
         std::size_t section{};
         double fraction{};
@@ -142,21 +161,47 @@ private:
         std::optional<std::uint64_t> retryAtTick;
         std::optional<LaneChangeRequest> pendingChange;
         std::optional<std::uint32_t> toLane;
+        LaneChangeMode changeMode{LaneChangeMode::careful};
         std::int64_t changeElapsedUs{};
         std::uint64_t changeAttempts{};
+        std::optional<std::uint32_t> driftLane;
+        std::int64_t controlLostUntilUs{-1};   // >= 0 while out of control.
+        std::uint64_t controlIncident{};
+        double controlSeverity{};              // Of the contact that cost control.
+        std::int64_t controlLostAtUs{};
+        bool wreck{};
+        bool wasBlocked{};
+        DnfReason dnfReason{DnfReason::none};
         bool blocked{};
         CrewStatus status{CrewStatus::racing};
         std::optional<std::int64_t> finishTimeUs;
         std::optional<std::uint32_t> place;
     };
 
-    RaceSession(RaceInput input, Ruleset rules, std::shared_ptr<const ICrewPolicy> policy);
+    RaceSession(RaceInput input, Ruleset rules, std::shared_ptr<const ICrewPolicy> policy,
+                std::shared_ptr<const IRaceChecks> checks);
     void tick();
     void emit(RaceEvent event);
     void emit(EventType type, std::int64_t timeUs, const StableId& crewId,
               const StableId& sectionId, std::int32_t lap);
     void classify();
     void startLaneChanges(std::int64_t t0Us);
+    void resolveSideContacts(std::int64_t t0Us);
+    void resolveMerge(std::size_t a, std::size_t b, std::int64_t t0Us);
+    void contact(std::size_t hitter, std::size_t hit, ContactKind kind, double severity, std::int64_t atUs);
+    void maybeLoseControl(std::size_t crew, std::size_t other, ContactKind kind, bool ranIn, double severity,
+                          std::uint64_t incident, std::int64_t atUs);
+    [[nodiscard]] CheckFrame frame(std::int64_t atUs, std::uint64_t incident) const;
+    [[nodiscard]] CheckCrew checkCrew(const Crew& crew) const;
+    void wreckCrew(std::size_t crew, const char* reason, std::uint64_t incident, std::int64_t atUs);
+    void abortChange(Crew& crew, const char* reason, double speedFactor, std::int64_t atUs);
+    [[nodiscard]] std::optional<double> obstacleAhead(const Crew& crew) const;
+    [[nodiscard]] std::optional<double> obstacleAheadOn(const Crew& crew, std::uint32_t lane) const;
+    [[nodiscard]] bool sawDebris(const Crew& crew, const Crew& wreck) const;
+    void noticeDebris(std::int64_t t0Us);
+    void noticeNarrowings(std::int64_t t0Us);
+    [[nodiscard]] bool reactsToNarrowing(const Crew& crew, std::int64_t sectionKey) const;
+    [[nodiscard]] bool closedAhead(const Crew& crew) const;
     [[nodiscard]] bool hasRoom(const Crew& crew, std::uint32_t target) const;
     [[nodiscard]] bool occupies(const Crew& crew, std::uint32_t lane) const noexcept;
     [[nodiscard]] double changeProgress(const Crew& crew) const noexcept;
@@ -168,10 +213,20 @@ private:
     RaceInput input_;
     Ruleset rules_;
     std::shared_ptr<const ICrewPolicy> policy_;
+    std::shared_ptr<const IRaceChecks> checks_;
     TrackModel track_;
     std::vector<Crew> crews_;  // Sorted by crewId.
     std::vector<RaceEvent> events_;
     std::uint64_t tick_{};
+    std::uint64_t incidents_{};
+    // Pairs in contact (or overlapping) at the last tick: a contact counts once,
+    // not again every tick while they still touch.
+    std::set<std::pair<StableId, StableId>> touching_;
+    std::set<std::pair<StableId, StableId>> sideTouching_;
+    // ObstacleNotice answers per (crew, wreck): asked once, kept to the end.
+    std::map<std::pair<StableId, StableId>, bool> debrisSeen_;
+    // NarrowingApproach answers per (crew, lap * sections + section).
+    std::map<std::pair<StableId, std::int64_t>, bool> narrowingReact_;
     SessionStatus status_{SessionStatus::ready};
     FaultReason fault_{FaultReason::none};
 };
@@ -180,5 +235,6 @@ private:
 [[nodiscard]] std::string_view toString(CrewStatus value) noexcept;
 [[nodiscard]] std::string_view toString(EventType value) noexcept;
 [[nodiscard]] std::string_view toString(FaultReason value) noexcept;
+[[nodiscard]] std::string_view toString(DnfReason value) noexcept;
 
 } // namespace chariot::race

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace chariot::race {
 
@@ -22,6 +23,11 @@ struct DecisionContext {
     std::uint32_t laneCount{};
     bool changingLane{};
     double speedMps{};
+    bool blocked{};                         // Held back by something ahead in its lane.
+    std::optional<double> obstacleAheadMeters;  // Debris ahead in its lane, if near.
+    std::uint32_t nextSectionOpenLanes{};   // Lanes open after the current section.
+    double distanceToSectionEndMeters{};
+    std::vector<bool> lanesBlockedAhead;    // Per lane: debris ahead or closed here or next.
 };
 
 // careful: start only when the target lane has room. forced: start anyway.

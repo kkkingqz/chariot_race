@@ -23,6 +23,7 @@ endfunction()
 # Core: no JSON, files, clock, UE or DB (ADR-0001, DEPENDENCIES.md).
 add_library(race_core STATIC
     src/core/validate.cpp
+    src/core/checks.cpp
     src/core/rules.cpp
     src/core/random.cpp
     src/core/track_model.cpp
