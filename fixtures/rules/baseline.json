@@ -3,6 +3,7 @@
   "rulesetId": "baseline",
   "rulesetVersion": 1,
   "maxSpeedMps": 18.0,
+  "horseTopSpeedMps": 15.5,
   "accelerationMps2": 2.5,
   "brakingMps2": 5.0,
   "cornerLateralAccelMps2": 6.0,

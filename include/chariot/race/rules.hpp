@@ -15,8 +15,9 @@ namespace chariot::race {
 struct Ruleset {
     StableId rulesetId{"baseline"};
     std::uint32_t rulesetVersion{1};
-    double maxSpeedMps{18.0};               // Hard guard on any crew speed.
-    double accelerationMps2{2.5};           // Speeding up toward the target.
+    double maxSpeedMps{18.0};               // Hard guard on any crew speed and intent.
+    double horseTopSpeedMps{15.5};          // Top speed of an average fresh horse (formula base, below the guard).
+    double accelerationMps2{2.5};           // Acceleration of an average fresh horse (formula base).
     double brakingMps2{5.0};                // Slowing down toward the target.
     double cornerLateralAccelMps2{6.0};     // Corner limit v = sqrt(a * R).
     std::array<double, 3> crewLengthMeters{5.0, 5.5, 6.0};  // 1, 2, 4 horses.

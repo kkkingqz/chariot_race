@@ -82,6 +82,9 @@ int main() {
     rejectedActors("unknown component type", IssueCode::unknownComponentType, [](auto& in){ in.crews[0].frameTypeId = "frame.none"; });
     rejectedActors("component of another kind", IssueCode::unknownComponentType, [](auto& in){ in.crews[0].frameTypeId = "gear.standard"; });
     rejectedActors("negative component parameter", IssueCode::invalidComponent, [](auto& in){ in.componentTypes[0].parameters["massKg"] = -1.0; });
+    rejectedActors("unknown component parameter", IssueCode::invalidComponent, [](auto& in){ in.componentTypes[0].parameters["masskg"] = 400.0; });
+    rejectedActors("parameter of another kind", IssueCode::invalidComponent, [](auto& in){ in.componentTypes[0].parameters["transfer"] = 1.0; });
+    rejectedActors("transfer out of range", IssueCode::invalidComponent, [](auto& in){ in.componentTypes[3].parameters["transfer"] = 0.0; });
     rejectedActors("duplicate component type", IssueCode::duplicateId, [](auto& in){ in.componentTypes.push_back(in.componentTypes[0]); });
     rejectedLanes("attributes in schema 2", IssueCode::invalidAttribute, [](auto& in){ in.characters[0].attributes.strength = 5; });
     rejectedLanes("component types in schema 2", IssueCode::invalidComponent, [](auto& in){

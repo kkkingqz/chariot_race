@@ -267,6 +267,7 @@ private:
         ActorProfile profile;
     };
     std::vector<Actor> actors_;  // Sorted by characterId.
+    CrewCapabilityInput capabilityInput_;  // Reused buffer, not state.
     std::vector<RaceEvent> events_;
     std::uint64_t tick_{};
     std::uint64_t incidents_{};

@@ -63,7 +63,7 @@ struct LaneChangeSetbackInput {
 struct ActorProfile {
     ActorRole role{ActorRole::horse};
     CharacterAttributes attributes;
-    std::map<StableId, std::uint32_t, std::less<>> skills;  // A missing skill counts as 1.
+    std::map<StableId, std::uint32_t, std::less<>> skills;  // A missing skill counts as average (3).
     std::vector<StableId> traits;
     double stamina{};
     double maxStamina{1.0};
@@ -154,7 +154,7 @@ public:
 
 // Reads a named parameter of a component, or its baseline default.
 [[nodiscard]] double componentParameter(const ComponentProfile& component, std::string_view name, double fallback);
-// The level of a skill, 1 when the actor does not have it.
+// The level of a skill, 3 (average) when the actor does not have it.
 [[nodiscard]] std::uint32_t skillLevel(const ActorProfile& actor, std::string_view skill);
 
 // Settings of the baseline formulas: placeholders, not game balance.
@@ -165,21 +165,30 @@ struct FormulaSettings {
     double controlLossKeep{0.5};           // Out of control: falls toward this share of the speed at the loss.
     double laneChangeSetbackKeep{0.9};     // Share of speed kept when a lane change does not work out.
     // Horse: factors around 1.0 for an average horse (attributes 3).
-    double horseTopSpeedSpread{0.25};      // Top speed factor = 0.9 + spread * mean(strength, agility) normalised.
-    double horseAccelSpread{0.5};          // Acceleration factor = 0.8 + spread * strength normalised.
+    double horseTopSpeedBase{0.9};         // Top speed factor = base + spread * mean(strength, agility) normalised.
+    double horseTopSpeedSpread{0.25};
+    double horseAccelBase{0.8};            // Acceleration factor = base + spread * strength normalised.
+    double horseAccelSpread{0.5};
     double fatigueBelowShare{0.4};         // Stamina share below which a horse slows down...
     double fatigueFloor{0.4};              // ...down to this factor at zero Stamina.
     // Crew.
     double weakLinkWeight{0.6};            // Share of the weakest horse in the team's top speed and acceleration.
     double coordinationLossPerHorse{0.02}; // Per extra horse, scaled by the driver's lack of driving skill.
-    double driverHandlingSpread{0.25};     // Handling factor = 0.9 + spread * mean(agility, driving) normalised.
+    double driverHandlingBase{0.9};        // Handling factor = base + spread * mean(agility, driving) normalised.
+    double driverHandlingSpread{0.25};
+    double wornEfficiency{0.7};            // Efficiency of a component at condition 0 (1 at condition 1).
+    double referenceMassKg{150.0};         // Frame mass with no effect on acceleration...
+    double massExponent{0.5};              // ...acceleration scales with (reference / mass) ^ exponent.
     // Stamina use per second.
     double horseStaminaPerSecond{0.9};     // At full effort; it grows with effort squared.
     double horseStaminaAccelPerMps{0.4};   // Extra per m/s of speed gained.
     double driverStaminaPerSecond{0.1};
     double enduranceSaving{0.08};          // Per endurance point above 3 (and the reverse below).
+    double minEnduranceFactor{0.1};
+    double maxEffort{1.5};                 // Effort (speed / crew top speed) counted at most.
     // Component wear per m/s of contact severity, divided by the component's durability.
     double wearPerSeverityMps{0.01};
+    double minDurability{0.05};
 };
 
 // Baseline formulas:

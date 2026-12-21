@@ -136,6 +136,8 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
                             "componentTypes"})) {
         const json& d = *doc;
         r.unsignedInt(d, "", "schemaVersion", in.schemaVersion);
+        const bool actorsSchema = in.schemaVersion >= input_schema_version_actors;
+        if (!actorsSchema && d.contains("componentTypes")) r.fail("/componentTypes", "componentTypes is a schema 3 field");
         r.string(d, "", "raceId", in.raceId);
         r.string(d, "", "rulesetId", in.rulesetId);
         r.unsignedInt(d, "", "rulesetVersion", in.rulesetVersion);
@@ -179,6 +181,9 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
                 CharacterSnapshot actor;
                 if (!r.object(node, path, {"characterId", "role", "currentStamina", "maxStamina", "attributes",
                                            "skills", "traits"})) continue;
+                if (!actorsSchema)
+                    for (const char* key : {"attributes", "skills", "traits"})
+                        if (node.contains(key)) r.fail(path + "/" + key, "a schema 3 field");
                 r.string(node, path, "characterId", actor.characterId);
                 std::string role;
                 r.string(node, path, "role", role);
@@ -278,7 +283,7 @@ Parsed<Ruleset> parseRuleset(std::string_view text) {
     if (!doc) return result;
     Reader r;
     Ruleset rules;
-    if (r.object(*doc, "", {"$comment", "rulesetId", "rulesetVersion", "maxSpeedMps", "accelerationMps2", "brakingMps2",
+    if (r.object(*doc, "", {"$comment", "rulesetId", "rulesetVersion", "maxSpeedMps", "horseTopSpeedMps", "accelerationMps2", "brakingMps2",
                             "cornerLateralAccelMps2", "crewLengthMeters", "startRowGapMeters", "followGapMeters",
                             "finishTieUs", "laneChangeDurationUs",
                             "decisionRetryUs", "minContactSeverityMps", "wreckLengthMeters", "obstacleLookaheadMeters"})) {
@@ -286,6 +291,7 @@ Parsed<Ruleset> parseRuleset(std::string_view text) {
         r.string(d, "", "rulesetId", rules.rulesetId);
         r.unsignedInt(d, "", "rulesetVersion", rules.rulesetVersion);
         r.number(d, "", "maxSpeedMps", rules.maxSpeedMps);
+        r.number(d, "", "horseTopSpeedMps", rules.horseTopSpeedMps);
         r.number(d, "", "accelerationMps2", rules.accelerationMps2);
         r.number(d, "", "brakingMps2", rules.brakingMps2);
         r.number(d, "", "cornerLateralAccelMps2", rules.cornerLateralAccelMps2);

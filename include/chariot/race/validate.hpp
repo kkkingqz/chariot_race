@@ -50,6 +50,17 @@ struct ValidationResult {
 
 [[nodiscard]] std::string_view toString(IssueCode code) noexcept;
 
+// Known component parameters (schema 3) with working ranges and baseline defaults.
+struct ComponentParameterSpec {
+    ComponentKind kind{ComponentKind::frame};
+    std::string_view name;
+    double min{};
+    double max{};
+    double fallback{};
+};
+[[nodiscard]] const std::vector<ComponentParameterSpec>& componentParameterCatalogue();
+[[nodiscard]] const ComponentParameterSpec* findComponentParameter(ComponentKind kind, std::string_view name) noexcept;
+
 // Pure input checks for schema 1 (P0 profile) and schema 2 (lane model),
 // not world qualification or complete race physics.
 [[nodiscard]] ValidationResult validateInput(const RaceInput& input);

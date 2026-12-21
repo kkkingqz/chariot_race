@@ -27,6 +27,9 @@ ValidationResult validateRuleset(const Ruleset& rules) {
         result.issues.push_back({IssueCode::missingId, "rulesetId", "stable ID must be nonempty"});
     if (rules.rulesetVersion == 0) add("rulesetVersion", "must be positive");
     positive(rules.maxSpeedMps, "maxSpeedMps");
+    positive(rules.horseTopSpeedMps, "horseTopSpeedMps");
+    if (std::isfinite(rules.horseTopSpeedMps) && std::isfinite(rules.maxSpeedMps) && rules.horseTopSpeedMps > rules.maxSpeedMps)
+        add("horseTopSpeedMps", "must not exceed maxSpeedMps");
     positive(rules.accelerationMps2, "accelerationMps2");
     positive(rules.brakingMps2, "brakingMps2");
     positive(rules.cornerLateralAccelMps2, "cornerLateralAccelMps2");

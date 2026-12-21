@@ -46,4 +46,13 @@ After the fixes: ctest 11/11 with GCC and Clang (`-DRACE_WARNINGS_AS_ERRORS=ON`)
 ## P2 owner answers and P3 actors and performance — 2026-12-21
 - P2 answers: SlideContact check, a crew stays in the lane it slid into, behaviour numbers as formulas behind IRaceFormulas (ADR-0011).
 - P3: schema 3 actors and equipment, crew capability, corner handling, Stamina from load, equipment wear (ADR-0012).
-- Evidence (tests): see ADR-0012 verification; session 146 checks, contracts 63, JSON adapter 31; ctest 13/13 with GCC and Clang (`-DRACE_WARNINGS_AS_ERRORS=ON`); core-only build, structure guard and smoke passed; `run-demo` digest 90a31957048df121.
+- Evidence (tests): see ADR-0012 verification; session 146 checks, contracts 63, JSON adapter 31 (before the review fixes); ctest 13/13 with GCC and Clang (`-DRACE_WARNINGS_AS_ERRORS=ON`); core-only build, structure guard and smoke passed; `run-demo` digest 90a31957048df121.
+
+## P3 review fixes — 2026-12-21
+An independent review session (own clone at 655f85e) rebuilt with GCC, Clang, Release, core-only and sanitizers and fuzzed about 2,600 generated schema 3 races: Stamina and condition stayed in range and never rose, speeds stayed finite, replay held across chunking and entry order, the JSON round trip held. Fixed findings:
+- regaining control could settle two crews on one slot: new RegainLane check, crews regaining in the same tick are judged where they will settle, and a crew settles only into a free slot;
+- schema 3 keys were accepted in schema 1/2 files; component parameters now come from a known list with ranges per kind;
+- a missing skill counted as 1 (untrained) instead of average; the average horse's top speed (`horseTopSpeedMps`, 15.5) is now below the hard guard so better horses can be faster;
+- non-finite formula answers no longer reach speeds; capability is computed before the first tick; Stamina is charged only for the distance actually run; slide contacts carry their loss-of-control incident; inline baseline numbers moved into FormulaSettings; per-tick allocations removed;
+- tests: a use-after-free in a test helper, the seed series (seeds change nothing yet) replaced by a series over horse strength, new tests for regaining into a taken lane, unknown component parameters and schema 3 keys in a schema 2 file; docs updated.
+After the fixes: ctest 13/13 with GCC and Clang (`-DRACE_WARNINGS_AS_ERRORS=ON`); session 148, contracts 66, JSON adapter 33 checks; core-only build, structure guard and smoke passed; `run-demo` digest 5e073eb8a92f6e2a.

@@ -70,6 +70,28 @@ std::string_view toString(IssueCode code) noexcept {
     return "unknown_issue";
 }
 
+const ComponentParameterSpec* findComponentParameter(ComponentKind kind, std::string_view name) noexcept {
+    for (const auto& spec : componentParameterCatalogue())
+        if (spec.kind == kind && spec.name == name) return &spec;
+    return nullptr;
+}
+
+const std::vector<ComponentParameterSpec>& componentParameterCatalogue() {
+    // Names read by the baseline formulas (ADR-0012), with working ranges.
+    static const std::vector<ComponentParameterSpec> catalogue = {
+        {ComponentKind::frame, "massKg", 50.0, 400.0, 150.0},
+        {ComponentKind::frame, "handling", 0.5, 1.5, 1.0},
+        {ComponentKind::frame, "durability", 0.1, 5.0, 1.0},
+        {ComponentKind::running_gear, "rollingDrag", 0.0, 0.3, 0.0},
+        {ComponentKind::running_gear, "handling", 0.5, 1.5, 1.0},
+        {ComponentKind::running_gear, "durability", 0.1, 5.0, 1.0},
+        {ComponentKind::harness, "transfer", 0.5, 1.2, 1.0},
+        {ComponentKind::harness, "control", 0.5, 1.5, 1.0},
+        {ComponentKind::harness, "durability", 0.1, 5.0, 1.0},
+    };
+    return catalogue;
+}
+
 ValidationResult validateInput(const RaceInput& input) {
     ValidationResult result;
     auto add = [&](IssueCode code, std::string field, std::string message) {
@@ -202,9 +224,13 @@ ValidationResult validateInput(const RaceInput& input) {
         if (!type.typeId.empty() && !componentTypes.emplace(type.typeId, type.kind).second)
             add(IssueCode::duplicateId, field + ".typeId", "component type ID is already used");
         for (const auto& [name, value] : type.parameters) {
-            if (name.empty()) add(IssueCode::invalidComponent, field + ".parameters", "parameter name must be nonempty");
-            else if (!std::isfinite(value) || value < 0.0 || value > 1e6)
-                add(IssueCode::invalidComponent, field + ".parameters." + name, "must be finite, 0..1000000");
+            const auto* known = findComponentParameter(type.kind, name);
+            if (!known) {
+                add(IssueCode::invalidComponent, field + ".parameters." + name, "unknown parameter for this kind of component");
+            } else if (!std::isfinite(value) || value < known->min || value > known->max) {
+                add(IssueCode::invalidComponent, field + ".parameters." + name,
+                    "must be within " + std::to_string(known->min) + ".." + std::to_string(known->max));
+            }
         }
     }
 

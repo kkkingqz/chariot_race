@@ -235,6 +235,25 @@ struct ControlLossAnswer {
     std::optional<ControlLoss> loss;  // Empty: the crew keeps control.
 };
 
+// RegainLane: control returns. The owner's rule is that the crew stays in the
+// lane it slid into (2026-12-21); this check decides what happens when that
+// slot is taken (another crew there, or two crews slid into the same lane).
+// The session settles the crew only into a free slot: if the chosen lane is
+// taken, the crew stays out of control a little longer and the check is asked
+// again.
+enum class RegainLane : std::uint8_t { slideLane, ownLane };
+struct RegainLaneCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    std::uint32_t slideLane{};
+    std::uint32_t ownLane{};
+    bool slideLaneFree{};
+    bool ownLaneFree{};
+};
+struct RegainLaneAnswer {
+    RegainLane lane{RegainLane::slideLane};
+};
+
 // ControlRecovery: the loss of control has run its time. Does the driver get
 // the crew back, or does it end in a wreck (debris on its lanes, DNF)?
 struct ControlRecoveryCheck {
@@ -266,6 +285,7 @@ public:
     [[nodiscard]] virtual SlideContactAnswer slideContact(const SlideContactCheck& check) const = 0;
     [[nodiscard]] virtual ControlLossAnswer controlLoss(const ControlLossCheck& check) const = 0;
     [[nodiscard]] virtual ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const = 0;
+    [[nodiscard]] virtual RegainLaneAnswer regainLane(const RegainLaneCheck& check) const = 0;
 };
 
 // Fixed answers of the stub. Defaults keep a race flowing and make each
@@ -297,7 +317,9 @@ struct StubCheckSettings {
 // - a slide touches the crew alongside (settings);
 // - control is lost from a severity threshold for a fixed time, sliding outward
 //   when the outer lane is open, else inward;
-// - recovery ends in a wreck from a severity threshold, else control returns.
+// - recovery ends in a wreck from a severity threshold, else control returns;
+// - after regaining control: the slide lane if free, else its own lane if free,
+//   else the slide lane (and the crew waits for the slot).
 // Not final: a test or a partial rule set can override single answers.
 class StubRaceChecks : public IRaceChecks {
 public:
@@ -317,6 +339,7 @@ public:
     [[nodiscard]] SlideContactAnswer slideContact(const SlideContactCheck& check) const override;
     [[nodiscard]] ControlLossAnswer controlLoss(const ControlLossCheck& check) const override;
     [[nodiscard]] ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const override;
+    [[nodiscard]] RegainLaneAnswer regainLane(const RegainLaneCheck& check) const override;
 
 private:
     StubCheckSettings settings_;
