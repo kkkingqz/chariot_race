@@ -79,7 +79,10 @@ int main() {
               r.brakingMps2 == defaults.brakingMps2 && r.cornerLateralAccelMps2 == defaults.cornerLateralAccelMps2 &&
               r.crewLengthMeters == defaults.crewLengthMeters && r.startRowGapMeters == defaults.startRowGapMeters &&
               r.followGapMeters == defaults.followGapMeters && r.finishTieUs == defaults.finishTieUs &&
-              r.laneChangeDurationUs == defaults.laneChangeDurationUs, "baseline file equals Ruleset defaults");
+              r.laneChangeDurationUs == defaults.laneChangeDurationUs &&
+              r.laneChangeSuccessChance == defaults.laneChangeSuccessChance &&
+              r.laneChangeFailSpeedFactor == defaults.laneChangeFailSpeedFactor &&
+              r.decisionRetryUs == defaults.decisionRetryUs, "baseline file equals Ruleset defaults");
     }
     check(rejectsAt(json::parseRuleset("{\"rulesetId\":\"x\",\"rulesetVersion\":1,\"crewLengthMeters\":[1,2]}"),
                     "/crewLengthMeters"), "crew lengths need three values");

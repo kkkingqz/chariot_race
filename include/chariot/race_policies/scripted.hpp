@@ -6,6 +6,7 @@
 #include "chariot/race/policy.hpp"
 #include "chariot/race/validate.hpp"
 
+#include <cstdint>
 #include <map>
 #include <utility>
 #include <vector>
@@ -15,6 +16,9 @@ namespace chariot::race::policies {
 struct CrewScript {
     double defaultSpeedMps{15.0};
     std::map<StableId, double> sectionSpeedMps;  // By sectionId.
+    // Wanted lane in a section: the crew asks for one-lane steps toward it.
+    std::map<StableId, std::uint32_t> sectionLane;
+    LaneChangeMode laneChangeMode{LaneChangeMode::careful};
 };
 
 struct ScriptedPlan {

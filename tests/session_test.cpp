@@ -347,6 +347,171 @@ void planChecks() {
               return i.code == IssueCode::invalidPolicy; }), "unknown crew, unknown section, negative speed rejected");
 }
 
+std::vector<RaceEvent> eventsOf(const RaceSession& s, EventType type, const std::string& crew = {}) {
+    std::vector<RaceEvent> out;
+    for (const auto& e : s.events())
+        if (e.type == type && (crew.empty() || e.crewId == crew)) out.push_back(e);
+    return out;
+}
+
+void runToEnd(RaceSession& s) {
+    while (s.status() == SessionStatus::ready || s.status() == SessionStatus::running) s.advance(1);
+}
+
+void laneChangeBasics() {
+    // One crew moves from lane 0 to lane 2 in two careful steps on a straight.
+    auto input = straightTrack(1, 4);
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].sectionLane["straight"] = 2;
+    Ruleset sure;
+    sure.laneChangeSuccessChance = 1.0;
+    auto s = make(input, plan, sure);
+    if (!s) { check(false, "lane change session"); return; }
+    runToEnd(*s);
+    const auto started = eventsOf(*s, EventType::lane_change_started);
+    const auto done = eventsOf(*s, EventType::lane_change_completed);
+    check(started.size() == 2 && done.size() == 2, "two one-lane steps to reach lane 2");
+    check(done.size() == 2 && done[0].lane == 1u && done[1].lane == 2u, "steps go 0 -> 1 -> 2");
+    check(started.size() == 2 && done.size() == 2 && done[0].timeUs - started[0].timeUs == sure.laneChangeDurationUs,
+          "a change lasts the ruleset duration");
+    check(s->view().crews[0].lane == 2 && !s->view().crews[0].targetLane, "crew ends on lane 2");
+
+    // Asking beyond the track edge fails with no_lane.
+    plan.crews["crew.1"].sectionLane["straight"] = 0;
+    auto edgeInput = straightTrack(1, 4);
+    edgeInput.crews[0].startLane = 0;
+    struct Outward final : ICrewPolicy {
+        CrewIntent decide(const DecisionContext&) const override {
+            CrewIntent i; i.targetSpeedMps = 15.0; i.laneChange = LaneChangeRequest{-1, LaneChangeMode::careful}; return i;
+        }
+    };
+    auto edge = RaceSession::create(edgeInput, sure, std::make_shared<Outward>());
+    if (edge.session) {
+        edge.session->advance(3);
+        const auto failed = eventsOf(*edge.session, EventType::lane_change_failed);
+        check(!failed.empty() && failed[0].reason == "no_lane", "no lane inside lane 0");
+    } else check(false, "edge session");
+
+    // A section with fewer open lanes refuses a change into a closed lane.
+    auto narrow = straightTrack(1, 4);
+    narrow.track.sections[0].laneCount = 2;
+    narrow.crews[0].startLane = 1;
+    policies::ScriptedPlan out;
+    out.crews["crew.1"].sectionLane["straight"] = 3;
+    auto n = make(narrow, out, sure);
+    if (n) {
+        n->advance(3);
+        const auto failed = eventsOf(*n, EventType::lane_change_failed);
+        check(!failed.empty() && failed[0].reason == "lane_closed", "closed lane refused");
+    } else check(false, "narrow session");
+
+    // With zero success chance every attempt fails and costs speed.
+    Ruleset never = sure;
+    never.laneChangeSuccessChance = 0.0;
+    policies::ScriptedPlan one;
+    one.crews["crew.1"].sectionLane["straight"] = 1;
+    auto f = make(straightTrack(1, 4), one, never);
+    if (f) {
+        runToEnd(*f);
+        const auto failed = eventsOf(*f, EventType::lane_change_failed);
+        check(!failed.empty() && failed[0].reason == "failed" && eventsOf(*f, EventType::lane_change_started).empty(),
+              "failed rolls never start a change");
+        check(failed.size() >= 2 && failed[1].tick - failed[0].tick == never.decisionRetryUs / input.tickDurationUs,
+              "a failed attempt is retried after the retry delay");
+    } else check(false, "failing session");
+}
+
+void carefulNeedsRoom() {
+    // crew.2 sits right beside crew.1 on lane 1: crew.1 may not move over.
+    auto input = straightTrack(2, 2, 400.0);
+    input.crews[0].startLane = 0; input.crews[0].startRow = 0;
+    input.crews[1].startLane = 1; input.crews[1].startRow = 0;
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].sectionLane["straight"] = 1;
+    plan.crews["crew.1"].defaultSpeedMps = 15.0;
+    plan.crews["crew.2"].defaultSpeedMps = 15.0;
+    Ruleset sure;
+    sure.laneChangeSuccessChance = 1.0;
+    auto s = make(input, plan, sure);
+    if (!s) { check(false, "careful session"); return; }
+    s->advance(5);
+    const auto failed = eventsOf(*s, EventType::lane_change_failed, "crew.1");
+    check(!failed.empty() && failed[0].reason == "no_room", "careful change refused beside another crew");
+    check(eventsOf(*s, EventType::lane_change_started).empty(), "no change starts without room");
+}
+
+void overtake() {
+    // Fast crew behind a slow one in the same lane moves out and passes.
+    auto input = straightTrack(2, 2, 600.0);
+    input.crews[0].startLane = 0; input.crews[0].startRow = 0;
+    input.crews[1].startLane = 0; input.crews[1].startRow = 1;
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].defaultSpeedMps = 11.0;
+    plan.crews["crew.2"].defaultSpeedMps = 16.0;
+    plan.crews["crew.2"].sectionLane["straight"] = 1;
+    Ruleset sure;
+    sure.laneChangeSuccessChance = 1.0;
+    auto s = make(input, plan, sure);
+    if (!s) { check(false, "overtake session"); return; }
+    const Ruleset rules;
+    bool apart = true;
+    while (s->status() == SessionStatus::ready || s->status() == SessionStatus::running) {
+        s->advance(1);
+        const auto v = s->view();
+        // While crew.2 still shares lane 0 with crew.1 it must stay behind it.
+        const auto& a = v.crews[0];
+        const auto& b = v.crews[1];
+        const bool shared = a.status == CrewStatus::racing && b.status == CrewStatus::racing &&
+                            (b.lane == 0 || b.targetLane == 0u);
+        if (shared && b.progressMeters > a.progressMeters - rules.crewLengthMeters[0] - rules.followGapMeters + 1e-6 &&
+            b.progressMeters < a.progressMeters) apart = false;
+    }
+    const auto out = s->outcome();
+    check(out && out->classification[0].crewId == "crew.2", "fast crew passes after moving out");
+    check(apart, "no overlap while the passing crew still occupies the shared lane");
+}
+
+void changingCrewBlocksBothLanes() {
+    // crew.1 moves into lane 1 ahead of crew.2: crew.2 must hold back.
+    auto input = straightTrack(2, 2, 500.0);
+    input.crews[0].startLane = 0; input.crews[0].startRow = 0;
+    input.crews[1].startLane = 1; input.crews[1].startRow = 2;
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].defaultSpeedMps = 10.0;
+    plan.crews["crew.1"].sectionLane["straight"] = 1;
+    plan.crews["crew.2"].defaultSpeedMps = 16.0;
+    Ruleset sure;
+    sure.laneChangeSuccessChance = 1.0;
+    auto s = make(input, plan, sure);
+    if (!s) { check(false, "both lanes session"); return; }
+    bool blocked = false;
+    while (s->status() == SessionStatus::ready || s->status() == SessionStatus::running) {
+        s->advance(1);
+        for (const auto& c : s->view().crews) if (c.crewId == "crew.2" && c.blocked) blocked = true;
+    }
+    check(!eventsOf(*s, EventType::lane_change_completed, "crew.1").empty(), "slow crew completed its change");
+    check(blocked, "crew behind on the target lane is held back");
+}
+
+void laneChangeDeterminism() {
+    auto plan = demoScript();
+    plan.crews["crew.2"].sectionLane["straight.back"] = 3;
+    plan.crews["crew.3"].sectionLane["straight.home"] = 0;
+    plan.crews["crew.5"].sectionLane["straight.back"] = 1;
+    plan.crews["crew.6"].sectionLane["turn.south"] = 2;
+    auto run = [&](RaceInput in, std::uint64_t chunk) {
+        auto s = make(std::move(in), plan);
+        if (!s) return std::uint64_t{0};
+        while (s->status() == SessionStatus::ready || s->status() == SessionStatus::running) s->advance(chunk);
+        return s->digest();
+    };
+    auto reversed = fixtures::laneDemoInput();
+    std::reverse(reversed.crews.begin(), reversed.crews.end());
+    const auto a = run(fixtures::laneDemoInput(), 1000000);
+    check(a != 0 && a == run(fixtures::laneDemoInput(), 3) && a == run(reversed, 1000000),
+          "lane changes keep replay, chunking and order independence");
+}
+
 void ties() {
     auto input = straightTrack(3, 3);
     policies::ScriptedPlan plan;
@@ -444,6 +609,11 @@ int main() {
     ties();
     tieWindow();
     planChecks();
+    laneChangeBasics();
+    carefulNeedsRoom();
+    overtake();
+    changingCrewBlocksBothLanes();
+    laneChangeDeterminism();
     finishDetails();
     followerAtFinish();
     blockedBehind();

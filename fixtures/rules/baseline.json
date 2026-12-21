@@ -14,5 +14,8 @@
   "startRowGapMeters": 2.0,
   "followGapMeters": 0.5,
   "finishTieUs": 1000,
-  "laneChangeDurationUs": 1500000
+  "laneChangeDurationUs": 1500000,
+  "laneChangeSuccessChance": 0.95,
+  "laneChangeFailSpeedFactor": 0.9,
+  "decisionRetryUs": 500000
 }

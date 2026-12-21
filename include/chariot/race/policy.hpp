@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace chariot::race {
 
@@ -18,12 +19,23 @@ struct DecisionContext {
     StableId sectionId;
     SectionKind sectionKind{SectionKind::straight};
     std::uint32_t lane{};
+    std::uint32_t laneCount{};
+    bool changingLane{};
     double speedMps{};
 };
 
-// P1 intent: target pace only. Lane choice and aggression arrive in P2/P4.
+// careful: start only when the target lane has room. forced: start anyway.
+enum class LaneChangeMode : std::uint8_t { careful, forced };
+
+struct LaneChangeRequest {
+    std::int32_t direction{};  // -1 = one lane inward, +1 = one lane outward.
+    LaneChangeMode mode{LaneChangeMode::careful};
+};
+
+// Intent: target pace and an optional one-lane change. Aggression arrives in P4/P5.
 struct CrewIntent {
     double targetSpeedMps{};
+    std::optional<LaneChangeRequest> laneChange;
 };
 
 class ICrewPolicy {

@@ -21,7 +21,10 @@ struct Ruleset {
     double startRowGapMeters{2.0};          // Free space between start rows.
     double followGapMeters{0.5};            // Minimum gap behind a crew in lane.
     std::uint32_t finishTieUs{1000};        // Finish times closer than this share a place.
-    std::uint32_t laneChangeDurationUs{1'500'000};  // Used from P2.
+    std::uint32_t laneChangeDurationUs{1'500'000};  // A change occupies both lanes this long.
+    double laneChangeSuccessChance{0.95};           // Baseline before crew skills (P3).
+    double laneChangeFailSpeedFactor{0.9};          // Speed kept after a failed attempt.
+    std::uint32_t decisionRetryUs{500'000};         // New decision after a failed or finished change.
 };
 
 [[nodiscard]] double crewLength(const Ruleset& rules, Category category) noexcept;
