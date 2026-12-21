@@ -4,9 +4,11 @@
 // section. No psychology; used for reproducible scenarios and tests.
 
 #include "chariot/race/policy.hpp"
+#include "chariot/race/validate.hpp"
 
 #include <map>
 #include <utility>
+#include <vector>
 
 namespace chariot::race::policies {
 
@@ -29,5 +31,9 @@ public:
 private:
     ScriptedPlan plan_;
 };
+
+// The plan must name only crews and sections of this race, with finite
+// nonnegative speeds. Issues use IssueCode::invalidPolicy.
+[[nodiscard]] std::vector<ValidationIssue> validateScriptedPlan(const ScriptedPlan& plan, const RaceInput& input);
 
 } // namespace chariot::race::policies

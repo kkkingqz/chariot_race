@@ -4,10 +4,10 @@
 Implemented: typed inputs schema 1 and 2 and validation (contracts.hpp, validate.hpp), Ruleset (rules.hpp), the P1 session (session.hpp: create, advance, view, events, outcome, digest) with the policy port (policy.hpp). Not yet available: commands (`submit`), waiting for input, checkpoint, lane changes, contacts, Stamina use, injuries. The rest of this document specifies them as targets for P2–P6.
 
 ## Implemented P1 session
-- `RaceSession::create(RaceInput, Ruleset, shared_ptr<const ICrewPolicy>)` validates input and ruleset, places the start grid and returns issues instead of a session on any error.
+- `RaceSession::create(RaceInput, Ruleset, shared_ptr<const ICrewPolicy>)` validates input and ruleset, places the start grid and returns issues instead of a session on any error. The Ruleset's ID and version must equal the input's `rulesetId`/`rulesetVersion` (`ruleset_mismatch`); a missing policy is `invalid_policy`. Issue paths use input indices, e.g. `crews[5].startRow`.
 - `advance(n)` runs up to n logical ticks and stops at `completed` or `faulted`. Any split of the same total gives the same state.
 - `view()` returns tick, time, status and per crew: status, completed laps (−1 behind the line), section, fraction, lane, speed, `progressMeters` along lane 0, blocked flag, finish time and place (place only once completed).
-- `events(after)` returns facts in order: `started`, `section_entered`, `lap_completed`, `finish_crossed`, `completed`, `faulted`. Within a tick facts are ordered by time, then crewId, then type.
+- `events(after)` returns facts in order: `started`, `section_entered`, `lap_completed`, `finish_crossed`, `completed`, `faulted`. Within a tick facts are ordered by time, then crewId, then type. `tick` is the tick whose stage produced the fact (also for `completed`/`faulted`). Front-row crews get `section_entered` for section 0 at time 0; rear rows get it when they cross the line.
 - `outcome()` exists only when completed: race and ruleset identity, seed, ticks, digest, classification (ADR-0008), final Stamina per actor (unchanged until P3).
 - Policies are asked at the start and after each section entry, in crewId order, from the same snapshot; the P1 intent is a target speed only.
 

@@ -7,6 +7,8 @@
 namespace chariot::race {
 
 TrackModel::TrackModel(const RaceInput& input) : sections_(input.track.sections) {
+    if (input.schemaVersion < input_schema_version_lanes)
+        for (auto& section : sections_) section.innerRadiusMeters = section.laneSpacingMeters = 0.0;
     laneCount_ = input.track.laneCount;
     if (input.schemaVersion < input_schema_version_lanes || laneCount_ == 0) {
         laneCount_ = 0;
@@ -17,7 +19,8 @@ TrackModel::TrackModel(const RaceInput& input) : sections_(input.track.sections)
     lapLengths_.assign(laneCount_, 0.0);
     for (std::size_t s = 0; s < sections_.size(); ++s) {
         const auto& section = sections_[s];
-        const bool turn = section.kind == SectionKind::turn && section.innerRadiusMeters > 0.0;
+        const bool turn = input.schemaVersion >= input_schema_version_lanes &&
+                          section.kind == SectionKind::turn && section.innerRadiusMeters > 0.0;
         for (std::uint32_t lane = 0; lane < laneCount_; ++lane) {
             double length = section.lengthMeters;
             if (turn) {

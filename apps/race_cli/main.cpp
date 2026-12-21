@@ -69,6 +69,8 @@ struct RunOptions {
 };
 
 int runRace(RaceInput input, Ruleset rules, policies::ScriptedPlan plan, const RunOptions& options) {
+    if (const auto planIssues = policies::validateScriptedPlan(plan, input); !planIssues.empty())
+        return printIssues(planIssues);
     auto created = RaceSession::create(std::move(input), std::move(rules),
                                        std::make_shared<policies::ScriptedPolicy>(std::move(plan)));
     if (!created.session) return printIssues(created.issues);

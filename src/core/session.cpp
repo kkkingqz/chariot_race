@@ -109,27 +109,35 @@ CreateResult RaceSession::create(RaceInput input, Ruleset rules,
     result.issues = std::move(inputIssues);
     result.issues.insert(result.issues.end(), ruleIssues.begin(), ruleIssues.end());
     if (!policy)
-        result.issues.push_back({IssueCode::invalidRuleset, "policy", "a crew policy is required"});
+        result.issues.push_back({IssueCode::invalidPolicy, "policy", "a crew policy is required"});
+    // The engine runs exactly the ruleset the input names (no silent substitution).
+    if (rules.rulesetId != input.rulesetId || rules.rulesetVersion != input.rulesetVersion)
+        result.issues.push_back({IssueCode::rulesetMismatch, "rulesetId",
+                                 "input names " + input.rulesetId + " v" + std::to_string(input.rulesetVersion) +
+                                 " but the ruleset is " + rules.rulesetId + " v" + std::to_string(rules.rulesetVersion)});
     if (!result.issues.empty()) return result;
 
     std::unique_ptr<RaceSession> session(new RaceSession(std::move(input), std::move(rules), std::move(policy)));
     const double length = crewLength(session->rules_, session->input_.category);
     const auto& track = session->track_;
-    std::vector<CrewEntry> entries = session->input_.crews;
-    std::sort(entries.begin(), entries.end(),
-              [](const CrewEntry& a, const CrewEntry& b) { return a.crewId < b.crewId; });
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        const auto& entry = entries[i];
+    std::vector<std::size_t> order(session->input_.crews.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return session->input_.crews[a].crewId < session->input_.crews[b].crewId;
+    });
+    for (const auto index : order) {
+        const auto& entry = session->input_.crews[index];
         Crew crew;
         crew.crewId = entry.crewId;
         crew.lane = entry.startLane;
         crew.length = length;
         const double behind = entry.startRow * (length + session->rules_.startRowGapMeters);
-        const std::string field = "crews[" + entry.crewId + "]";
+        const std::string field = "crews[" + std::to_string(index) + "]";
         if (behind > 0.0) {
             const double lap = track.lapLength(crew.lane);
             const double position = lap - behind;
-            if (position <= length) {
+            // The deepest row needs room behind the front row's rear, wrapping the lap.
+            if (position < length + session->rules_.followGapMeters) {
                 result.issues.push_back({IssueCode::invalidStartRow, field + ".startRow",
                                          "start row does not fit on the lap"});
                 continue;
@@ -163,8 +171,10 @@ double RaceSession::targetSpeed(const Crew& crew) const {
     const double horizon = rules_.maxSpeedMps * rules_.maxSpeedMps / (2.0 * rules_.brakingMps2) +
                            rules_.maxSpeedMps * dt;
     const std::size_t count = track_.sectionCount();
+    const bool lastLap = crew.lap + 1 >= static_cast<std::int32_t>(input_.track.laps);
     for (std::size_t k = 1; k <= count && distance <= horizon; ++k) {
         const std::size_t next = (crew.section + k) % count;
+        if (next == 0 && lastLap) break;  // Nothing after the finish line matters.
         const double limit = cornerSpeedLimit(track_.turnRadius(next, crew.lane), rules_.cornerLateralAccelMps2);
         if (std::isfinite(limit)) {
             const double usable = std::max(0.0, distance - crew.speed * dt);
@@ -206,6 +216,9 @@ void RaceSession::tick() {
     if (status_ == SessionStatus::ready) {
         status_ = SessionStatus::running;
         emit(EventType::started, 0, {}, {}, 0);
+        for (const auto& crew : crews_)  // Front row stands in section 0 at the start.
+            if (crew.lap == 0)
+                emit(EventType::section_entered, 0, crew.crewId, track_.section(crew.section).sectionId, 0);
     }
 
     // Stage 2: decisions from the common snapshot (pure policy, crewId order).
@@ -231,6 +244,7 @@ void RaceSession::tick() {
         TickMotion motion;
         double distance{};
         double endSpeed{};
+        double leaderMove{};  // How far this crew really moves, as seen by its follower.
         bool capped{};
     };
     std::vector<Plan> plans(crews_.size());
@@ -242,6 +256,12 @@ void RaceSession::tick() {
         plan.motion = integrateTick(crew.speed, plan.target, rules_.accelerationMps2, rules_.brakingMps2, dt);
         plan.distance = plan.motion.distanceMeters;
         plan.endSpeed = plan.motion.endSpeedMps;
+        plan.leaderMove = plan.distance;
+        if (crew.lap + 1 >= static_cast<std::int32_t>(input_.track.laps)) {
+            // A finishing crew stops on the line; followers see that real move.
+            const double toLine = track_.lapLength(crew.lane) - lanePosition(crew);
+            plan.leaderMove = std::min(plan.distance, std::max(0.0, toLine));
+        }
     }
 
     // Stage 5: a crew may not run into the crew ahead in its lane. Order is by
@@ -274,11 +294,12 @@ void RaceSession::tick() {
             const std::size_t k = (head + n - step) % n;
             const auto self = members[k];
             const auto leader = members[(k + 1) % n];
-            const double leaderMove = step == 0 ? 0.0 : plans[leader].distance;
+            const double leaderMove = step == 0 ? 0.0 : plans[leader].leaderMove;
             const double room = gapAhead(k) + leaderMove - crews_[leader].length - rules_.followGapMeters;
             auto& plan = plans[self];
             if (room < plan.distance) {
                 plan.distance = std::max(0.0, room);
+                plan.leaderMove = std::min(plan.leaderMove, plan.distance);
                 plan.endSpeed = std::min(plan.endSpeed, step == 0 ? crews_[leader].speed : plans[leader].endSpeed);
                 plan.capped = true;
             }
@@ -333,13 +354,14 @@ void RaceSession::tick() {
                     crew.status = CrewStatus::finished;
                     crew.finishTimeUs = atUs;
                     fact(EventType::finish_crossed, atUs, crew.crewId, {}, crew.lap);
+                    remaining = 0.0;
                     break;
                 }
             }
             crew.decisionDue = true;
             fact(EventType::section_entered, atUs, crew.crewId, track_.section(crew.section).sectionId, crew.lap);
         }
-        crew.speed = plan.endSpeed;
+        crew.speed = crew.status == CrewStatus::finished ? 0.0 : plan.endSpeed;
         crew.blocked = plan.capped;
     }
     std::stable_sort(facts.begin(), facts.end(), [](const RaceEvent& a, const RaceEvent& b) {
@@ -349,18 +371,18 @@ void RaceSession::tick() {
     });
     for (auto& f : facts) emit(f.type, f.timeUs, f.crewId, f.sectionId, f.lap);
 
-    tick_ += 1;
     const bool anyRacing = std::any_of(crews_.begin(), crews_.end(),
                                        [](const Crew& c) { return c.status == CrewStatus::racing; });
     if (!anyRacing) {
         classify();
         status_ = SessionStatus::completed;
         emit(EventType::completed, t0Us + dtUs, {}, {}, 0);
-    } else if (tick_ >= input_.maxTicks) {
+    } else if (tick_ + 1 >= input_.maxTicks) {
         status_ = SessionStatus::faulted;
         fault_ = FaultReason::tickGuard;
         emit(EventType::faulted, t0Us + dtUs, {}, {}, 0);
     }
+    tick_ += 1;
 }
 
 void RaceSession::classify() {

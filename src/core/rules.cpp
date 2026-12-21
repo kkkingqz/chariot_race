@@ -38,6 +38,7 @@ ValidationResult validateRuleset(const Ruleset& rules) {
     if (!std::isfinite(rules.followGapMeters) || rules.followGapMeters < 0.0)
         add("followGapMeters", "must be finite and nonnegative");
     if (rules.laneChangeDurationUs == 0) add("laneChangeDurationUs", "must be positive");
+    if (rules.finishTieUs == 0) add("finishTieUs", "must be at least 1 microsecond");
     return result;
 }
 

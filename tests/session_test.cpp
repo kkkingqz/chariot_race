@@ -227,6 +227,10 @@ void demoRace() {
     check(sequence, "event sequence strictly increasing");
     const auto finishes = std::count_if(events.begin(), events.end(), [](const RaceEvent& e) { return e.type == EventType::finish_crossed; });
     check(finishes == 6, "one finish fact per crew");
+    const auto entries = std::count_if(events.begin(), events.end(), [](const RaceEvent& e) {
+        return e.type == EventType::section_entered && e.timeUs == 0;
+    });
+    check(entries == 4, "the four front-row crews enter section 0 at the start");
     check(session->events(events.size()).empty(), "event cursor at end returns nothing");
 }
 
@@ -242,6 +246,105 @@ void replayAndOrder() {
     std::reverse(reversed.characters.begin(), reversed.characters.end());
     const auto r = runDemo(reversed);
     check(r.digest == a.digest, "entry order does not change the result");
+}
+
+std::int64_t straightTime(double speed, double length = 400.0) {
+    const Ruleset rules;
+    return std::llround((speed / (2.0 * rules.accelerationMps2) + length / speed) * 1e6);
+}
+
+void tieWindow() {
+    // Finish times about 0.6 ms apart: C, then B (shares C's place), then A
+    // 1.2 ms after C (no chaining through B: A is third).
+    auto input = straightTrack(3, 3);
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].defaultSpeedMps = 15.0;
+    plan.crews["crew.2"].defaultSpeedMps = 15.00038;
+    plan.crews["crew.3"].defaultSpeedMps = 15.00076;
+    auto session = make(input, plan);
+    if (!session) { check(false, "tie window session"); return; }
+    session->advance(100000);
+    const auto out = session->outcome();
+    if (!out) { check(false, "tie window completes"); return; }
+    std::map<std::string, ClassificationEntry> byCrew;
+    for (const auto& c : out->classification) byCrew[c.crewId] = c;
+    const auto t1 = *byCrew["crew.1"].finishTimeUs, t2 = *byCrew["crew.2"].finishTimeUs, t3 = *byCrew["crew.3"].finishTimeUs;
+    check(t3 < t2 && t2 - t3 > 0 && t2 - t3 < 1000 && t1 - t3 >= 1000 && t1 - t2 < 1000, "tie window fixture spacing");
+    check(byCrew["crew.3"].place == 1u && byCrew["crew.2"].place == 1u && byCrew["crew.1"].place == 3u,
+          "under 1 ms shares a place, groups do not chain");
+}
+
+void finishDetails() {
+    // A turn right after the line does not slow a crew on its last lap.
+    auto withTurn = straightTrack(1, 1);
+    withTurn.track.sections = {{"tight", SectionKind::turn, 1.0, 1, 3.0, 1.0},
+                               {"straight", SectionKind::straight, 400.0, 1, 0.0, 0.0}};
+    auto plain = withTurn;
+    plain.track.sections[0] = {"tight", SectionKind::straight, 1.0, 1, 0.0, 0.0};
+    auto a = make(withTurn), b = make(plain);
+    if (!a || !b) { check(false, "finish detail sessions"); return; }
+    a->advance(100000);
+    b->advance(100000);
+    const auto oa = a->outcome(), ob = b->outcome();
+    check(oa && ob && std::llabs(*oa->classification[0].finishTimeUs - *ob->classification[0].finishTimeUs) <= 1,
+          "no braking for a turn beyond the finish line");
+    check(oa && oa->classification[0].finishTimeUs == straightTime(15.0, 401.0), "finish time with a start turn");
+    const auto view = a->view();
+    check(view.crews[0].speedMps == 0.0 && view.crews[0].status == CrewStatus::finished, "finished crew stands still");
+    const auto events = a->events();
+    check(events.size() >= 2 && events[1].type == EventType::section_entered && events[1].timeUs == 0,
+          "front row enters section 0 at the start");
+    const auto& last = events.back();
+    const auto& finish = events[events.size() - 2];
+    check(last.type == EventType::completed && finish.type == EventType::finish_crossed && last.tick == finish.tick,
+          "completed carries the tick that produced it");
+    // A race that ends on its last allowed tick completes, not faults.
+    auto exact = plain;
+    exact.maxTicks = ob ? ob->ticks : 1;
+    auto c = make(exact);
+    if (c) c->advance(100000);
+    check(c && c->status() == SessionStatus::completed, "finish on the last allowed tick completes");
+    auto short1 = plain;
+    short1.maxTicks = ob ? ob->ticks - 1 : 1;
+    auto d = make(short1);
+    if (d) d->advance(100000);
+    check(d && d->status() == SessionStatus::faulted, "one tick fewer faults");
+}
+
+void followerAtFinish() {
+    auto input = straightTrack(2, 1, 300.5);  // Leader crosses the line mid-tick.
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].defaultSpeedMps = 12.0;
+    plan.crews["crew.2"].defaultSpeedMps = 16.0;
+    auto session = make(input, plan);
+    if (!session) { check(false, "follower session"); return; }
+    const Ruleset rules;
+    bool apart = true, sawFinishTick = false;
+    bool leaderWasRacing = true;
+    while (session->status() == SessionStatus::ready || session->status() == SessionStatus::running) {
+        session->advance(1);
+        const auto view = session->view();
+        // Check while the leader races and on the tick it finishes; after that
+        // a finished crew is off the track (ADR-0008) and blocks nobody.
+        if (leaderWasRacing) {
+            const double gap = view.crews[0].progressMeters - view.crews[1].progressMeters;
+            if (gap < rules.crewLengthMeters[0] + rules.followGapMeters - 1e-6) apart = false;
+            if (view.crews[0].status == CrewStatus::finished) sawFinishTick = true;
+        }
+        leaderWasRacing = view.crews[0].status == CrewStatus::racing;
+    }
+    check(apart && sawFinishTick, "follower never ends inside a crew on the tick it finishes");
+}
+
+void planChecks() {
+    auto plan = demoScript();
+    check(policies::validateScriptedPlan(plan, fixtures::laneDemoInput()).empty(), "demo plan fits the race");
+    plan.crews["crew.99"].defaultSpeedMps = 10.0;
+    plan.crews["crew.1"].sectionSpeedMps["no.such.section"] = 10.0;
+    plan.crews["crew.2"].defaultSpeedMps = -1.0;
+    const auto issues = policies::validateScriptedPlan(plan, fixtures::laneDemoInput());
+    check(issues.size() == 3 && std::all_of(issues.begin(), issues.end(), [](const ValidationIssue& i) {
+              return i.code == IssueCode::invalidPolicy; }), "unknown crew, unknown section, negative speed rejected");
 }
 
 void ties() {
@@ -313,7 +416,15 @@ void createErrors() {
     check(make(fixtures::laneDemoInput(), {}, bad) == nullptr, "invalid ruleset rejected");
     auto created = RaceSession::create(fixtures::laneDemoInput(), Ruleset{}, nullptr);
     check(!created.session && !created.issues.empty(), "missing policy rejected");
-    auto p0 = make(fixtures::demoInput());
+    Ruleset p0Rules;
+    p0Rules.rulesetId = fixtures::demoInput().rulesetId;
+    auto mismatch = RaceSession::create(fixtures::demoInput(), Ruleset{}, pace());
+    check(!mismatch.session && mismatch.issues.size() == 1 && mismatch.issues[0].code == IssueCode::rulesetMismatch,
+          "input naming another ruleset is rejected");
+    Ruleset noTie;
+    noTie.finishTieUs = 0;
+    check(make(fixtures::laneDemoInput(), {}, noTie) == nullptr, "zero tie window rejected");
+    auto p0 = make(fixtures::demoInput(), {}, p0Rules);
     check(p0 != nullptr, "schema 1 input still runs");
     if (p0) {
         p0->advance(100000);
@@ -331,6 +442,10 @@ int main() {
     demoRace();
     replayAndOrder();
     ties();
+    tieWindow();
+    planChecks();
+    finishDetails();
+    followerAtFinish();
     blockedBehind();
     tickGuard();
     dtSensitivity();

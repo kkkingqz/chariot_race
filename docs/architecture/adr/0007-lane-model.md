@@ -21,7 +21,7 @@ Continuous lateral meters with track width (rejected by owner); lane index witho
 TrackModel (pure) owns lane lengths and limits; RaceSession owns lane and fraction. The presentation protocol's `lateralMeters` becomes derived (lane × spacing for drawing); an optional lane field there is the viewer thread's change.
 
 ## Contract/version impact
-Input schema 2 (additive over schema 1). Schema 1 inputs still validate and run with equal lane lengths. Schema 2 remains a draft until P4; only additive changes before then.
+Input schema 2 (additive over schema 1). Schema 1 inputs still validate and run with equal lane lengths; schema 2 fields (track lane count, turn geometry, start rows) are rejected in schema 1 and ignored by the track model. Schema 2 remains a draft until P4; only additive changes before then.
 
 ## Verification and open questions
 Tests: lane lengths and limits, inner lane wins at equal pace, grid rows behind the line, no overlap in lane, permutation invariance. Open: stagger start (default no), whether narrow sections close lanes (default yes, enforced from P2 when lane changes exist).
