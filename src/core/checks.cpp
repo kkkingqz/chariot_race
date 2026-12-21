@@ -60,4 +60,9 @@ ControlRecoveryAnswer StubRaceChecks::controlRecovery(const ControlRecoveryCheck
                                                                : ControlRecoveryOutcome::regain};
 }
 
+RegainLaneAnswer StubRaceChecks::regainLane(const RegainLaneCheck& check) const {
+    if (check.slideLaneFree || !check.ownLaneFree) return {RegainLane::slideLane};
+    return {RegainLane::ownLane};
+}
+
 } // namespace chariot::race

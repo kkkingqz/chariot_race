@@ -813,6 +813,9 @@ public:
     ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& c) const override {
         ++calls["controlRecovery"]; return stub_.controlRecovery(c);
     }
+    RegainLaneAnswer regainLane(const RegainLaneCheck& c) const override {
+        ++calls["regainLane"]; return stub_.regainLane(c);
+    }
 
 private:
     StubRaceChecks stub_;
@@ -1168,7 +1171,8 @@ SoloResult runSolo(const RaceInput& input, double pace, double lastPace) {
     const auto o = s->outcome();
     if (!o || !o->classification[0].finishTimeUs) return out;
     out.seconds = *o->classification[0].finishTimeUs / 1e6;
-    for (const auto& a : s->view().crews[0].actors) out.stamina.push_back(a.stamina);
+    const auto view = s->view();
+    for (const auto& a : view.crews[0].actors) out.stamina.push_back(a.stamina);
     return out;
 }
 
@@ -1289,16 +1293,64 @@ void staminaAccounting() {
     check(fell, "every actor spends Stamina in a race and none goes negative");
     check(matches, "the outcome reports each actor's final Stamina");
 
-    // Series over seeds with one parameter changed: the direction holds for every seed.
-    int holds = 0;
-    for (std::uint64_t seed = 1; seed <= 12; ++seed) {
-        auto base = soloStraight(800.0);
-        base.seed = seed;
-        auto better = base;
-        for (auto& c : better.characters) if (c.role == ActorRole::horse) c.attributes.strength = 4;
-        if (runSolo(better, 30.0, 30.0).seconds < runSolo(base, 30.0, 30.0).seconds) ++holds;
+    // A series over one parameter: horse strength 1..6 gives finish times that
+    // never get worse as strength rises (the seed changes nothing yet: the
+    // stub checks roll no dice).
+    double last = 1e18;
+    bool monotone = true;
+    for (std::uint32_t strength = 1; strength <= 6; ++strength) {
+        auto run = soloStraight(800.0);
+        for (auto& c : run.characters) if (c.role == ActorRole::horse) c.attributes.strength = strength;
+        const double t = runSolo(run, 30.0, 30.0).seconds;
+        if (!(t > 0.0) || t > last + 1e-9) monotone = false;
+        last = t;
     }
-    check(holds == 12, "a series over seeds keeps the direction of one changed parameter");
+    check(monotone, "a series over horse strength gives finish times that never get worse");
+}
+
+void regainIntoTakenLane() {
+    // crew.1 (lane 0) and crew.3 (lane 2) both slide into lane 1 where crew.2
+    // runs: whoever regains control there must not end up on top of another crew.
+    struct Squeeze final : ICrewPolicy {
+        CrewIntent decide(const DecisionContext& c) const override {
+            CrewIntent i;
+            i.targetSpeedMps = 15.0;
+            if (c.tick == 0 && c.crewId == "crew.2") i.laneChange = LaneChangeRequest{-1, LaneChangeMode::forced};
+            return i;
+        }
+    };
+    struct Inward final : StubRaceChecks {
+        Inward() : StubRaceChecks([] { StubCheckSettings c; c.controlLossFromSeverityMps = 0.0; c.wreckFromSeverityMps = 1e9; return c; }()) {}
+        ControlLossAnswer controlLoss(const ControlLossCheck& c) const override {
+            // Everyone slides toward lane 1.
+            ControlLoss loss;
+            loss.durationUs = 1'000'000;
+            loss.drift = c.crew.lane == 0 ? DriftSide::outer : DriftSide::inner;
+            return {loss};
+        }
+    };
+    auto three = straightTrack(3, 3, 500.0);
+    for (int k = 0; k < 3; ++k) { three.crews[k].startLane = static_cast<std::uint32_t>(k); three.crews[k].startRow = 0; }
+    auto created = RaceSession::create(three, {}, SessionPorts{std::make_shared<Squeeze>(), std::make_shared<Inward>(), nullptr});
+    auto s = std::move(created.session);
+    if (!s) { check(false, "squeeze session"); return; }
+    const double length = crewLength(Ruleset{}, Category::one);
+    bool overlap = false;
+    while (s->status() == SessionStatus::ready || s->status() == SessionStatus::running) {
+        s->advance(1);
+        const auto v = s->view();
+        for (std::size_t i = 0; i < v.crews.size(); ++i)
+            for (std::size_t j = i + 1; j < v.crews.size(); ++j) {
+                const auto& a = v.crews[i];
+                const auto& b = v.crews[j];
+                if (a.status != CrewStatus::racing || b.status != CrewStatus::racing || a.lane != b.lane) continue;
+                if (a.controlLost || b.controlLost || a.targetLane || b.targetLane) continue;
+                if (std::fabs(a.progressMeters - b.progressMeters) < length - 1e-6) overlap = true;
+            }
+    }
+    check(!eventsOf(*s, EventType::control_regained).empty() && !overlap,
+          "regaining control never settles a crew on top of another");
+    check(s->status() == SessionStatus::completed, "the squeeze race completes");
 }
 
 void incidentDeterminism() {
@@ -1442,6 +1494,7 @@ int main() {
     performanceDirections();
     equipmentAndCondition();
     staminaAccounting();
+    regainIntoTakenLane();
     incidentDeterminism();
     finishDetails();
     followerAtFinish();

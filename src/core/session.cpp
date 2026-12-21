@@ -68,6 +68,12 @@ const char* contactName(ContactKind kind) {
     return "unknown";
 }
 
+// A formula's speed after a setback or contact: never higher than before,
+// never negative; a non-finite answer keeps the speed.
+double safeSpeed(double answer, double before) {
+    return std::isfinite(answer) ? std::clamp(answer, 0.0, before) : before;
+}
+
 double positiveModulo(double value, double modulus) {
     double r = std::fmod(value, modulus);
     if (r < 0.0) r += modulus;
@@ -229,6 +235,7 @@ CreateResult RaceSession::create(RaceInput input, Ruleset rules, SessionPorts po
         session->crews_.push_back(std::move(crew));
     }
     if (!result.issues.empty()) return result;
+    session->refreshCapabilities();  // The view shows capability before the first tick.
     result.session = std::move(session);
     return result;
 }
@@ -400,7 +407,7 @@ void RaceSession::abortChange(Crew& crew, const char* reason, bool setback, std:
     emit(failed);
     crew.toLane.reset();
     crew.changeElapsedUs = 0;
-    if (setback) crew.speed = std::clamp(formulas_->laneChangeSetbackSpeed({reason, crew.speed}), 0.0, crew.speed);
+    if (setback) crew.speed = safeSpeed(formulas_->laneChangeSetbackSpeed({reason, crew.speed}), crew.speed);
     const auto retryTicks = std::max<std::uint64_t>(1, (rules_.decisionRetryUs + input_.tickDurationUs - 1) /
                                                          input_.tickDurationUs);
     crew.retryAtTick = tick_ + retryTicks;
@@ -465,9 +472,9 @@ void RaceSession::contact(std::size_t hitter, std::size_t hit, ContactKind kind,
     if (!a.wreck) wearComponents(a, kind, true, severity);
     if (!b.wreck) wearComponents(b, kind, false, severity);
     if (a.status == CrewStatus::racing)
-        a.speed = std::clamp(formulas_->contactSpeed({kind, true, a.speed, severity}), 0.0, a.speed);
+        a.speed = safeSpeed(formulas_->contactSpeed({kind, true, a.speed, severity}), a.speed);
     if (b.status == CrewStatus::racing)
-        b.speed = std::clamp(formulas_->contactSpeed({kind, false, b.speed, severity}), 0.0, b.speed);
+        b.speed = safeSpeed(formulas_->contactSpeed({kind, false, b.speed, severity}), b.speed);
     maybeLoseControl(hitter, hit, kind, true, severity, incident, atUs);
     maybeLoseControl(hit, hitter, kind, false, severity, incident, atUs);
 }
@@ -672,13 +679,14 @@ void RaceSession::resolveSideContacts(std::int64_t t0Us) {
                     bool touches = true;
                     if (sliding && !debris) {
                         SlideContactCheck check;
-                        check.frame = frame(t0Us, 0);
+                        check.frame = frame(t0Us, intruder.controlIncident);
                         check.sliding = checkCrew(intruder);
                         check.other = checkCrew(crews_[hit]);
                         check.lane = lane;
                         touches = checks_->slideContact(check).contact;
                     }
-                    if (touches) contact(hitter, hit, kind, severity, t0Us);
+                    // A slide's contact belongs to the loss of control that caused it.
+                    if (touches) contact(hitter, hit, kind, severity, t0Us, sliding ? intruder.controlIncident : 0);
                     markTouching(sideTouching_, i, j, lane);
                     continue;
                 }
@@ -764,7 +772,7 @@ void RaceSession::startLaneChanges(std::int64_t t0Us) {
         check.onTurn = track_.turnRadius(crew.section, crew.lane) > 0.0;
         check.attempt = static_cast<std::uint32_t>(crew.changeAttempts++);
         if (!checks_->laneChangeAttempt(check).succeeds) {
-            crew.speed = std::clamp(formulas_->laneChangeSetbackSpeed({"failed", crew.speed}), 0.0, crew.speed);
+            crew.speed = safeSpeed(formulas_->laneChangeSetbackSpeed({"failed", crew.speed}), crew.speed);
             fail("failed");
             continue;
         }
@@ -1135,6 +1143,7 @@ void RaceSession::tick() {
         };
         double remaining = plan.distance;
         double covered = 0.0;
+        bool stopped = false;  // Finished or wrecked at a narrowing within this tick.
         while (remaining > 0.0) {
             const double length = effectiveLength(crew, crew.section);
             const double toEnd = (1.0 - crew.fraction) * length;
@@ -1148,6 +1157,8 @@ void RaceSession::tick() {
                                (crew.driftLane && !track_.laneOpen(next, *crew.driftLane)))) {
                 // Did not get out of a closing lane in time (owner, 2026-12-21): wreck at the narrowing.
                 crew.fraction = std::nextafter(1.0, 0.0);
+                covered += toEnd;
+                stopped = true;
                 narrowWrecks.push_back(i);
                 break;
             }
@@ -1164,13 +1175,18 @@ void RaceSession::tick() {
                     crew.finishTimeUs = atUs;
                     fact(EventType::finish_crossed, atUs, crew.crewId, {}, crew.lap);
                     remaining = 0.0;
+                    stopped = true;
                     break;
                 }
             }
             crew.decisionDue = true;
             fact(EventType::section_entered, atUs, crew.crewId, track_.section(crew.section).sectionId, crew.lap);
         }
-        spendStamina(crew, crew.speed, plan.endSpeed, plan.distance, dt);
+        // Stamina for the distance actually run (not past the line or the narrowing).
+        if (stopped && plan.distance > 0.0)
+            spendStamina(crew, crew.speed, plan.endSpeed, covered, dt * std::min(1.0, covered / plan.distance));
+        else
+            spendStamina(crew, crew.speed, plan.endSpeed, plan.distance, dt);
         crew.speed = crew.status == CrewStatus::finished ? 0.0 : plan.endSpeed;
         crew.wasBlocked = crew.blocked;
         crew.blocked = plan.capped || plan.heldBack;
@@ -1233,6 +1249,12 @@ void RaceSession::tick() {
     for (const auto i : narrowWrecks) {
         if (crews_[i].status == CrewStatus::racing) wreckCrew(i, "narrow", ++incidents_, t1Us);
     }
+    // Loss of control that has run its time: ControlRecovery for each, then
+    // RegainLane. Crews regaining in the same tick are judged where they will
+    // settle (their slide lane until they choose), so that two crews leaving a
+    // lane and entering another do not block each other, and no two settle on
+    // one slot.
+    std::vector<std::size_t> regaining;
     for (std::size_t i = 0; i < crews_.size(); ++i) {
         auto& crew = crews_[i];
         if (crew.status != CrewStatus::racing || crew.controlLostUntilUs < 0 || crew.controlLostUntilUs > t1Us) continue;
@@ -1241,26 +1263,72 @@ void RaceSession::tick() {
         check.crew = checkCrew(crew);
         check.severityMps = crew.controlSeverity;
         check.lostForUs = t1Us - crew.controlLostAtUs;
-        if (checks_->controlRecovery(check).outcome == ControlRecoveryOutcome::wreck) {
+        if (checks_->controlRecovery(check).outcome == ControlRecoveryOutcome::wreck)
             wreckCrew(i, "control", crew.controlIncident, t1Us);
-        } else {
-            crew.controlLostUntilUs = -1;
-            // It stays in the lane it slid into (owner, 2026-12-21).
-            if (crew.driftLane) {
-                crew.lane = *crew.driftLane;
-                ++crew.manoeuvres;
-            }
-            crew.driftLane.reset();
-            crew.decisionDue = true;
-            RaceEvent event;
-            event.type = EventType::control_regained;
-            event.timeUs = t1Us;
-            event.crewId = crew.crewId;
-            event.lap = crew.lap;
-            event.lane = crew.lane;
-            event.incidentId = crew.controlIncident;
-            emit(event);
+        else
+            regaining.push_back(i);
+    }
+    std::vector<std::optional<std::uint32_t>> settle(crews_.size());  // Lane a regaining crew will occupy alone.
+    for (const auto i : regaining)
+        if (crews_[i].status == CrewStatus::racing) settle[i] = crews_[i].driftLane.value_or(crews_[i].lane);
+    auto freeFor = [&](std::size_t i, std::uint32_t lane) {
+        const auto& crew = crews_[i];
+        const double lap = track_.lapLength(lane);
+        const double self = positionOn(crew, lane);
+        for (std::size_t j = 0; j < crews_.size(); ++j) {
+            const auto& other = crews_[j];
+            if (j == i || !onTrack(other)) continue;
+            const bool there = settle[j] ? *settle[j] == lane : occupies(other, lane);
+            if (!there) continue;
+            const double ahead = positiveModulo(positionOn(other, lane) - self, lap);
+            if (ahead <= lap / 2.0 ? ahead < other.length : lap - ahead < crew.length) return false;
         }
+        return true;
+    };
+    std::vector<bool> toOwn(crews_.size(), false);
+    for (const auto i : regaining) {  // Choices from the same picture.
+        auto& crew = crews_[i];
+        if (crew.status != CrewStatus::racing || !crew.driftLane) continue;
+        RegainLaneCheck where;
+        where.frame = frame(t1Us, crew.controlIncident);
+        where.crew = checkCrew(crew);
+        where.slideLane = *crew.driftLane;
+        where.ownLane = crew.lane;
+        settle[i].reset();
+        where.slideLaneFree = freeFor(i, *crew.driftLane);
+        where.ownLaneFree = freeFor(i, crew.lane);
+        settle[i] = *crew.driftLane;
+        toOwn[i] = checks_->regainLane(where).lane == RegainLane::ownLane;
+    }
+    for (const auto i : regaining) {
+        if (crews_[i].driftLane) settle[i] = toOwn[i] ? crews_[i].lane : *crews_[i].driftLane;
+    }
+    for (const auto i : regaining) {  // Commit in crewId order, each into a free slot only.
+        auto& crew = crews_[i];
+        if (crew.status != CrewStatus::racing) continue;
+        if (crew.driftLane) {
+            const std::uint32_t lane = toOwn[i] ? crew.lane : *crew.driftLane;
+            settle[i].reset();
+            if (!freeFor(i, lane)) {
+                // Taken: still out of control until the next look.
+                crew.controlLostUntilUs = t1Us + std::max<std::int64_t>(rules_.decisionRetryUs, input_.tickDurationUs);
+                continue;  // Keeps both lanes, as now.
+            }
+            crew.lane = lane;
+            ++crew.manoeuvres;
+            settle[i] = lane;
+        }
+        crew.controlLostUntilUs = -1;
+        crew.driftLane.reset();
+        crew.decisionDue = true;
+        RaceEvent event;
+        event.type = EventType::control_regained;
+        event.timeUs = t1Us;
+        event.crewId = crew.crewId;
+        event.lap = crew.lap;
+        event.lane = crew.lane;
+        event.incidentId = crew.controlIncident;
+        emit(event);
     }
 
     for (const auto& [key, counters] : sideTouching_) touching.emplace(key, counters);
@@ -1284,12 +1352,14 @@ void RaceSession::tick() {
 void RaceSession::refreshCapabilities() {
     for (auto& crew : crews_) {
         if (crew.status != CrewStatus::racing) continue;
-        CrewCapabilityInput input;
+        auto& input = capabilityInput_;
+        input.horses.clear();
+        input.horseProfiles.clear();
         input.category = crew.category;
         for (const auto h : crew.horses) {
             HorseCapabilityInput horse;
             horse.horse = &actors_[h].profile;
-            horse.baseTopSpeedMps = rules_.maxSpeedMps;
+            horse.baseTopSpeedMps = rules_.horseTopSpeedMps;
             horse.baseAccelerationMps2 = rules_.accelerationMps2;
             input.horses.push_back(formulas_->horseCapability(horse));
             input.horseProfiles.push_back(&actors_[h].profile);
@@ -1302,10 +1372,12 @@ void RaceSession::refreshCapabilities() {
         // Safe ranges: speed within the hard guard, a small positive acceleration
         // so that a crew can always move off, handling positive.
         auto finite = [](double v, double fallback) { return std::isfinite(v) ? v : fallback; };
-        capability.topSpeedMps = std::clamp(finite(capability.topSpeedMps, 0.0), 0.0, rules_.maxSpeedMps * 2.0);
-        capability.accelerationMps2 = std::clamp(finite(capability.accelerationMps2, 0.1), 0.1, rules_.brakingMps2 * 4.0);
-        capability.handling = std::clamp(finite(capability.handling, 1.0), 0.05, 4.0);
-        capability.coordination = std::clamp(finite(capability.coordination, 1.0), 0.0, 1.0);
+        // A non-finite answer keeps the last good value.
+        const auto& last = crew.capability;
+        capability.topSpeedMps = std::clamp(finite(capability.topSpeedMps, last.topSpeedMps), 0.0, rules_.maxSpeedMps);
+        capability.accelerationMps2 = std::clamp(finite(capability.accelerationMps2, last.accelerationMps2), 0.1, rules_.brakingMps2 * 4.0);
+        capability.handling = std::clamp(finite(capability.handling, last.handling), 0.05, 4.0);
+        capability.coordination = std::clamp(finite(capability.coordination, last.coordination), 0.0, 1.0);
         crew.capability = capability;
     }
 }

@@ -61,6 +61,12 @@ int main() {
     auto badAttribute = readFixture("lanes/oval_v3.json");
     badAttribute.replace(badAttribute.find("\"agility\""), 9, "\"agilty\"");
     check(rejectsAt(json::parseRaceInput(badAttribute), "/characters/0/attributes/agilty"), "unknown attribute rejected");
+    auto early = readFixture("lanes/oval_v2.json");
+    early.replace(early.find("\"maxStamina\": 100.0"), 19, "\"maxStamina\": 100.0, \"attributes\": {\"strength\": 3}");
+    check(rejectsAt(json::parseRaceInput(early), "/characters/0/attributes"), "schema 3 fields rejected in a schema 2 file");
+    auto earlyTypes = readFixture("lanes/oval_v2.json");
+    earlyTypes.replace(earlyTypes.find("\"characters\""), 12, "\"componentTypes\": [], \"characters\"");
+    check(rejectsAt(json::parseRaceInput(earlyTypes), "/componentTypes"), "component types rejected in a schema 2 file");
     auto badKind = readFixture("lanes/oval_v3.json");
     badKind.replace(badKind.find("\"running_gear\""), 14, "\"wheels\"");
     check(!json::parseRaceInput(badKind).ok(), "unknown component kind rejected");
@@ -94,7 +100,7 @@ int main() {
     if (rules.ok()) {
         const Ruleset defaults;
         const auto& r = *rules.value;
-        check(r.maxSpeedMps == defaults.maxSpeedMps && r.accelerationMps2 == defaults.accelerationMps2 &&
+        check(r.maxSpeedMps == defaults.maxSpeedMps && r.horseTopSpeedMps == defaults.horseTopSpeedMps && r.accelerationMps2 == defaults.accelerationMps2 &&
               r.brakingMps2 == defaults.brakingMps2 && r.cornerLateralAccelMps2 == defaults.cornerLateralAccelMps2 &&
               r.crewLengthMeters == defaults.crewLengthMeters && r.startRowGapMeters == defaults.startRowGapMeters &&
               r.followGapMeters == defaults.followGapMeters && r.finishTieUs == defaults.finishTieUs &&

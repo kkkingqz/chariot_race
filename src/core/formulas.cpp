@@ -31,7 +31,7 @@ double componentParameter(const ComponentProfile& component, std::string_view na
 
 std::uint32_t skillLevel(const ActorProfile& actor, std::string_view skill) {
     const auto it = actor.skills.find(skill);
-    return it == actor.skills.end() ? 1u : it->second;
+    return it == actor.skills.end() ? 3u : it->second;
 }
 
 namespace {
@@ -44,8 +44,8 @@ double share(const ActorProfile& actor) {
 
 HorseCapability BaselineFormulas::horseCapability(const HorseCapabilityInput& input) const {
     const auto& a = input.horse->attributes;
-    const double speedFactor = 0.9 + settings_.horseTopSpeedSpread * norm(0.5 * (a.strength + a.agility));
-    const double accelFactor = 0.8 + settings_.horseAccelSpread * norm(a.strength);
+    const double speedFactor = settings_.horseTopSpeedBase + settings_.horseTopSpeedSpread * norm(0.5 * (a.strength + a.agility));
+    const double accelFactor = settings_.horseAccelBase + settings_.horseAccelSpread * norm(a.strength);
     const double s = share(*input.horse);
     double fatigue = 1.0;
     if (s < settings_.fatigueBelowShare && settings_.fatigueBelowShare > 0.0)
@@ -76,16 +76,18 @@ CrewCapability BaselineFormulas::crewCapability(const CrewCapabilityInput& input
     const auto& harness = input.harness ? *input.harness : noComponent;
     const double driving = norm(skillLevel(driverProfile, "driving"));
     out.coordination = std::clamp(1.0 - settings_.coordinationLossPerHorse * (n - 1.0) * (1.0 - driving), 0.0, 1.0);
-    auto efficiency = [](const ComponentProfile& c) { return 0.7 + 0.3 * std::clamp(c.condition, 0.0, 1.0); };
+    const double worn = std::clamp(settings_.wornEfficiency, 0.0, 1.0);
+    auto efficiency = [worn](const ComponentProfile& c) { return worn + (1.0 - worn) * std::clamp(c.condition, 0.0, 1.0); };
     const double transfer = componentParameter(harness, "transfer", 1.0) * efficiency(harness);
     const double drag = std::clamp(componentParameter(gear, "rollingDrag", 0.0), 0.0, 0.9);
-    const double mass = std::max(1.0, componentParameter(frame, "massKg", 150.0));
+    const double reference = std::max(1.0, settings_.referenceMassKg);
+    const double mass = std::max(1.0, componentParameter(frame, "massKg", reference));
     top *= out.coordination * (1.0 - drag) * std::min(1.0, transfer) * efficiency(gear);
-    accel *= out.coordination * transfer * std::sqrt(150.0 / mass);
+    accel *= out.coordination * transfer * std::pow(reference / mass, settings_.massExponent);
     out.topSpeedMps = top;
     out.accelerationMps2 = accel;
     const auto& d = driverProfile.attributes;
-    const double driver = 0.9 + settings_.driverHandlingSpread * norm(0.5 * (d.agility + skillLevel(driverProfile, "driving")));
+    const double driver = settings_.driverHandlingBase + settings_.driverHandlingSpread * norm(0.5 * (d.agility + skillLevel(driverProfile, "driving")));
     out.handling = driver * componentParameter(frame, "handling", 1.0) * efficiency(frame) *
                    componentParameter(gear, "handling", 1.0) * componentParameter(harness, "control", 1.0);
     return out;
@@ -102,15 +104,15 @@ double BaselineFormulas::staminaUse(const StaminaUseInput& input) const {
     const double endurance = 1.0 - settings_.enduranceSaving * (static_cast<double>(input.actor->attributes.endurance) - 3.0);
     if (input.actor->role == ActorRole::driver) return settings_.driverStaminaPerSecond * input.seconds * endurance;
     const double speed = input.distanceMeters / input.seconds;
-    const double effort = input.crewTopSpeedMps > 0.0 ? std::clamp(speed / input.crewTopSpeedMps, 0.0, 1.5) : 0.0;
+    const double effort = input.crewTopSpeedMps > 0.0 ? std::clamp(speed / input.crewTopSpeedMps, 0.0, settings_.maxEffort) : 0.0;
     const double gained = std::max(0.0, input.endSpeedMps - input.startSpeedMps);
     return (settings_.horseStaminaPerSecond * effort * effort * input.seconds + settings_.horseStaminaAccelPerMps * gained) *
-           std::max(0.1, endurance);
+           std::max(settings_.minEnduranceFactor, endurance);
 }
 
 double BaselineFormulas::componentWear(const ComponentWearInput& input) const {
     if (!input.component) return 1.0;
-    const double durability = std::max(0.05, componentParameter(*input.component, "durability", 1.0));
+    const double durability = std::max(settings_.minDurability, componentParameter(*input.component, "durability", 1.0));
     return input.component->condition - settings_.wearPerSeverityMps * input.severityMps / durability;
 }
 
