@@ -1,7 +1,7 @@
-# Race API contract (draft v0.3)
+# Race API contract (draft v0.4)
 
 ## Status and scope
-Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, validate.hpp), Ruleset (rules.hpp), the session (session.hpp: create, advance, view, events, outcome, digest) with the policy port (policy.hpp), the race checks port (checks.hpp, ADR-0010) and the behaviour formulas port (formulas.hpp, ADR-0011); P2 lane changes, contacts, loss of control, wrecks and narrow sections; P3 actors, equipment, crew capability and Stamina (ADR-0012). Not yet available: decision rules behind the checks and tuned formulas (simple stand-ins only), commands (`submit`), waiting for input, checkpoint, injuries. The rest of this document specifies them as targets for P4–P6.
+Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, validate.hpp), Ruleset (rules.hpp), the session (session.hpp: create, advance, view, events, outcome, digest) with the policy port (policy.hpp), the race checks port (checks.hpp, ADR-0010) and the behaviour formulas port (formulas.hpp, ADR-0011); P2 lane changes, contacts, loss of control, wrecks and narrow sections; P3 actors, equipment, crew capability and Stamina (ADR-0012); P4 action catalogue, utility decisions, horse reactions, race states, player commands with waiting for input, owner signals, command journal and decision trace (ADR-0013). Not yet available: decision rules behind the checks and the catalogue, tuned formulas (simple stand-ins only), checkpoint, injuries. The rest of this document specifies them as targets for P5–P6.
 
 ## Implemented P1 session
 - `RaceSession::create(RaceInput, Ruleset, shared_ptr<const ICrewPolicy>, shared_ptr<const IRaceChecks> = nullptr)`, or with `SessionPorts {policy, checks, formulas}` (ADR-0011), validates input and ruleset, places the start grid and returns issues instead of a session on any error. The Ruleset's ID and version must equal the input's `rulesetId`/`rulesetVersion` (`ruleset_mismatch`); a missing policy is `invalid_policy`. Issue paths use input indices, e.g. `crews[5].startRow`.
@@ -27,6 +27,15 @@ Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, valid
 - Control regained into a taken slot: the RegainLane check picks the slide lane or the crew's own lane; the crew settles only into a free slot, otherwise it stays out of control a little longer (`decisionRetryUs`) and is asked again.
 - Each tick a crew's top speed, acceleration, handling and coordination come from the HorseCapability and CrewCapability formulas (weak link, fatigue, driver, equipment and its condition); the corner limit is the CornerSpeed formula. Stamina is spent per actor from the tick's actual motion (StaminaUse); contacts wear equipment (ComponentWear).
 - View per crew: `topSpeedMps`, `accelerationMps2`, `handling`, `coordination`, `actors` (Stamina of driver and horses), condition of frame, running gear and harness. Outcome `actors[].finalStamina` is the actual final Stamina.
+
+## Implemented P4 (decisions and commands, ADR-0013)
+- Schema 4 input: `crews[].plan` (`pace` 0..1, `risk` −3..+3) and `relationships[]` (`fromId`, `toId`, `affection`, `trust`, `respect`, each −3..+3; one per ordered pair; `invalid_plan`, `invalid_relationship`).
+- `SessionPorts {policy, checks, formulas, catalog, options}`; a missing catalogue is `starterCatalog()`; an invalid one is `invalid_catalog` at create. `SessionOptions {trace, horseTemperature}`.
+- Policies read `DecisionContext.driver` (the decision situation), `catalog`, `topSpeedMps` and `randomKey`; `CrewIntent` adds `actionId`, `controlFocus` and on request `alternatives`. Reference policies: UtilityPolicy (softmax), GreedyPolicy; ScriptedPolicy unchanged.
+- Horses react to each driver decision (catalogue horse actions, softmax in the core); the CrewDynamics formula gives the crew's target, a refused risky change and a bolt. Race states per actor change each tick (RaceStateUpdate).
+- Player crews (`controlMode: player_driver`): `advance` stops with `waiting_for_input` in the middle of the tick whose decision is due; `pendingDecisions()` lists driver actions with availability, the failed requirement and the reference utility; `submit({crewId, kind: action, value})` answers; the next `advance` resumes at stage 2. Signals `submit({crewId, kind: signal, value: push|hold|careful|none})` reach any racing crew from the next tick that starts. `SubmitResult` carries the typed rejection and a message; a rejection changes nothing. `commandJournal()` lists accepted commands in tick order with the tick they apply at; feeding it again gives the same race (signals before their tick starts, actions in the pause of their tick). `currentTick()` is the tick the next advance runs or resumes.
+- Events `decision_taken` (`reason` = action ID, `actorId`), `horse_refused` (`reason` inward/outward), `horse_panicked`; event schema 2. `traces()` holds DecisionTrace records only with `options.trace`; the digest never includes them.
+- View: per crew `player`, `actionId`, `signal`, `panic`, `controlFocus`; per actor `states` (fear, willToWin, excitement, pain) and `lastAction`.
 
 ## Schema 2 input (lane model, ADR-0007)
 Adds `track.laneCount` (1..32), per-section open `laneCount` (≤ track lanes), turn `innerRadiusMeters` and `laneSpacingMeters` (positive, turns only), and `crews[].startRow` (0..63). Start slots (row, lane) are unique; lane must be open in the first section; rows must fit on the lap (checked at create with the ruleset's crew length). Schema 1 stays valid.
@@ -59,7 +68,7 @@ checkpoint() -> CheckpointOrError
 
 States: ready/running/waiting_for_input/completed/faulted/aborted. Starting valid input establishes state; advance bounded by integer logical ticks, must stop at unresolved input. Zero/bad budget semantics to specify. No host clocks/timing. Outcome only when completed; no partial/made-up result on fault. Checkpoint/resume later.
 
-## Command (target)
+## Command (target; P4 implements crew actions and signals, see above)
 race ID, unique command ID, actor/crew ID, decisionPoint ID and/or target tick, action kind/target, semantic mode direct driver vs owner signal. Validate actor/control authority, availability, tick/point, shape, duplication. Rejected command produces error reason, no hidden effect. Accepted action is intent/signal, not guaranteed movement success. Log accepted commands in stable order and version. Input query does not mutate state.
 
 ## Query/view (target)

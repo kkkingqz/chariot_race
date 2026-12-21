@@ -10,11 +10,13 @@ namespace chariot::race {
 
 // Schema 1 = P0 profile. Schema 2 = lane model (ADR-0007): track lanes, turn
 // geometry, start rows. Schema 3 = actors and equipment (ADR-0012): character
-// attributes, skills, traits, component types. Drafts until P4; additive only.
+// attributes, skills, traits, component types. Schema 4 = decisions (ADR-0013):
+// race plans and relationships. Drafts until P6; additive only.
 inline constexpr std::uint32_t input_schema_version = 1;
 inline constexpr std::uint32_t input_schema_version_lanes = 2;
 inline constexpr std::uint32_t input_schema_version_actors = 3;
-inline constexpr std::uint32_t max_supported_input_schema = 3;
+inline constexpr std::uint32_t input_schema_version_decisions = 4;
+inline constexpr std::uint32_t max_supported_input_schema = 4;
 using StableId = std::string;
 
 // Minimal P0 input, not the complete RaceInput projection.
@@ -72,6 +74,24 @@ struct ComponentType {
     std::map<std::string, double, std::less<>> parameters;
 };
 
+// Schema 4: the crew's race plan, read by its decisions as factors.
+struct RacePlan {
+    double pace{0.85};             // Wanted pace as a share of top speed, 0..1.
+    std::int32_t risk{};           // Willingness to take risks, -3..+3.
+};
+
+// Schema 4: how one character regards another, -3..+3 each (GDD scale).
+struct Relationship {
+    StableId fromId;
+    StableId toId;
+    std::int32_t affection{};
+    std::int32_t trust{};
+    std::int32_t respect{};
+};
+
+// controlMode (P4): automatic = the policy decides; player_driver = the driver's
+// decisions wait for the player's commands (waiting_for_input);
+// owner_observed = the policy decides and the owner may send signals.
 struct CrewEntry {
     StableId crewId;
     StableId driverId;
@@ -82,6 +102,7 @@ struct CrewEntry {
     StableId runningGearTypeId;
     StableId harnessTypeId;
     ControlMode controlMode{ControlMode::automatic};
+    RacePlan plan;                   // Schema 4.
 };
 
 struct RaceInput {
@@ -97,6 +118,7 @@ struct RaceInput {
     std::vector<CharacterSnapshot> characters;
     std::vector<CrewEntry> crews;
     std::vector<ComponentType> componentTypes;  // Schema 3.
+    std::vector<Relationship> relationships;    // Schema 4: at most one per (from, to).
 };
 
 } // namespace chariot::race

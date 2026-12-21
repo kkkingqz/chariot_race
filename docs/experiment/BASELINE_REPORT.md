@@ -56,3 +56,9 @@ An independent review session (own clone at 655f85e) rebuilt with GCC, Clang, Re
 - non-finite formula answers no longer reach speeds; capability is computed before the first tick; Stamina is charged only for the distance actually run; slide contacts carry their loss-of-control incident; inline baseline numbers moved into FormulaSettings; per-tick allocations removed;
 - tests: a use-after-free in a test helper, the seed series (seeds change nothing yet) replaced by a series over horse strength, new tests for regaining into a taken lane, unknown component parameters and schema 3 keys in a schema 2 file; docs updated.
 After the fixes: ctest 13/13 with GCC and Clang (`-DRACE_WARNINGS_AS_ERRORS=ON`); session 148, contracts 66, JSON adapter 33 checks; core-only build, structure guard and smoke passed; `run-demo` digest 5e073eb8a92f6e2a.
+
+## P4 decisions and commands — 2026-12-21
+- Action catalogue, utility, UtilityPolicy and GreedyPolicy, horse reactions with CrewDynamics, race states, schema 4 plans and relationships, player commands with waiting_for_input, signals, journal, trace (ADR-0013).
+- Random draws of decisions are keyed by the crew's decision count, not the tick: the dt-sensitivity test (dt 0.1 s vs 0.05 s) failed with tick keys and passes with decision keys.
+- Horse reactions run with every policy, so P1–P3 scenarios now include them; with the starter weights the horses almost always obey and the earlier tests pass unchanged.
+- Evidence (tests): session 148, decisions 62, contracts 76, JSON adapter 52 checks; ctest 21/21 with GCC (Debug) and Clang (Release), both `-DRACE_WARNINGS_AS_ERRORS=ON`; core-only build 3/3; structure guard and smoke passed; `run-demo` digest a74fdbdc92f64408; the player journal fixture replays with the digest of the `play` run that recorded it.

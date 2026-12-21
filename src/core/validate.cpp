@@ -63,6 +63,10 @@ std::string_view toString(IssueCode code) noexcept {
         case IssueCode::invalidRuleset: return "invalid_ruleset";
         case IssueCode::invalidPolicy: return "invalid_policy";
         case IssueCode::rulesetMismatch: return "ruleset_mismatch";
+        case IssueCode::invalidCatalog: return "invalid_catalog";
+        case IssueCode::invalidCommand: return "invalid_command";
+        case IssueCode::invalidPlan: return "invalid_plan";
+        case IssueCode::invalidRelationship: return "invalid_relationship";
         case IssueCode::invalidAttribute: return "invalid_attribute";
         case IssueCode::invalidComponent: return "invalid_component";
         case IssueCode::unknownComponentType: return "unknown_component_type";
@@ -104,9 +108,10 @@ ValidationResult validateInput(const RaceInput& input) {
     };
 
     if (input.schemaVersion < input_schema_version || input.schemaVersion > max_supported_input_schema)
-        add(IssueCode::unsupportedSchema, "schemaVersion", "supported input schema versions are 1, 2 and 3");
+        add(IssueCode::unsupportedSchema, "schemaVersion", "supported input schema versions are 1, 2, 3 and 4");
     const bool lanes = input.schemaVersion >= input_schema_version_lanes;
     const bool actorsSchema = input.schemaVersion >= input_schema_version_actors;
+    const bool decisionsSchema = input.schemaVersion >= input_schema_version_decisions;
     if (lanes && (input.track.laneCount == 0 || input.track.laneCount > 32))
         add(IssueCode::invalidTrack, "track.laneCount", "track lane count must be 1..32");
     if (!lanes && input.track.laneCount != 0)
@@ -280,6 +285,13 @@ ValidationResult validateInput(const RaceInput& input) {
         requireId(crew.frameTypeId, field + ".frameTypeId");
         requireId(crew.runningGearTypeId, field + ".runningGearTypeId");
         requireId(crew.harnessTypeId, field + ".harnessTypeId");
+        const bool planSet = crew.plan.pace != RacePlan{}.pace || crew.plan.risk != RacePlan{}.risk;
+        if (!decisionsSchema && planSet)
+            add(IssueCode::invalidPlan, field + ".plan", "race plans need schema 4");
+        if (decisionsSchema && (!std::isfinite(crew.plan.pace) || crew.plan.pace < 0.0 || crew.plan.pace > 1.0))
+            add(IssueCode::invalidPlan, field + ".plan.pace", "pace must be 0..1");
+        if (decisionsSchema && (crew.plan.risk < -3 || crew.plan.risk > 3))
+            add(IssueCode::invalidPlan, field + ".plan.risk", "risk must be -3..+3");
         if (actorsSchema) {
             const std::tuple<const StableId&, ComponentKind, const char*> refs[] = {
                 {crew.frameTypeId, ComponentKind::frame, ".frameTypeId"},
@@ -298,6 +310,21 @@ ValidationResult validateInput(const RaceInput& input) {
     for (const auto& actor : input.characters)
         if (!actor.characterId.empty() && assigned.count(actor.characterId) == 0)
             add(IssueCode::characterUnassigned, "characters", "unassigned P0 character: " + actor.characterId);
+    if (!decisionsSchema && !input.relationships.empty())
+        add(IssueCode::invalidRelationship, "relationships", "relationships need schema 4");
+    std::set<std::pair<StableId, StableId>> pairs;
+    for (std::size_t i = 0; decisionsSchema && i < input.relationships.size(); ++i) {
+        const auto& r = input.relationships[i];
+        const auto field = indexed("relationships", i);
+        for (const auto* id : {&r.fromId, &r.toId})
+            if (actors.count(*id) == 0)
+                add(IssueCode::invalidRelationship, field + (id == &r.fromId ? ".fromId" : ".toId"), "character not found");
+        if (r.fromId == r.toId) add(IssueCode::invalidRelationship, field, "a character has no relationship to itself");
+        else if (!pairs.insert({r.fromId, r.toId}).second)
+            add(IssueCode::invalidRelationship, field, "relationship (from, to) is already given");
+        for (const auto& [value, name] : {std::pair{r.affection, ".affection"}, {r.trust, ".trust"}, {r.respect, ".respect"}})
+            if (value < -3 || value > 3) add(IssueCode::invalidRelationship, field + name, "must be -3..+3");
+    }
     return result;
 }
 

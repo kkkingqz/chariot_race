@@ -57,6 +57,20 @@ public:
             else fail(path + "/" + name, "expected a nonnegative integer in range");
         }
     }
+    void signedInt(const json& node, const std::string& path, const char* name, std::int32_t& out, bool required = true) {
+        if (const auto* v = field(node, path, name, required)) {
+            if (v->is_number_integer() && v->get<std::int64_t>() >= std::numeric_limits<std::int32_t>::min() &&
+                v->get<std::int64_t>() <= std::numeric_limits<std::int32_t>::max())
+                out = static_cast<std::int32_t>(v->get<std::int64_t>());
+            else fail(path + "/" + name, "expected an integer in range");
+        }
+    }
+    void boolean(const json& node, const std::string& path, const char* name, bool& out, bool required = true) {
+        if (const auto* v = field(node, path, name, required)) {
+            if (v->is_boolean()) out = v->get<bool>();
+            else fail(path + "/" + name, "expected true or false");
+        }
+    }
     void number(const json& node, const std::string& path, const char* name, double& out, bool required = true) {
         if (const auto* v = field(node, path, name, required)) {
             if (v->is_number()) out = v->get<double>();
@@ -133,9 +147,11 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
     RaceInput in;
     if (r.object(*doc, "", {"$comment", "schemaVersion", "raceId", "rulesetId", "rulesetVersion", "seed",
                             "tickDurationUs", "maxTicks", "category", "track", "characters", "crews",
-                            "componentTypes"})) {
+                            "componentTypes", "relationships"})) {
         const json& d = *doc;
         r.unsignedInt(d, "", "schemaVersion", in.schemaVersion);
+        const bool decisionsSchema = in.schemaVersion >= input_schema_version_decisions;
+        if (!decisionsSchema && d.contains("relationships")) r.fail("/relationships", "relationships is a schema 4 field");
         const bool actorsSchema = in.schemaVersion >= input_schema_version_actors;
         if (!actorsSchema && d.contains("componentTypes")) r.fail("/componentTypes", "componentTypes is a schema 3 field");
         r.string(d, "", "raceId", in.raceId);
@@ -228,7 +244,12 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
                 const auto& node = (*c)[i];
                 CrewEntry crew;
                 if (!r.object(node, path, {"crewId", "driverId", "horseIds", "startLane", "startRow", "frameTypeId",
-                                           "runningGearTypeId", "harnessTypeId", "controlMode"})) continue;
+                                           "runningGearTypeId", "harnessTypeId", "controlMode", "plan"})) continue;
+                if (!decisionsSchema && node.contains("plan")) r.fail(path + "/plan", "a schema 4 field");
+                if (const auto* p = r.field(node, path, "plan", false); p && r.object(*p, path + "/plan", {"pace", "risk"})) {
+                    r.number(*p, path + "/plan", "pace", crew.plan.pace, false);
+                    r.signedInt(*p, path + "/plan", "risk", crew.plan.risk, false);
+                }
                 r.string(node, path, "crewId", crew.crewId);
                 r.string(node, path, "driverId", crew.driverId);
                 if (const auto* h = r.field(node, path, "horseIds", true)) {
@@ -269,6 +290,21 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
                     }
                 }
                 in.componentTypes.push_back(std::move(type));
+            }
+        }
+        if (const auto* c = r.field(d, "", "relationships", false)) {
+            if (!c->is_array()) r.fail("/relationships", "expected an array");
+            else for (std::size_t i = 0; i < c->size(); ++i) {
+                const auto path = "/relationships/" + std::to_string(i);
+                const auto& node = (*c)[i];
+                Relationship rel;
+                if (!r.object(node, path, {"fromId", "toId", "affection", "trust", "respect"})) continue;
+                r.string(node, path, "fromId", rel.fromId);
+                r.string(node, path, "toId", rel.toId);
+                r.signedInt(node, path, "affection", rel.affection, false);
+                r.signedInt(node, path, "trust", rel.trust, false);
+                r.signedInt(node, path, "respect", rel.respect, false);
+                in.relationships.push_back(std::move(rel));
             }
         }
     }
@@ -427,6 +463,7 @@ std::string writeRaceInput(const RaceInput& in) {
         crew["runningGearTypeId"] = c.runningGearTypeId;
         crew["harnessTypeId"] = c.harnessTypeId;
         crew["controlMode"] = nameOf(controlModes, c.controlMode);
+        if (in.schemaVersion >= input_schema_version_decisions) crew["plan"] = {{"pace", c.plan.pace}, {"risk", c.plan.risk}};
         d["crews"].push_back(std::move(crew));
     }
     if (actorsSchema) {
@@ -437,6 +474,12 @@ std::string writeRaceInput(const RaceInput& in) {
             d["componentTypes"].push_back({{"typeId", type.typeId}, {"kind", nameOf(componentKinds, type.kind)},
                                            {"parameters", std::move(parameters)}});
         }
+    }
+    if (in.schemaVersion >= input_schema_version_decisions) {
+        d["relationships"] = ordered_json::array();
+        for (const auto& r : in.relationships)
+            d["relationships"].push_back({{"fromId", r.fromId}, {"toId", r.toId}, {"affection", r.affection},
+                                          {"trust", r.trust}, {"respect", r.respect}});
     }
     return dumpSafe(d, 2) + "\n";
 }
@@ -488,6 +531,220 @@ std::string writeEventLine(const RaceEvent& e) {
     if (!e.otherCrewId.empty()) d["otherCrewId"] = e.otherCrewId;
     if (e.incidentId != 0) d["incidentId"] = e.incidentId;
     if (e.type == EventType::contact) d["severityMps"] = e.severityMps;
+    if (!e.actorId.empty()) d["actorId"] = e.actorId;
+    return dumpSafe(d, -1);
+}
+
+Parsed<ActionCatalog> parseActionCatalog(std::string_view text) {
+    Parsed<ActionCatalog> result;
+    auto doc = parseText(text, result.issues);
+    if (!doc) return result;
+    Reader r;
+    ActionCatalog catalog;
+    catalog.actions.clear();
+    if (r.object(*doc, "", {"$comment", "kind", "schemaVersion", "catalogId", "version", "actions"})) {
+        const json& d = *doc;
+        std::string kind;
+        r.string(d, "", "kind", kind);
+        if (!kind.empty() && kind != "race-action-catalog") r.fail("/kind", "expected race-action-catalog");
+        std::uint32_t schema = 0;
+        r.unsignedInt(d, "", "schemaVersion", schema);
+        if (d.contains("schemaVersion") && schema != 1) r.fail("/schemaVersion", "supported catalogue schema is 1");
+        r.string(d, "", "catalogId", catalog.catalogId);
+        r.unsignedInt(d, "", "version", catalog.version);
+        if (const auto* a = r.field(d, "", "actions", true)) {
+            if (!a->is_array()) r.fail("/actions", "expected an array");
+            else for (std::size_t i = 0; i < a->size(); ++i) {
+                const auto path = "/actions/" + std::to_string(i);
+                const auto& node = (*a)[i];
+                ActionDefinition action;
+                if (!r.object(node, path, {"actionId", "actor", "base", "requirements", "factors", "traitBonus", "effects"})) continue;
+                r.string(node, path, "actionId", action.actionId);
+                std::string actor;
+                r.string(node, path, "actor", actor);
+                if (!actor.empty() && !enumFrom(actor, roles, action.actor)) r.fail(path + "/actor", "expected driver or horse");
+                r.number(node, path, "base", action.base, false);
+                if (const auto* q = r.field(node, path, "requirements", false)) {
+                    if (!q->is_array()) r.fail(path + "/requirements", "expected an array");
+                    else for (std::size_t j = 0; j < q->size(); ++j) {
+                        Requirement req{};
+                        if ((*q)[j].is_string() && requirementFrom((*q)[j].get<std::string>(), req)) action.requirements.push_back(req);
+                        else r.fail(path + "/requirements/" + std::to_string(j), "unknown requirement");
+                    }
+                }
+                if (const auto* f = r.field(node, path, "factors", false)) {
+                    if (!f->is_array()) r.fail(path + "/factors", "expected an array");
+                    else for (std::size_t j = 0; j < f->size(); ++j) {
+                        const auto fpath = path + "/factors/" + std::to_string(j);
+                        ActionFactor factor;
+                        if (!r.object((*f)[j], fpath, {"source", "key", "weight", "primary"})) continue;
+                        std::string source;
+                        r.string((*f)[j], fpath, "source", source);
+                        if (!source.empty() && !factorSourceFrom(source, factor.source)) r.fail(fpath + "/source", "unknown factor source");
+                        r.string((*f)[j], fpath, "key", factor.key);
+                        r.signedInt((*f)[j], fpath, "weight", factor.weight);
+                        r.boolean((*f)[j], fpath, "primary", factor.primary, false);
+                        action.factors.push_back(std::move(factor));
+                    }
+                }
+                if (const auto* t = r.field(node, path, "traitBonus", false)) {
+                    if (!t->is_object()) r.fail(path + "/traitBonus", "expected an object of numbers");
+                    else for (const auto& item : t->items()) {
+                        double bonus = 0.0;
+                        r.number(*t, path + "/traitBonus", item.key().c_str(), bonus);
+                        action.traitBonus[item.key()] = bonus;
+                    }
+                }
+                if (const auto* e = r.field(node, path, "effects", false)) {
+                    if (!e->is_array()) r.fail(path + "/effects", "expected an array");
+                    else for (std::size_t j = 0; j < e->size(); ++j) {
+                        const auto epath = path + "/effects/" + std::to_string(j);
+                        ActionEffect effect;
+                        if (!r.object((*e)[j], epath, {"kind", "value"})) continue;
+                        std::string k;
+                        r.string((*e)[j], epath, "kind", k);
+                        if (!k.empty() && !effectKindFrom(k, effect.kind)) r.fail(epath + "/kind", "unknown effect");
+                        r.number((*e)[j], epath, "value", effect.value, false);
+                        action.effects.push_back(effect);
+                    }
+                }
+                catalog.actions.push_back(std::move(action));
+            }
+        }
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) {
+        for (const auto& issue : validateCatalog(catalog)) result.issues.push_back({"/" + issue.field, issue.message});
+        if (result.issues.empty()) result.value = std::move(catalog);
+    }
+    return result;
+}
+
+std::string writeActionCatalog(const ActionCatalog& catalog) {
+    ordered_json d;
+    d["kind"] = "race-action-catalog";
+    d["schemaVersion"] = 1;
+    d["catalogId"] = catalog.catalogId;
+    d["version"] = catalog.version;
+    d["actions"] = ordered_json::array();
+    for (const auto& a : catalog.actions) {
+        ordered_json action;
+        action["actionId"] = a.actionId;
+        action["actor"] = nameOf(roles, a.actor);
+        action["base"] = a.base;
+        action["requirements"] = ordered_json::array();
+        for (const auto q : a.requirements) action["requirements"].push_back(std::string(toString(q)));
+        action["factors"] = ordered_json::array();
+        for (const auto& f : a.factors)
+            action["factors"].push_back({{"source", std::string(toString(f.source))}, {"key", f.key},
+                                         {"weight", f.weight}, {"primary", f.primary}});
+        if (!a.traitBonus.empty()) {
+            ordered_json traits = ordered_json::object();
+            for (const auto& [t, b] : a.traitBonus) traits[t] = b;
+            action["traitBonus"] = std::move(traits);
+        }
+        action["effects"] = ordered_json::array();
+        for (const auto& e : a.effects)
+            action["effects"].push_back({{"kind", std::string(toString(e.kind))}, {"value", e.value}});
+        d["actions"].push_back(std::move(action));
+    }
+    return dumpSafe(d, 2) + "\n";
+}
+
+Parsed<PlayerCommand> parseCommandLine(std::string_view line) {
+    Parsed<PlayerCommand> result;
+    auto doc = parseText(line, result.issues);
+    if (!doc) return result;
+    Reader r;
+    PlayerCommand command;
+    if (r.object(*doc, "", {"tick", "crewId", "kind", "value"})) {
+        r.unsignedInt(*doc, "", "tick", command.tick, false);
+        r.string(*doc, "", "crewId", command.crewId);
+        std::string kind;
+        r.string(*doc, "", "kind", kind);
+        if (kind == "action") command.kind = CommandKind::action;
+        else if (kind == "signal") command.kind = CommandKind::signal;
+        else if (!kind.empty()) r.fail("/kind", "expected action or signal");
+        r.string(*doc, "", "value", command.value);
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) result.value = std::move(command);
+    return result;
+}
+
+Parsed<std::vector<PlayerCommand>> parseCommands(std::string_view text) {
+    Parsed<std::vector<PlayerCommand>> result;
+    std::vector<PlayerCommand> commands;
+    std::size_t lineNo = 0, start = 0;
+    while (start <= text.size()) {
+        const auto end = text.find('\n', start);
+        const auto line = text.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+        ++lineNo;
+        if (line.find_first_not_of(" \t\r") != std::string_view::npos) {
+            auto parsed = parseCommandLine(line);
+            for (auto& issue : parsed.issues) result.issues.push_back({"line " + std::to_string(lineNo) + issue.path, issue.message});
+            if (parsed.ok()) commands.push_back(std::move(*parsed.value));
+        }
+        if (end == std::string_view::npos) break;
+        start = end + 1;
+    }
+    for (std::size_t i = 1; i < commands.size(); ++i)
+        if (commands[i].tick < commands[i - 1].tick)
+            result.issues.push_back({"line " + std::to_string(i + 1), "commands must be in tick order"});
+    if (result.issues.empty()) result.value = std::move(commands);
+    return result;
+}
+
+std::string writeCommandLine(const PlayerCommand& c) {
+    ordered_json d;
+    d["tick"] = c.tick;
+    d["crewId"] = c.crewId;
+    d["kind"] = std::string(toString(c.kind));
+    d["value"] = c.value;
+    return dumpSafe(d, -1);
+}
+
+namespace {
+ordered_json evaluationJson(const ActionEvaluation& e, bool withContributions) {
+    ordered_json d;
+    d["actionId"] = e.actionId;
+    d["available"] = e.available;
+    if (e.failed) d["failed"] = std::string(toString(*e.failed));
+    d["utility"] = e.utility;
+    d["probability"] = e.probability;
+    if (withContributions && !e.contributions.empty()) {
+        d["factors"] = ordered_json::array();
+        for (const auto& c : e.contributions)
+            d["factors"].push_back({{"source", c.source}, {"value", c.value}, {"contribution", c.contribution}});
+    }
+    return d;
+}
+} // namespace
+
+std::string writeTraceLine(const DecisionTrace& t) {
+    ordered_json d;
+    d["tick"] = t.tick;
+    d["crewId"] = t.crewId;
+    d["actorId"] = t.actorId;
+    d["actor"] = nameOf(roles, t.actor);
+    d["chosen"] = t.chosen;
+    d["byCommand"] = t.byCommand;
+    d["alternatives"] = ordered_json::array();
+    for (const auto& e : t.alternatives) d["alternatives"].push_back(evaluationJson(e, true));
+    return dumpSafe(d, -1);
+}
+
+std::string writePendingLine(const PendingDecision& p) {
+    ordered_json d;
+    d["kind"] = "decision";
+    d["tick"] = p.tick;
+    d["crewId"] = p.crewId;
+    d["options"] = ordered_json::array();
+    for (const auto& e : p.options) {
+        auto o = evaluationJson(e, false);
+        o.erase("probability");
+        d["options"].push_back(std::move(o));
+    }
     return dumpSafe(d, -1);
 }
 

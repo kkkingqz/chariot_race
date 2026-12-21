@@ -84,4 +84,30 @@ inline RaceInput actorsDemoInput(Category category = Category::one, unsigned cre
     return input;
 }
 
+// Schema 4 (decisions, ADR-0013): actors plus race plans and a few
+// relationships between drivers; varied temperaments and will.
+inline RaceInput decisionsDemoInput(Category category = Category::one, unsigned crewCount = 6) {
+    RaceInput input = actorsDemoInput(category, crewCount);
+    input.schemaVersion = input_schema_version_decisions;
+    input.raceId = "demo.oval.decisions";
+    for (auto& character : input.characters) {
+        const auto n = static_cast<std::uint32_t>(std::stoul(character.characterId.substr(character.characterId.find('.') + 1)));
+        character.attributes.temperament = 2 + (n + 3) % 4;
+        character.attributes.will = 2 + n % 3;
+        character.attributes.pride = 2 + (n + 1) % 3;
+    }
+    for (std::size_t i = 0; i < input.crews.size(); ++i) {
+        input.crews[i].plan.pace = 0.8 + 0.04 * static_cast<double>(i % 4);
+        input.crews[i].plan.risk = static_cast<std::int32_t>(i % 5) - 2;
+    }
+    for (std::size_t i = 0; i + 1 < input.crews.size(); ++i) {
+        const auto& a = input.crews[i].driverId;
+        const auto& b = input.crews[i + 1].driverId;
+        const auto v = static_cast<std::int32_t>(i % 7) - 3;
+        input.relationships.push_back({a, b, v, -v, 1});
+        input.relationships.push_back({b, a, -v, v, 0});
+    }
+    return input;
+}
+
 } // namespace chariot::race::fixtures

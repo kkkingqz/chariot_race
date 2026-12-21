@@ -65,7 +65,7 @@ int main() {
         in.track.sections[1].innerRadiusMeters = 30.0; in.track.sections[1].laneSpacingMeters = -200.0; });
     rejectedLanes("infinite outer lane", IssueCode::invalidTurnGeometry, [](auto& in){
         in.track.sections[1].laneSpacingMeters = 1e308; });
-    rejected("unsupported schema", IssueCode::unsupportedSchema, [](auto& in){ in.schemaVersion = 4; });
+    rejected("unsupported schema", IssueCode::unsupportedSchema, [](auto& in){ in.schemaVersion = 5; });
     // Schema 3 (actors and equipment, ADR-0012).
     check(validateInput(fixtures::actorsDemoInput()).ok(), "schema 3 actors fixture");
     check(validateInput(fixtures::actorsDemoInput(Category::four, 8)).ok(), "schema 3 four horses");
@@ -89,6 +89,24 @@ int main() {
     rejectedLanes("attributes in schema 2", IssueCode::invalidAttribute, [](auto& in){ in.characters[0].attributes.strength = 5; });
     rejectedLanes("component types in schema 2", IssueCode::invalidComponent, [](auto& in){
         in.componentTypes.push_back({"frame.light", ComponentKind::frame, {}}); });
+    // Schema 4 (decisions, ADR-0013).
+    check(validateInput(fixtures::decisionsDemoInput()).ok(), "schema 4 decisions fixture");
+    auto rejectedDecisions = [](const char* name, IssueCode code, auto change) {
+        auto input = fixtures::decisionsDemoInput();
+        change(input);
+        const auto result = validateInput(input);
+        check(std::any_of(result.issues.begin(), result.issues.end(), [&](const ValidationIssue& i) { return i.code == code; }), name);
+    };
+    rejectedDecisions("plan pace above 1", IssueCode::invalidPlan, [](auto& in){ in.crews[0].plan.pace = 1.2; });
+    rejectedDecisions("plan pace nan", IssueCode::invalidPlan, [](auto& in){ in.crews[0].plan.pace = std::numeric_limits<double>::quiet_NaN(); });
+    rejectedDecisions("plan risk 4", IssueCode::invalidPlan, [](auto& in){ in.crews[0].plan.risk = 4; });
+    rejectedDecisions("relationship to self", IssueCode::invalidRelationship, [](auto& in){ in.relationships[0].toId = in.relationships[0].fromId; });
+    rejectedDecisions("relationship unknown", IssueCode::invalidRelationship, [](auto& in){ in.relationships[0].toId = "nobody"; });
+    rejectedDecisions("relationship twice", IssueCode::invalidRelationship, [](auto& in){ in.relationships.push_back(in.relationships[0]); });
+    rejectedDecisions("relationship value", IssueCode::invalidRelationship, [](auto& in){ in.relationships[0].respect = -4; });
+    rejectedActors("plan in schema 3", IssueCode::invalidPlan, [](auto& in){ in.crews[0].plan.risk = 1; });
+    rejectedActors("relationships in schema 3", IssueCode::invalidRelationship, [](auto& in){
+        in.relationships.push_back({in.crews[0].driverId, in.crews[1].driverId, 1, 1, 1}); });
     rejected("empty race ID", IssueCode::missingId, [](auto& in){ in.raceId.clear(); });
     rejected("empty ruleset ID", IssueCode::missingId, [](auto& in){ in.rulesetId.clear(); });
     rejected("invalid rules version", IssueCode::invalidRulesVersion, [](auto& in){ in.rulesetVersion = 0; });

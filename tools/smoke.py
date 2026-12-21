@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CXX = shlex.split(os.environ.get("CXX", "c++"))
 FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-I", str(ROOT / "include")]
-CORE = ["validate", "rules", "random", "track_model", "kinematics", "checks", "formulas", "session"]
+CORE = ["validate", "actions", "rules", "random", "track_model", "kinematics", "checks", "formulas", "session"]
 
 
 def run(args, *, expected=0):
@@ -30,19 +30,23 @@ def main():
             obj = out / f"{name}.o"
             run(CXX + FLAGS + ["-c", ROOT / "src/core" / f"{name}.cpp", "-o", obj])
             objects.append(obj)
-        policies = out / "scripted.o"
-        run(CXX + FLAGS + ["-c", ROOT / "src/policies/scripted.cpp", "-o", policies])
+        policy_objects = []
+        for name in ("scripted", "utility"):
+            obj = out / f"{name}.o"
+            run(CXX + FLAGS + ["-c", ROOT / "src/policies" / f"{name}.cpp", "-o", obj])
+            policy_objects.append(obj)
         adapter = out / "race_json.o"
         json_flags = ["-I", ROOT / "adapters/race_json/include", "-isystem", ROOT / "third_party"]
         run(CXX + FLAGS + json_flags + ["-c", ROOT / "adapters/race_json/src/race_json.cpp", "-o", adapter])
         fixtures = ["-I", ROOT / "fixtures"]
         run(CXX + FLAGS + fixtures + [ROOT / "tests/contracts_test.cpp", *objects, "-o", out / "contracts"])
-        run(CXX + FLAGS + fixtures + [ROOT / "tests/session_test.cpp", *objects, policies, "-o", out / "session"])
+        run(CXX + FLAGS + fixtures + [ROOT / "tests/session_test.cpp", *objects, *policy_objects, "-o", out / "session"])
+        run(CXX + FLAGS + fixtures + [ROOT / "tests/decisions_test.cpp", *objects, *policy_objects, "-o", out / "decisions"])
         run(CXX + FLAGS + fixtures + json_flags + [f"-DCHARIOT_SOURCE_DIR=\"{ROOT}\"", ROOT / "tests/json_test.cpp",
-            adapter, policies, *objects, "-o", out / "json"])
-        run(CXX + FLAGS + fixtures + json_flags + [ROOT / "apps/race_cli/main.cpp", adapter, policies, *objects,
+            adapter, *policy_objects, *objects, "-o", out / "json"])
+        run(CXX + FLAGS + fixtures + json_flags + [ROOT / "apps/race_cli/main.cpp", adapter, *policy_objects, *objects,
             "-o", out / "race-cli"])
-        for test in ("contracts", "session", "json"):
+        for test in ("contracts", "session", "decisions", "json"):
             run([out / test])
         cli = out / "race-cli"
         run([cli, "--help"])
@@ -50,6 +54,9 @@ def main():
         run([cli, "validate", ROOT / "fixtures/lanes/oval_v2.json"])
         run([cli, "run", ROOT / "fixtures/lanes/oval_v2.json", "--rules", ROOT / "fixtures/rules/baseline.json",
              "--script", ROOT / "fixtures/lanes/oval_script.json", "--out", out / "outcome.json"])
+        run([cli, "run", ROOT / "fixtures/lanes/oval_v4_player.json", "--rules", ROOT / "fixtures/rules/baseline.json",
+             "--policy", "utility", "--commands", ROOT / "fixtures/lanes/oval_v4_player_journal.jsonl",
+             "--out", out / "outcome_p4.json"])
         run([cli, "run"], expected=2)
     print("Native smoke passed (CMake not exercised).")
 

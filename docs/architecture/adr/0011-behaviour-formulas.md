@@ -21,5 +21,7 @@ The formula-tuning stage replaces `BaselineFormulas` or its settings without tou
 ## Contract/version impact
 Public API: `formulas.hpp`, `SessionPorts`, `RaceSession::create(input, rules, ports)`. Ruleset fields removed: laneChangeFailSpeedFactor, sideContactSeverityMps, contactSpeedFactorHitter, contactSpeedFactorHit, controlLossSpeedFactor.
 
+P4 (ADR-0013) adds RaceStateStart, RaceStateUpdate and CrewDynamics to the same port.
+
 ## Verification and open questions
 Tests: a different ControlLossSpeed setting changes how far a crew without control slows; all earlier scenarios unchanged with the baseline.

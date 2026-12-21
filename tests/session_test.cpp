@@ -23,6 +23,15 @@
 using namespace chariot::race;
 
 namespace {
+
+SessionPorts portsOf(std::shared_ptr<const ICrewPolicy> policy, std::shared_ptr<const IRaceChecks> checks,
+                     std::shared_ptr<const IRaceFormulas> formulas) {
+    SessionPorts ports;
+    ports.policy = std::move(policy);
+    ports.checks = std::move(checks);
+    ports.formulas = std::move(formulas);
+    return ports;
+}
 int failures = 0;
 int checks = 0;
 
@@ -1076,7 +1085,7 @@ void slideAndRegain() {
     settings.controlLossFromSeverityMps = 0.0;
     settings.wreckFromSeverityMps = 1e9;
     auto created = RaceSession::create(sideBySide(0, 1, 400.0), {},
-                                       SessionPorts{std::make_shared<OnceForced>(), std::make_shared<StubRaceChecks>(settings), nullptr});
+                                       portsOf(std::make_shared<OnceForced>(), std::make_shared<StubRaceChecks>(settings), nullptr));
     auto s = std::move(created.session);
     if (!s) { check(false, "slide session"); return; }
     runToEnd(*s);
@@ -1097,8 +1106,8 @@ void slideAndRegain() {
     auto dodge = settings;
     dodge.slideContact = false;
     auto withSlides = [&](StubCheckSettings c) {
-        auto r = RaceSession::create(three, {}, SessionPorts{std::make_shared<OnceForced>(),
-                                                             std::make_shared<StubRaceChecks>(c), nullptr});
+        auto r = RaceSession::create(three, {}, portsOf(std::make_shared<OnceForced>(),
+                                                             std::make_shared<StubRaceChecks>(c), nullptr));
         if (r.session) runToEnd(*r.session);
         return std::move(r.session);
     };
@@ -1126,8 +1135,8 @@ void formulasArePorts() {
         FormulaSettings f;
         f.controlLossKeep = keep;
         auto r = RaceSession::create(sideBySide(0, 1, 400.0), {},
-                                     SessionPorts{pace(forced), std::make_shared<StubRaceChecks>(settings),
-                                                  std::make_shared<BaselineFormulas>(f)});
+                                     portsOf(pace(forced), std::make_shared<StubRaceChecks>(settings),
+                                                  std::make_shared<BaselineFormulas>(f)));
         double low = 1e9;
         if (!r.session) return low;
         for (int k = 0; k < 40; ++k) {
@@ -1331,7 +1340,7 @@ void regainIntoTakenLane() {
     };
     auto three = straightTrack(3, 3, 500.0);
     for (int k = 0; k < 3; ++k) { three.crews[k].startLane = static_cast<std::uint32_t>(k); three.crews[k].startRow = 0; }
-    auto created = RaceSession::create(three, {}, SessionPorts{std::make_shared<Squeeze>(), std::make_shared<Inward>(), nullptr});
+    auto created = RaceSession::create(three, {}, portsOf(std::make_shared<Squeeze>(), std::make_shared<Inward>(), nullptr));
     auto s = std::move(created.session);
     if (!s) { check(false, "squeeze session"); return; }
     const double length = crewLength(Ruleset{}, Category::one);
