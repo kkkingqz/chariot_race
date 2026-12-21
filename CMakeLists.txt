@@ -95,6 +95,9 @@ if(BUILD_TESTING)
         add_test(NAME cli-run-file COMMAND race-cli run ${FX}/lanes/oval_v2.json
                  --rules ${FX}/rules/baseline.json --script ${FX}/lanes/oval_script.json)
         add_test(NAME cli-run-demo COMMAND race-cli run-demo)
+        add_test(NAME cli-validate-actors-file COMMAND race-cli validate ${FX}/lanes/oval_v3.json)
+        add_test(NAME cli-run-actors-file COMMAND race-cli run ${FX}/lanes/oval_v3.json
+                 --rules ${FX}/rules/baseline.json --script ${FX}/lanes/oval_script.json)
         set(EXPECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_exit.cmake)
         add_test(NAME cli-unsupported COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:race-cli>;run"
                  -DEXPECTED=2 -P ${EXPECT})

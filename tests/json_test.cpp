@@ -48,6 +48,25 @@ int main() {
         const auto again = json::parseRaceInput(json::writeRaceInput(*lanes.value));
         check(again.ok() && json::writeRaceInput(*again.value) == json::writeRaceInput(*lanes.value), "round trip is stable");
     }
+    const auto actors = json::parseRaceInput(readFixture("lanes/oval_v3.json"));
+    check(actors.ok(), "schema 3 fixture parses");
+    if (actors.ok()) {
+        check(json::writeRaceInput(*actors.value) == json::writeRaceInput(fixtures::actorsDemoInput()),
+              "schema 3 fixture file equals typed fixture");
+        check(validateInput(*actors.value).ok(), "schema 3 fixture validates");
+        const auto again = json::parseRaceInput(json::writeRaceInput(*actors.value));
+        check(again.ok() && json::writeRaceInput(*again.value) == json::writeRaceInput(*actors.value),
+              "schema 3 round trip is stable");
+    }
+    auto badAttribute = readFixture("lanes/oval_v3.json");
+    badAttribute.replace(badAttribute.find("\"agility\""), 9, "\"agilty\"");
+    check(rejectsAt(json::parseRaceInput(badAttribute), "/characters/0/attributes/agilty"), "unknown attribute rejected");
+    auto badKind = readFixture("lanes/oval_v3.json");
+    badKind.replace(badKind.find("\"running_gear\""), 14, "\"wheels\"");
+    check(!json::parseRaceInput(badKind).ok(), "unknown component kind rejected");
+    auto badParameter = readFixture("lanes/oval_v3.json");
+    badParameter.replace(badParameter.find("\"massKg\": 130.0"), 15, "\"massKg\": \"x\"");
+    check(!json::parseRaceInput(badParameter).ok(), "non-numeric component parameter rejected");
     const auto p0 = json::parseRaceInput(readFixture("minimal_race_input.json"));
     check(p0.ok() && json::writeRaceInput(*p0.value) == json::writeRaceInput(fixtures::demoInput()),
           "P0 JSON example equals the P0 typed fixture");

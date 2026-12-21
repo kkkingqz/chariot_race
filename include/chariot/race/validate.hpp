@@ -31,7 +31,10 @@ enum class IssueCode {
     invalidStartRow,
     invalidRuleset,
     invalidPolicy,
-    rulesetMismatch
+    rulesetMismatch,
+    invalidAttribute,
+    invalidComponent,
+    unknownComponentType
 };
 
 struct ValidationIssue {

@@ -160,6 +160,33 @@ CreateResult RaceSession::create(RaceInput input, Ruleset rules, SessionPorts po
     if (!result.issues.empty()) return result;
 
     std::unique_ptr<RaceSession> session(new RaceSession(std::move(input), std::move(rules), std::move(ports)));
+    // Actors and equipment (P3): every character as a formula profile; component
+    // types from schema 3, or baseline equipment before it.
+    for (const auto& character : session->input_.characters) {
+        Actor actor;
+        actor.characterId = character.characterId;
+        actor.profile.role = character.role;
+        actor.profile.attributes = character.attributes;
+        actor.profile.skills = character.skills;
+        actor.profile.traits = character.traits;
+        actor.profile.stamina = character.currentStamina;
+        actor.profile.maxStamina = character.maxStamina;
+        session->actors_.push_back(std::move(actor));
+    }
+    std::sort(session->actors_.begin(), session->actors_.end(),
+              [](const Actor& a, const Actor& b) { return a.characterId < b.characterId; });
+    auto actorIndex = [&](const StableId& id) {
+        const auto it = std::lower_bound(session->actors_.begin(), session->actors_.end(), id,
+                                         [](const Actor& a, const StableId& key) { return a.characterId < key; });
+        return static_cast<std::size_t>(it - session->actors_.begin());
+    };
+    auto component = [&](const StableId& typeId, ComponentKind kind) {
+        ComponentProfile profile;
+        profile.kind = kind;
+        for (const auto& type : session->input_.componentTypes)
+            if (type.typeId == typeId) profile.parameters = type.parameters;
+        return profile;
+    };
     const double length = crewLength(session->rules_, session->input_.category);
     const auto& track = session->track_;
     std::vector<std::size_t> order(session->input_.crews.size());
@@ -172,6 +199,11 @@ CreateResult RaceSession::create(RaceInput input, Ruleset rules, SessionPorts po
         Crew crew;
         crew.crewId = entry.crewId;
         crew.category = session->input_.category;
+        crew.driver = actorIndex(entry.driverId);
+        for (const auto& horse : entry.horseIds) crew.horses.push_back(actorIndex(horse));
+        crew.frame = component(entry.frameTypeId, ComponentKind::frame);
+        crew.runningGear = component(entry.runningGearTypeId, ComponentKind::running_gear);
+        crew.harness = component(entry.harnessTypeId, ComponentKind::harness);
         crew.lane = entry.startLane;
         crew.length = length;
         const double behind = entry.startRow * (length + session->rules_.startRowGapMeters);
@@ -430,6 +462,8 @@ void RaceSession::contact(std::size_t hitter, std::size_t hit, ContactKind kind,
     event.incidentId = incident;
     event.severityMps = severity;
     emit(event);
+    if (!a.wreck) wearComponents(a, kind, true, severity);
+    if (!b.wreck) wearComponents(b, kind, false, severity);
     if (a.status == CrewStatus::racing)
         a.speed = std::clamp(formulas_->contactSpeed({kind, true, a.speed, severity}), 0.0, a.speed);
     if (b.status == CrewStatus::racing)
@@ -766,15 +800,23 @@ double RaceSession::targetSpeed(const Crew& crew, bool* heldBack) const {
     }
     // While changing lanes the stricter corner limit of the two lanes applies.
     auto limitOn = [&](std::size_t section) {
-        double limit = cornerSpeedLimit(track_.turnRadius(section, crew.lane), rules_.cornerLateralAccelMps2);
-        if (crew.toLane)
-            limit = std::min(limit, cornerSpeedLimit(track_.turnRadius(section, *crew.toLane), rules_.cornerLateralAccelMps2));
+        auto corner = [&](std::uint32_t lane) {
+            const double radius = track_.turnRadius(section, lane);
+            CornerSpeedInput input;
+            input.radiusMeters = radius > 0.0 ? radius : std::numeric_limits<double>::infinity();
+            input.lateralAccelMps2 = rules_.cornerLateralAccelMps2;
+            input.handling = crew.capability.handling;
+            const double v = formulas_->cornerSpeed(input);
+            return std::isnan(v) ? 0.0 : std::max(0.0, v);
+        };
+        double limit = corner(crew.lane);
+        if (crew.toLane) limit = std::min(limit, corner(*crew.toLane));
         return limit;
     };
     auto closes = [&](std::size_t section) {
         return !track_.laneOpen(section, crew.lane) || (crew.toLane && !track_.laneOpen(section, *crew.toLane));
     };
-    double v = std::min(crew.intentSpeed, rules_.maxSpeedMps);
+    double v = std::min({crew.intentSpeed, rules_.maxSpeedMps, crew.capability.topSpeedMps});
     v = std::min(v, limitOn(crew.section));
     double distance = (1.0 - crew.fraction) * effectiveLength(crew, crew.section);
     const double horizon = rules_.maxSpeedMps * rules_.maxSpeedMps / (2.0 * rules_.brakingMps2) +
@@ -875,6 +917,8 @@ void RaceSession::tick() {
                 emit(EventType::section_entered, 0, crew.crewId, track_.section(crew.section).sectionId, 0);
     }
 
+    refreshCapabilities();
+
     // Stage 1: overlaps left by lane changes and slides in the committed state.
     sideTouching_.clear();
     resolveSideContacts(t0Us);
@@ -954,7 +998,7 @@ void RaceSession::tick() {
         if (crew.status != CrewStatus::racing) continue;
         auto& plan = plans[i];
         plan.target = targetSpeed(crew, &plan.heldBack);
-        plan.motion = integrateTick(crew.speed, plan.target, rules_.accelerationMps2, rules_.brakingMps2, dt);
+        plan.motion = integrateTick(crew.speed, plan.target, crew.capability.accelerationMps2, rules_.brakingMps2, dt);
         plan.distance = plan.motion.distanceMeters;
         plan.endSpeed = plan.motion.endSpeedMps;
         plan.leaderMove = plan.distance;
@@ -1083,7 +1127,7 @@ void RaceSession::tick() {
             double seconds = dt;
             if (plan.capped) {
                 seconds = plan.distance > 0.0 ? dt * std::min(1.0, covered / plan.distance) : dt;
-            } else if (const auto t = timeToCover(crew.speed, plan.target, rules_.accelerationMps2,
+            } else if (const auto t = timeToCover(crew.speed, plan.target, crew.capability.accelerationMps2,
                                                   rules_.brakingMps2, dt, covered)) {
                 seconds = *t;
             }
@@ -1126,6 +1170,7 @@ void RaceSession::tick() {
             crew.decisionDue = true;
             fact(EventType::section_entered, atUs, crew.crewId, track_.section(crew.section).sectionId, crew.lap);
         }
+        spendStamina(crew, crew.speed, plan.endSpeed, plan.distance, dt);
         crew.speed = crew.status == CrewStatus::finished ? 0.0 : plan.endSpeed;
         crew.wasBlocked = crew.blocked;
         crew.blocked = plan.capped || plan.heldBack;
@@ -1235,6 +1280,66 @@ void RaceSession::tick() {
     tick_ += 1;
 }
 
+// CrewCapability (P3) from the actors' state at the start of the tick.
+void RaceSession::refreshCapabilities() {
+    for (auto& crew : crews_) {
+        if (crew.status != CrewStatus::racing) continue;
+        CrewCapabilityInput input;
+        input.category = crew.category;
+        for (const auto h : crew.horses) {
+            HorseCapabilityInput horse;
+            horse.horse = &actors_[h].profile;
+            horse.baseTopSpeedMps = rules_.maxSpeedMps;
+            horse.baseAccelerationMps2 = rules_.accelerationMps2;
+            input.horses.push_back(formulas_->horseCapability(horse));
+            input.horseProfiles.push_back(&actors_[h].profile);
+        }
+        input.driver = &actors_[crew.driver].profile;
+        input.frame = &crew.frame;
+        input.runningGear = &crew.runningGear;
+        input.harness = &crew.harness;
+        auto capability = formulas_->crewCapability(input);
+        // Safe ranges: speed within the hard guard, a small positive acceleration
+        // so that a crew can always move off, handling positive.
+        auto finite = [](double v, double fallback) { return std::isfinite(v) ? v : fallback; };
+        capability.topSpeedMps = std::clamp(finite(capability.topSpeedMps, 0.0), 0.0, rules_.maxSpeedMps * 2.0);
+        capability.accelerationMps2 = std::clamp(finite(capability.accelerationMps2, 0.1), 0.1, rules_.brakingMps2 * 4.0);
+        capability.handling = std::clamp(finite(capability.handling, 1.0), 0.05, 4.0);
+        capability.coordination = std::clamp(finite(capability.coordination, 1.0), 0.0, 1.0);
+        crew.capability = capability;
+    }
+}
+
+// StaminaUse (P3): from the actual motion of the tick, for the driver and each horse.
+void RaceSession::spendStamina(Crew& crew, double startSpeed, double endSpeed, double distance, double seconds) {
+    for (std::size_t m = 0; m <= crew.horses.size(); ++m) {
+        auto& profile = actors_[m == 0 ? crew.driver : crew.horses[m - 1]].profile;
+        StaminaUseInput input;
+        input.actor = &profile;
+        input.startSpeedMps = startSpeed;
+        input.endSpeedMps = endSpeed;
+        input.distanceMeters = distance;
+        input.seconds = seconds;
+        input.crewTopSpeedMps = crew.capability.topSpeedMps;
+        input.horsesInCrew = static_cast<std::uint32_t>(crew.horses.size());
+        const double used = formulas_->staminaUse(input);
+        if (std::isfinite(used)) profile.stamina = std::clamp(profile.stamina - std::max(0.0, used), 0.0, profile.maxStamina);
+    }
+}
+
+// ComponentWear (P3): each component of a crew in a contact.
+void RaceSession::wearComponents(Crew& crew, ContactKind kind, bool ranIn, double severity) {
+    for (auto* component : {&crew.frame, &crew.runningGear, &crew.harness}) {
+        ComponentWearInput input;
+        input.component = component;
+        input.contact = kind;
+        input.ranIn = ranIn;
+        input.severityMps = severity;
+        const double next = formulas_->componentWear(input);
+        if (std::isfinite(next)) component->condition = std::clamp(next, 0.0, component->condition);
+    }
+}
+
 void RaceSession::classify() {
     std::vector<Crew*> finished;
     for (auto& crew : crews_)
@@ -1280,6 +1385,19 @@ RaceView RaceSession::view() const {
         c.blocked = crew.blocked;
         c.finishTimeUs = crew.finishTimeUs;
         c.place = crew.place;
+        c.topSpeedMps = crew.capability.topSpeedMps;
+        c.accelerationMps2 = crew.capability.accelerationMps2;
+        c.handling = crew.capability.handling;
+        c.coordination = crew.capability.coordination;
+        auto actorView = [&](std::size_t index) {
+            const auto& a = actors_[index];
+            return ActorView{a.characterId, a.profile.role, a.profile.stamina, a.profile.maxStamina};
+        };
+        c.actors.push_back(actorView(crew.driver));
+        for (const auto h : crew.horses) c.actors.push_back(actorView(h));
+        c.frameCondition = crew.frame.condition;
+        c.runningGearCondition = crew.runningGear.condition;
+        c.harnessCondition = crew.harness.condition;
         view.crews.push_back(std::move(c));
     }
     return view;
@@ -1324,6 +1442,16 @@ std::uint64_t RaceSession::digest() const {
         d.add(static_cast<std::uint64_t>(crew.decisionDue));
         d.add(static_cast<std::uint64_t>(crew.blocked));
         d.add(static_cast<std::uint64_t>(crew.wasBlocked));
+        d.add(crew.frame.condition);
+        d.add(crew.runningGear.condition);
+        d.add(crew.harness.condition);
+        d.add(crew.capability.topSpeedMps);
+        d.add(crew.capability.accelerationMps2);
+        d.add(crew.capability.handling);
+    }
+    for (const auto& actor : actors_) {
+        d.add(actor.characterId);
+        d.add(actor.profile.stamina);
     }
     d.add(static_cast<std::uint64_t>(events_.size()));
     for (const auto& e : events_) {
@@ -1379,7 +1507,7 @@ std::optional<RaceOutcome> RaceSession::outcome() const {
                   if (pa != pb) return pa < pb;
                   return a.crewId < b.crewId;
               });
-    for (const auto& actor : input_.characters) out.actors.push_back({actor.characterId, actor.currentStamina});
+    for (const auto& actor : actors_) out.actors.push_back({actor.characterId, actor.profile.stamina});
     std::sort(out.actors.begin(), out.actors.end(),
               [](const ActorFinal& a, const ActorFinal& b) { return a.characterId < b.characterId; });
     return out;

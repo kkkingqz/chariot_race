@@ -56,6 +56,13 @@ struct RaceEvent {
     double severityMps{};           // contact: relative speed plus side term.
 };
 
+struct ActorView {
+    StableId characterId;
+    ActorRole role{ActorRole::horse};
+    double stamina{};
+    double maxStamina{};
+};
+
 struct CrewView {
     StableId crewId;
     CrewStatus status{CrewStatus::racing};
@@ -74,6 +81,15 @@ struct CrewView {
     bool blocked{};                 // Held back or slowed by a crew ahead in its lane this tick.
     std::optional<std::int64_t> finishTimeUs;
     std::optional<std::uint32_t> place;  // Only once the race is completed.
+    // P3 performance: what the crew can do this tick (CrewCapability formula).
+    double topSpeedMps{};
+    double accelerationMps2{};
+    double handling{};
+    double coordination{};
+    std::vector<ActorView> actors;  // Driver first, then horses in crew order.
+    double frameCondition{1.0};     // 1 = as new.
+    double runningGearCondition{1.0};
+    double harnessCondition{1.0};
 };
 
 struct RaceView {
@@ -161,6 +177,12 @@ private:
     struct Crew {
         StableId crewId;
         Category category{Category::one};
+        std::size_t driver{};                  // Index into actors_.
+        std::vector<std::size_t> horses;       // Indices into actors_, crew order.
+        ComponentProfile frame;
+        ComponentProfile runningGear;
+        ComponentProfile harness;
+        CrewCapability capability;             // Refreshed at the start of each tick.
         std::int32_t lap{};
         std::size_t section{};
         double fraction{};
@@ -197,6 +219,9 @@ private:
     void emit(EventType type, std::int64_t timeUs, const StableId& crewId,
               const StableId& sectionId, std::int32_t lap);
     void classify();
+    void refreshCapabilities();
+    void spendStamina(Crew& crew, double startSpeed, double endSpeed, double distance, double seconds);
+    void wearComponents(Crew& crew, ContactKind kind, bool ranIn, double severity);
     void startLaneChanges(std::int64_t t0Us);
     void resolveSideContacts(std::int64_t t0Us);
     void resolveMerge(std::size_t a, std::size_t b, std::int64_t t0Us);
@@ -237,6 +262,11 @@ private:
     std::shared_ptr<const IRaceFormulas> formulas_;
     TrackModel track_;
     std::vector<Crew> crews_;  // Sorted by crewId.
+    struct Actor {
+        StableId characterId;
+        ActorProfile profile;
+    };
+    std::vector<Actor> actors_;  // Sorted by characterId.
     std::vector<RaceEvent> events_;
     std::uint64_t tick_{};
     std::uint64_t incidents_{};

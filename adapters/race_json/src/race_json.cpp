@@ -75,6 +75,8 @@ bool enumFrom(const std::string& text, std::initializer_list<std::pair<const cha
 const std::initializer_list<std::pair<const char*, SectionKind>> sectionKinds = {
     {"straight", SectionKind::straight}, {"turn", SectionKind::turn}, {"rough", SectionKind::rough},
     {"obstacle", SectionKind::obstacle}, {"narrow", SectionKind::narrow}};
+const std::initializer_list<std::pair<const char*, ComponentKind>> componentKinds = {
+    {"frame", ComponentKind::frame}, {"running_gear", ComponentKind::running_gear}, {"harness", ComponentKind::harness}};
 const std::initializer_list<std::pair<const char*, ActorRole>> roles = {
     {"driver", ActorRole::driver}, {"horse", ActorRole::horse}};
 const std::initializer_list<std::pair<const char*, ControlMode>> controlModes = {
@@ -130,7 +132,8 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
     Reader r;
     RaceInput in;
     if (r.object(*doc, "", {"$comment", "schemaVersion", "raceId", "rulesetId", "rulesetVersion", "seed",
-                            "tickDurationUs", "maxTicks", "category", "track", "characters", "crews"})) {
+                            "tickDurationUs", "maxTicks", "category", "track", "characters", "crews",
+                            "componentTypes"})) {
         const json& d = *doc;
         r.unsignedInt(d, "", "schemaVersion", in.schemaVersion);
         r.string(d, "", "raceId", in.raceId);
@@ -174,13 +177,42 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
                 const auto path = "/characters/" + std::to_string(i);
                 const auto& node = (*c)[i];
                 CharacterSnapshot actor;
-                if (!r.object(node, path, {"characterId", "role", "currentStamina", "maxStamina"})) continue;
+                if (!r.object(node, path, {"characterId", "role", "currentStamina", "maxStamina", "attributes",
+                                           "skills", "traits"})) continue;
                 r.string(node, path, "characterId", actor.characterId);
                 std::string role;
                 r.string(node, path, "role", role);
                 if (!role.empty() && !enumFrom(role, roles, actor.role)) r.fail(path + "/role", "unknown role");
                 r.number(node, path, "currentStamina", actor.currentStamina);
                 r.number(node, path, "maxStamina", actor.maxStamina);
+                if (const auto* a = r.field(node, path, "attributes", false)) {
+                    const auto apath = path + "/attributes";
+                    if (r.object(*a, apath, {"strength", "agility", "endurance", "temperament", "intelligence", "pride", "will"})) {
+                        auto& t = actor.attributes;
+                        r.unsignedInt(*a, apath, "strength", t.strength, false);
+                        r.unsignedInt(*a, apath, "agility", t.agility, false);
+                        r.unsignedInt(*a, apath, "endurance", t.endurance, false);
+                        r.unsignedInt(*a, apath, "temperament", t.temperament, false);
+                        r.unsignedInt(*a, apath, "intelligence", t.intelligence, false);
+                        r.unsignedInt(*a, apath, "pride", t.pride, false);
+                        r.unsignedInt(*a, apath, "will", t.will, false);
+                    }
+                }
+                if (const auto* k = r.field(node, path, "skills", false)) {
+                    if (!k->is_object()) r.fail(path + "/skills", "expected an object of skill levels");
+                    else for (const auto& item : k->items()) {
+                        std::uint32_t level = 0;
+                        r.unsignedInt(*k, path + "/skills", item.key().c_str(), level);
+                        actor.skills[item.key()] = level;
+                    }
+                }
+                if (const auto* t = r.field(node, path, "traits", false)) {
+                    if (!t->is_array()) r.fail(path + "/traits", "expected an array");
+                    else for (std::size_t j = 0; j < t->size(); ++j) {
+                        if ((*t)[j].is_string()) actor.traits.push_back((*t)[j].get<std::string>());
+                        else r.fail(path + "/traits/" + std::to_string(j), "expected a string");
+                    }
+                }
                 in.characters.push_back(std::move(actor));
             }
         }
@@ -210,6 +242,28 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
                 r.string(node, path, "controlMode", mode);
                 if (!mode.empty() && !enumFrom(mode, controlModes, crew.controlMode)) r.fail(path + "/controlMode", "unknown control mode");
                 in.crews.push_back(std::move(crew));
+            }
+        }
+        if (const auto* c = r.field(d, "", "componentTypes", false)) {
+            if (!c->is_array()) r.fail("/componentTypes", "expected an array");
+            else for (std::size_t i = 0; i < c->size(); ++i) {
+                const auto path = "/componentTypes/" + std::to_string(i);
+                const auto& node = (*c)[i];
+                ComponentType type;
+                if (!r.object(node, path, {"typeId", "kind", "parameters"})) continue;
+                r.string(node, path, "typeId", type.typeId);
+                std::string kind;
+                r.string(node, path, "kind", kind);
+                if (!kind.empty() && !enumFrom(kind, componentKinds, type.kind)) r.fail(path + "/kind", "unknown component kind");
+                if (const auto* p = r.field(node, path, "parameters", false)) {
+                    if (!p->is_object()) r.fail(path + "/parameters", "expected an object of numbers");
+                    else for (const auto& item : p->items()) {
+                        double value = 0.0;
+                        r.number(*p, path + "/parameters", item.key().c_str(), value);
+                        type.parameters[item.key()] = value;
+                    }
+                }
+                in.componentTypes.push_back(std::move(type));
             }
         }
     }
@@ -337,9 +391,24 @@ std::string writeRaceInput(const RaceInput& in) {
     }
     d["track"] = std::move(track);
     d["characters"] = ordered_json::array();
-    for (const auto& a : in.characters)
-        d["characters"].push_back({{"characterId", a.characterId}, {"role", nameOf(roles, a.role)},
-                                   {"currentStamina", a.currentStamina}, {"maxStamina", a.maxStamina}});
+    const bool actorsSchema = in.schemaVersion >= input_schema_version_actors;
+    for (const auto& a : in.characters) {
+        ordered_json actor{{"characterId", a.characterId}, {"role", nameOf(roles, a.role)},
+                           {"currentStamina", a.currentStamina}, {"maxStamina", a.maxStamina}};
+        if (actorsSchema) {
+            const auto& t = a.attributes;
+            actor["attributes"] = {{"strength", t.strength}, {"agility", t.agility}, {"endurance", t.endurance},
+                                   {"temperament", t.temperament}, {"intelligence", t.intelligence},
+                                   {"pride", t.pride}, {"will", t.will}};
+            if (!a.skills.empty()) {
+                ordered_json skills = ordered_json::object();
+                for (const auto& [skill, level] : a.skills) skills[skill] = level;
+                actor["skills"] = std::move(skills);
+            }
+            if (!a.traits.empty()) actor["traits"] = a.traits;
+        }
+        d["characters"].push_back(std::move(actor));
+    }
     d["crews"] = ordered_json::array();
     for (const auto& c : in.crews) {
         ordered_json crew;
@@ -353,6 +422,15 @@ std::string writeRaceInput(const RaceInput& in) {
         crew["harnessTypeId"] = c.harnessTypeId;
         crew["controlMode"] = nameOf(controlModes, c.controlMode);
         d["crews"].push_back(std::move(crew));
+    }
+    if (actorsSchema) {
+        d["componentTypes"] = ordered_json::array();
+        for (const auto& type : in.componentTypes) {
+            ordered_json parameters = ordered_json::object();
+            for (const auto& [name, value] : type.parameters) parameters[name] = value;
+            d["componentTypes"].push_back({{"typeId", type.typeId}, {"kind", nameOf(componentKinds, type.kind)},
+                                           {"parameters", std::move(parameters)}});
+        }
     }
     return dumpSafe(d, 2) + "\n";
 }

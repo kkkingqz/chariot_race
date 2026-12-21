@@ -21,6 +21,11 @@ Implemented: typed inputs schema 1 and 2 and validation (contracts.hpp, validate
 - Narrow sections: a lane closed ahead is braked for (stop and wait for a gap) once NarrowingApproach says the driver reacts in time; a crew that enters a closed lane, also by a slide or a change, wrecks (reason `narrow`).
 - View adds `targetLane`, `laneChangeProgress`, `driftLane`, `controlLost`, `wreck`.
 
+## Implemented P3 (actors and performance, ADR-0012)
+- Schema 3 input: character attributes (strength, agility, endurance, temperament, intelligence, pride, will; 1..6), skills (ID -> 1..6), traits; component types (frame, running_gear, harness) with named parameters. Earlier schemas run with average actors and baseline equipment.
+- Each tick a crew's top speed, acceleration, handling and coordination come from the HorseCapability and CrewCapability formulas (weak link, fatigue, driver, equipment and its condition); the corner limit is the CornerSpeed formula. Stamina is spent per actor from the tick's actual motion (StaminaUse); contacts wear equipment (ComponentWear).
+- View per crew: `topSpeedMps`, `accelerationMps2`, `handling`, `coordination`, `actors` (Stamina of driver and horses), condition of frame, running gear and harness. Outcome `actors[].finalStamina` is the actual final Stamina.
+
 ## Schema 2 input (lane model, ADR-0007)
 Adds `track.laneCount` (1..32), per-section open `laneCount` (≤ track lanes), turn `innerRadiusMeters` and `laneSpacingMeters` (positive, turns only), and `crews[].startRow` (0..63). Start slots (row, lane) are unique; lane must be open in the first section; rows must fit on the lap (checked at create with the ruleset's crew length). Schema 1 stays valid.
 
