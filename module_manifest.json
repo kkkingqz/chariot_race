@@ -148,7 +148,9 @@
       "optional",
       "set",
       "string",
-      "string_view", "tuple",
+      "string_view",
+      "tuple",
+      "functional",
       "utility",
       "vector"
     ],

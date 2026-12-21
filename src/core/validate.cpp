@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace chariot::race {
@@ -62,6 +63,9 @@ std::string_view toString(IssueCode code) noexcept {
         case IssueCode::invalidRuleset: return "invalid_ruleset";
         case IssueCode::invalidPolicy: return "invalid_policy";
         case IssueCode::rulesetMismatch: return "ruleset_mismatch";
+        case IssueCode::invalidAttribute: return "invalid_attribute";
+        case IssueCode::invalidComponent: return "invalid_component";
+        case IssueCode::unknownComponentType: return "unknown_component_type";
     }
     return "unknown_issue";
 }
@@ -77,9 +81,10 @@ ValidationResult validateInput(const RaceInput& input) {
         }
     };
 
-    if (input.schemaVersion != input_schema_version && input.schemaVersion != input_schema_version_lanes)
-        add(IssueCode::unsupportedSchema, "schemaVersion", "supported input schema versions are 1 and 2");
-    const bool lanes = input.schemaVersion == input_schema_version_lanes;
+    if (input.schemaVersion < input_schema_version || input.schemaVersion > max_supported_input_schema)
+        add(IssueCode::unsupportedSchema, "schemaVersion", "supported input schema versions are 1, 2 and 3");
+    const bool lanes = input.schemaVersion >= input_schema_version_lanes;
+    const bool actorsSchema = input.schemaVersion >= input_schema_version_actors;
     if (lanes && (input.track.laneCount == 0 || input.track.laneCount > 32))
         add(IssueCode::invalidTrack, "track.laneCount", "track lane count must be 1..32");
     if (!lanes && input.track.laneCount != 0)
@@ -159,6 +164,48 @@ ValidationResult validateInput(const RaceInput& input) {
             actor.maxStamina <= 0.0 || actor.currentStamina < 0.0 ||
             actor.currentStamina > actor.maxStamina)
             add(IssueCode::invalidStamina, field, "require finite 0 <= currentStamina <= maxStamina, max > 0");
+        const CharacterAttributes average;
+        const auto& a = actor.attributes;
+        const bool attributesSet = a.strength != average.strength || a.agility != average.agility ||
+                                   a.endurance != average.endurance || a.temperament != average.temperament ||
+                                   a.intelligence != average.intelligence || a.pride != average.pride || a.will != average.will;
+        if (!actorsSchema && (attributesSet || !actor.skills.empty() || !actor.traits.empty())) {
+            add(IssueCode::invalidAttribute, field, "attributes, skills and traits are schema 3 fields");
+            continue;
+        }
+        const std::pair<const char*, std::uint32_t> values[] = {
+            {"strength", a.strength}, {"agility", a.agility}, {"endurance", a.endurance},
+            {"temperament", a.temperament}, {"intelligence", a.intelligence}, {"pride", a.pride}, {"will", a.will}};
+        for (const auto& [name, value] : values)
+            if (value < 1 || value > 6) add(IssueCode::invalidAttribute, field + ".attributes." + name, "must be 1..6");
+        for (const auto& [skill, level] : actor.skills) {
+            if (skill.empty()) add(IssueCode::missingId, field + ".skills", "skill ID must be nonempty");
+            else if (level < 1 || level > 6) add(IssueCode::invalidAttribute, field + ".skills." + skill, "must be 1..6");
+        }
+        std::set<StableId> traits;
+        for (std::size_t t = 0; t < actor.traits.size(); ++t) {
+            requireId(actor.traits[t], indexed(field + ".traits", t));
+            if (!actor.traits[t].empty() && !traits.insert(actor.traits[t]).second)
+                add(IssueCode::duplicateId, indexed(field + ".traits", t), "trait listed twice");
+        }
+    }
+
+    std::map<StableId, ComponentKind> componentTypes;
+    if (!actorsSchema && !input.componentTypes.empty())
+        add(IssueCode::invalidComponent, "componentTypes", "component types are a schema 3 field");
+    for (std::size_t i = 0; actorsSchema && i < input.componentTypes.size(); ++i) {
+        const auto& type = input.componentTypes[i];
+        const auto field = indexed("componentTypes", i);
+        requireId(type.typeId, field + ".typeId");
+        if (type.kind != ComponentKind::frame && type.kind != ComponentKind::running_gear && type.kind != ComponentKind::harness)
+            add(IssueCode::invalidComponent, field + ".kind", "unknown component kind");
+        if (!type.typeId.empty() && !componentTypes.emplace(type.typeId, type.kind).second)
+            add(IssueCode::duplicateId, field + ".typeId", "component type ID is already used");
+        for (const auto& [name, value] : type.parameters) {
+            if (name.empty()) add(IssueCode::invalidComponent, field + ".parameters", "parameter name must be nonempty");
+            else if (!std::isfinite(value) || value < 0.0 || value > 1e6)
+                add(IssueCode::invalidComponent, field + ".parameters." + name, "must be finite, 0..1000000");
+        }
     }
 
     if (input.crews.empty())
@@ -207,6 +254,20 @@ ValidationResult validateInput(const RaceInput& input) {
         requireId(crew.frameTypeId, field + ".frameTypeId");
         requireId(crew.runningGearTypeId, field + ".runningGearTypeId");
         requireId(crew.harnessTypeId, field + ".harnessTypeId");
+        if (actorsSchema) {
+            const std::tuple<const StableId&, ComponentKind, const char*> refs[] = {
+                {crew.frameTypeId, ComponentKind::frame, ".frameTypeId"},
+                {crew.runningGearTypeId, ComponentKind::running_gear, ".runningGearTypeId"},
+                {crew.harnessTypeId, ComponentKind::harness, ".harnessTypeId"}};
+            for (const auto& [id, kind, name] : refs) {
+                if (id.empty()) continue;
+                const auto it = componentTypes.find(id);
+                if (it == componentTypes.end())
+                    add(IssueCode::unknownComponentType, field + name, "component type not found");
+                else if (it->second != kind)
+                    add(IssueCode::unknownComponentType, field + name, "component type is of another kind");
+            }
+        }
     }
     for (const auto& actor : input.characters)
         if (!actor.characterId.empty() && assigned.count(actor.characterId) == 0)

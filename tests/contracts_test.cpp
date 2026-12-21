@@ -65,7 +65,27 @@ int main() {
         in.track.sections[1].innerRadiusMeters = 30.0; in.track.sections[1].laneSpacingMeters = -200.0; });
     rejectedLanes("infinite outer lane", IssueCode::invalidTurnGeometry, [](auto& in){
         in.track.sections[1].laneSpacingMeters = 1e308; });
-    rejected("unsupported schema", IssueCode::unsupportedSchema, [](auto& in){ in.schemaVersion = 3; });
+    rejected("unsupported schema", IssueCode::unsupportedSchema, [](auto& in){ in.schemaVersion = 4; });
+    // Schema 3 (actors and equipment, ADR-0012).
+    check(validateInput(fixtures::actorsDemoInput()).ok(), "schema 3 actors fixture");
+    check(validateInput(fixtures::actorsDemoInput(Category::four, 8)).ok(), "schema 3 four horses");
+    auto rejectedActors = [](const char* name, IssueCode code, auto change) {
+        auto input = fixtures::actorsDemoInput();
+        change(input);
+        const auto result = validateInput(input);
+        check(std::any_of(result.issues.begin(), result.issues.end(), [&](const ValidationIssue& i) { return i.code == code; }), name);
+    };
+    rejectedActors("attribute above 6", IssueCode::invalidAttribute, [](auto& in){ in.characters[0].attributes.will = 7; });
+    rejectedActors("attribute zero", IssueCode::invalidAttribute, [](auto& in){ in.characters[1].attributes.strength = 0; });
+    rejectedActors("skill above 6", IssueCode::invalidAttribute, [](auto& in){ in.characters[0].skills["driving"] = 9; });
+    rejectedActors("duplicate trait", IssueCode::duplicateId, [](auto& in){ in.characters[1].traits = {"t", "t"}; });
+    rejectedActors("unknown component type", IssueCode::unknownComponentType, [](auto& in){ in.crews[0].frameTypeId = "frame.none"; });
+    rejectedActors("component of another kind", IssueCode::unknownComponentType, [](auto& in){ in.crews[0].frameTypeId = "gear.standard"; });
+    rejectedActors("negative component parameter", IssueCode::invalidComponent, [](auto& in){ in.componentTypes[0].parameters["massKg"] = -1.0; });
+    rejectedActors("duplicate component type", IssueCode::duplicateId, [](auto& in){ in.componentTypes.push_back(in.componentTypes[0]); });
+    rejectedLanes("attributes in schema 2", IssueCode::invalidAttribute, [](auto& in){ in.characters[0].attributes.strength = 5; });
+    rejectedLanes("component types in schema 2", IssueCode::invalidComponent, [](auto& in){
+        in.componentTypes.push_back({"frame.light", ComponentKind::frame, {}}); });
     rejected("empty race ID", IssueCode::missingId, [](auto& in){ in.raceId.clear(); });
     rejected("empty ruleset ID", IssueCode::missingId, [](auto& in){ in.rulesetId.clear(); });
     rejected("invalid rules version", IssueCode::invalidRulesVersion, [](auto& in){ in.rulesetVersion = 0; });
@@ -93,7 +113,7 @@ int main() {
     rejected("unknown driver", IssueCode::unknownCharacter, [](auto& in){ in.crews[0].driverId = "not-found"; });
     rejected("wrong role", IssueCode::wrongRole, [](auto& in){ in.crews[0].driverId = in.crews[0].horseIds[0]; });
     rejected("reuse horse", IssueCode::characterReused, [](auto& in){ in.crews[1].horseIds[0] = in.crews[0].horseIds[0]; });
-    rejected("unassigned actor", IssueCode::characterUnassigned, [](auto& in){ in.characters.push_back({"unassigned", ActorRole::horse, 2, 3}); });
+    rejected("unassigned actor", IssueCode::characterUnassigned, [](auto& in){ in.characters.push_back({"unassigned", ActorRole::horse, 2, 3, {}, {}, {}}); });
     rejected("out of bounds lane", IssueCode::invalidStartLane, [](auto& in){ in.crews[0].startLane = 99; });
     rejected("occupied lane", IssueCode::occupiedStartLane, [](auto& in){ in.crews[1].startLane = in.crews[0].startLane; });
     rejected("empty equipment type", IssueCode::missingId, [](auto& in){ in.crews[0].frameTypeId.clear(); });

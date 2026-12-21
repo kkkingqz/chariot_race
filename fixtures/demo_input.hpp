@@ -29,10 +29,10 @@ inline RaceInput demoInput(Category category = Category::one) {
         crew.frameTypeId = "frame.demo";
         crew.runningGearTypeId = "gear.demo";
         crew.harnessTypeId = "harness.demo";
-        input.characters.push_back({crew.driverId, ActorRole::driver, 85.0, 100.0});
+        input.characters.push_back({crew.driverId, ActorRole::driver, 85.0, 100.0, {}, {}, {}});
         for (unsigned j = 0; j < horseCount; ++j) {
             auto horseId = "horse." + suffix + "." + std::to_string(j + 1);
-            input.characters.push_back({horseId, ActorRole::horse, 90.0, 110.0});
+            input.characters.push_back({horseId, ActorRole::horse, 90.0, 110.0, {}, {}, {}});
             crew.horseIds.push_back(std::move(horseId));
         }
         input.crews.push_back(std::move(crew));

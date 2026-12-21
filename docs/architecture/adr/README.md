@@ -10,6 +10,7 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0009 Random streams and numeric profile](0009-random-and-numbers.md)
 - [0010 Decision and check points on the track](0010-race-checks.md)
 - [0011 Behaviour formulas](0011-behaviour-formulas.md)
+- [0012 Actors, equipment and crew performance](0012-actors-and-performance.md)
 - [Template](template.md)
 
 Numbers 0005 and 0006 are reserved for the presentation boundary and the Flutter viewer host (visualization branch).

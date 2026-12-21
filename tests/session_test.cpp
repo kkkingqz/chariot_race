@@ -1139,6 +1139,168 @@ void formulasArePorts() {
     check(half < 1e9 && none < half && none < 0.5, "the ControlLossSpeed formula sets the speed without control");
 }
 
+// ---- P3: crew performance -------------------------------------------------
+
+// One crew alone on a straight of the given length (schema 3, average actors).
+RaceInput soloStraight(double length, Category category = Category::one) {
+    auto input = fixtures::actorsDemoInput(category, 1);
+    input.track.laps = 1;
+    input.track.laneCount = 1;
+    input.track.sections = {{"run", SectionKind::straight, length - 300.0, 1, 0.0, 0.0},
+                            {"last", SectionKind::straight, 300.0, 1, 0.0, 0.0}};
+    input.crews[0].startLane = 0;
+    input.maxTicks = 100000;
+    for (auto& c : input.characters) { c.attributes = {}; c.skills.clear(); c.traits.clear(); }
+    input.crews[0].frameTypeId = "frame.light";
+    return input;
+}
+
+struct SoloResult { double seconds{}; std::vector<double> stamina; };
+
+SoloResult runSolo(const RaceInput& input, double pace, double lastPace) {
+    policies::ScriptedPlan plan;
+    plan.crews["crew.1"].defaultSpeedMps = pace;
+    plan.crews["crew.1"].sectionSpeedMps["last"] = lastPace;
+    auto s = make(input, plan);
+    SoloResult out;
+    if (!s) return out;
+    runToEnd(*s);
+    const auto o = s->outcome();
+    if (!o || !o->classification[0].finishTimeUs) return out;
+    out.seconds = *o->classification[0].finishTimeUs / 1e6;
+    for (const auto& a : s->view().crews[0].actors) out.stamina.push_back(a.stamina);
+    return out;
+}
+
+void performanceDirections() {
+    // Stronger and more agile horses finish a sprint sooner.
+    auto weak = soloStraight(800.0);
+    auto strong = soloStraight(800.0);
+    for (auto& c : weak.characters) if (c.role == ActorRole::horse) { c.attributes.strength = 2; c.attributes.agility = 2; }
+    for (auto& c : strong.characters) if (c.role == ActorRole::horse) { c.attributes.strength = 5; c.attributes.agility = 5; }
+    const auto w = runSolo(weak, 30.0, 30.0);
+    const auto s = runSolo(strong, 30.0, 30.0);
+    check(w.seconds > 0 && s.seconds > 0 && s.seconds < w.seconds, "stronger horses finish a sprint sooner");
+
+    // Higher endurance spends less Stamina at the same pace.
+    auto low = soloStraight(1200.0);
+    auto high = soloStraight(1200.0);
+    for (auto& c : low.characters) c.attributes.endurance = 2;
+    for (auto& c : high.characters) c.attributes.endurance = 5;
+    const auto l = runSolo(low, 14.0, 14.0);
+    const auto h = runSolo(high, 14.0, 14.0);
+    check(l.stamina.size() == 2 && h.stamina.size() == 2 && h.stamina[1] > l.stamina[1] && h.stamina[0] > l.stamina[0],
+          "higher endurance keeps more Stamina for horse and driver");
+
+    // Constant maximum pace is not always best: on a long run a managed pace
+    // with a final push beats flat out.
+    const auto flat = runSolo(soloStraight(2200.0), 18.0, 18.0);
+    const auto managed = runSolo(soloStraight(2200.0), 15.0, 18.0);
+    check(flat.seconds > 0 && managed.seconds > 0 && managed.seconds < flat.seconds,
+          "a managed pace beats flat out on a long run");
+    check(!flat.stamina.empty() && flat.stamina[1] < 1.0, "flat out runs the horse out of Stamina");
+
+    // A strong team with one weak horse is worse than a team of the same mean.
+    auto mixed = soloStraight(800.0, Category::four);
+    auto even = soloStraight(800.0, Category::four);
+    int k = 0;
+    for (auto& c : mixed.characters) if (c.role == ActorRole::horse) c.attributes.strength = c.attributes.agility = (k++ == 0 ? 1 : 6);
+    for (auto& c : even.characters) if (c.role == ActorRole::horse) { c.attributes.strength = 5; c.attributes.agility = 5; }
+    // Means: mixed (1 + 6 + 6 + 6) / 4 = 4.75 < 5 even, but the weak link costs more than that gap.
+    auto evenLower = even;
+    k = 0;
+    for (auto& c : evenLower.characters) if (c.role == ActorRole::horse) { c.attributes.strength = c.attributes.agility = (k++ == 0 ? 4 : 5); }
+    const auto m = runSolo(mixed, 30.0, 30.0);
+    const auto e = runSolo(evenLower, 30.0, 30.0);
+    check(m.seconds > 0 && e.seconds > 0 && m.seconds > e.seconds, "one weak horse holds back a strong team");
+
+    // Driving skill: more coordination for four horses and better handling.
+    auto team = fixtures::actorsDemoInput(Category::four, 1);
+    for (auto& c : team.characters) c.skills.clear();
+    auto skilled = team;
+    for (auto& c : skilled.characters) if (c.role == ActorRole::driver) c.skills["driving"] = 6;
+    auto a = make(team);
+    auto b = make(skilled);
+    if (a && b) {
+        a->advance(1);
+        b->advance(1);
+        const auto va = a->view().crews[0];
+        const auto vb = b->view().crews[0];
+        check(vb.coordination > va.coordination && vb.handling > va.handling, "driving skill raises coordination and handling");
+        check(va.coordination < 1.0, "four horses lose a little coordination without driving skill");
+    } else check(false, "skill sessions");
+}
+
+void equipmentAndCondition() {
+    // A heavier frame accelerates more slowly; drag lowers top speed.
+    auto light = soloStraight(400.0);
+    auto heavy = soloStraight(400.0);
+    heavy.crews[0].frameTypeId = "frame.heavy";
+    const auto l = runSolo(light, 30.0, 30.0);
+    const auto h = runSolo(heavy, 30.0, 30.0);
+    check(l.seconds > 0 && h.seconds > l.seconds, "a heavier frame is slower off the line");
+
+    // A contact wears the components; worn equipment lowers top speed.
+    policies::ScriptedPlan forced;
+    forced.crews["crew.1"].sectionLane["straight"] = 1;
+    forced.crews["crew.1"].laneChangeMode = LaneChangeMode::forced;
+    auto input = sideBySide(0, 1, 400.0);
+    auto s = make(input, forced, {}, keepControl());
+    if (!s) { check(false, "wear session"); return; }
+    s->advance(3);
+    const auto v = s->view();
+    check(v.crews[0].frameCondition < 1.0 && v.crews[1].harnessCondition < 1.0, "a contact wears both crews' components");
+    FormulaSettings f;
+    BaselineFormulas formulas(f);
+    CrewCapabilityInput in;
+    in.horses = {{18.0, 2.5}};
+    ActorProfile driver;
+    driver.role = ActorRole::driver;
+    ComponentProfile harness, gear;
+    harness.kind = ComponentKind::harness;
+    gear.kind = ComponentKind::running_gear;
+    in.driver = &driver;
+    in.harness = &harness;
+    in.runningGear = &gear;
+    const auto fresh = formulas.crewCapability(in);
+    harness.condition = 0.2;
+    gear.condition = 0.2;
+    const auto worn = formulas.crewCapability(in);
+    check(worn.topSpeedMps < fresh.topSpeedMps && worn.accelerationMps2 < fresh.accelerationMps2,
+          "worn harness and running gear lower top speed and acceleration");
+}
+
+void staminaAccounting() {
+    // Stamina falls only with motion and is reported in the outcome.
+    auto input = fixtures::actorsDemoInput(Category::two, 4);
+    auto s = make(input, demoScript());
+    if (!s) { check(false, "stamina session"); return; }
+    const auto start = s->view();
+    runToEnd(*s);
+    const auto end = s->view();
+    const auto out = s->outcome();
+    bool fell = true, matches = out.has_value();
+    for (std::size_t i = 0; i < end.crews.size(); ++i)
+        for (std::size_t j = 0; j < end.crews[i].actors.size(); ++j) {
+            const auto& a = end.crews[i].actors[j];
+            if (!(a.stamina < start.crews[i].actors[j].stamina) || a.stamina < 0.0) fell = false;
+            if (out) for (const auto& f : out->actors) if (f.characterId == a.characterId && f.finalStamina != a.stamina) matches = false;
+        }
+    check(fell, "every actor spends Stamina in a race and none goes negative");
+    check(matches, "the outcome reports each actor's final Stamina");
+
+    // Series over seeds with one parameter changed: the direction holds for every seed.
+    int holds = 0;
+    for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+        auto base = soloStraight(800.0);
+        base.seed = seed;
+        auto better = base;
+        for (auto& c : better.characters) if (c.role == ActorRole::horse) c.attributes.strength = 4;
+        if (runSolo(better, 30.0, 30.0).seconds < runSolo(base, 30.0, 30.0).seconds) ++holds;
+    }
+    check(holds == 12, "a series over seeds keeps the direction of one changed parameter");
+}
+
 void incidentDeterminism() {
     auto plan = demoScript();
     plan.crews["crew.1"].sectionLane["straight.back"] = 1;
@@ -1277,6 +1439,9 @@ int main() {
     reviewEdgeCases();
     slideAndRegain();
     formulasArePorts();
+    performanceDirections();
+    equipmentAndCondition();
+    staminaAccounting();
     incidentDeterminism();
     finishDetails();
     followerAtFinish();

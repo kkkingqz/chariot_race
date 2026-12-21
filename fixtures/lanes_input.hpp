@@ -40,14 +40,47 @@ inline RaceInput laneDemoInput(Category category = Category::one, unsigned crewC
         crew.frameTypeId = "frame.light";
         crew.runningGearTypeId = "gear.standard";
         crew.harnessTypeId = "harness.standard";
-        input.characters.push_back({crew.driverId, ActorRole::driver, 90.0, 100.0});
+        input.characters.push_back({crew.driverId, ActorRole::driver, 90.0, 100.0, {}, {}, {}});
         for (unsigned j = 0; j < horses; ++j) {
             auto horse = "horse." + n + "." + std::to_string(j + 1);
-            input.characters.push_back({horse, ActorRole::horse, 100.0, 110.0});
+            input.characters.push_back({horse, ActorRole::horse, 100.0, 110.0, {}, {}, {}});
             crew.horseIds.push_back(std::move(horse));
         }
         input.crews.push_back(std::move(crew));
     }
+    return input;
+}
+
+// Schema 3 twin (fixtures/lanes/oval_v3.json): the same race with character
+// attributes, a driving skill, traits and component types. Crew n gets
+// attributes that rise with n so that results are not all equal.
+inline RaceInput actorsDemoInput(Category category = Category::one, unsigned crewCount = 6) {
+    RaceInput input = laneDemoInput(category, crewCount);
+    input.schemaVersion = input_schema_version_actors;
+    input.raceId = "demo.oval.actors";
+    for (auto& character : input.characters) {
+        const auto n = static_cast<std::uint32_t>(std::stoul(character.characterId.substr(character.characterId.find('.') + 1)));
+        auto& a = character.attributes;
+        a.strength = 2 + n % 4;
+        a.agility = 2 + (n + 1) % 4;
+        a.endurance = 2 + (n + 2) % 4;
+        a.temperament = 3;
+        a.intelligence = 3;
+        a.pride = 3;
+        a.will = 3;
+        if (character.role == ActorRole::driver) {
+            character.skills["driving"] = 2 + n % 5;
+            if (n % 2 == 0) character.traits.push_back("trait.steady");
+        }
+    }
+    input.componentTypes = {
+        {"frame.light", ComponentKind::frame, {{"massKg", 130.0}, {"handling", 1.05}, {"durability", 0.8}}},
+        {"frame.heavy", ComponentKind::frame, {{"massKg", 190.0}, {"handling", 0.95}, {"durability", 1.4}}},
+        {"gear.standard", ComponentKind::running_gear, {{"rollingDrag", 0.02}, {"handling", 1.0}, {"durability", 1.0}}},
+        {"harness.standard", ComponentKind::harness, {{"transfer", 1.0}, {"control", 1.0}, {"durability", 1.0}}},
+    };
+    for (std::size_t i = 0; i < input.crews.size(); ++i)
+        if (i % 2 == 1) input.crews[i].frameTypeId = "frame.heavy";
     return input;
 }
 

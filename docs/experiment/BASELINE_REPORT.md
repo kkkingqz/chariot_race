@@ -42,3 +42,8 @@ An independent review session (no shared context) checked commits bcb9042 and 5e
 - finishing ends a loss of control; check answers outside an enum are handled; contacts carry the incident of their check; tiny negative speeds clamped; digest covers the decision and contact memory state; doc and CLI help fixes.
 New tests: a generated-race sweep (200 races: no overlap in a lane outside side contacts, finite speeds, replay in one chunk), catch-up at dt 0.1 and 0.05 s, the stub's answers, a huge loss duration, `lane_closing`, side debris. A 1,500-race run of the sweep found no overlap.
 After the fixes: ctest 11/11 with GCC and Clang (`-DRACE_WARNINGS_AS_ERRORS=ON`); session 129 checks; core-only build, structure guard and smoke passed; `run-demo` digest e589600a854422b0. Open for the owner: debris across every lane (today a stall until the tick guard), where debris lies relative to the wreck, regaining control in which lane, and the other questions in the P2 report.
+
+## P2 owner answers and P3 actors and performance — 2026-12-21
+- P2 answers: SlideContact check, a crew stays in the lane it slid into, behaviour numbers as formulas behind IRaceFormulas (ADR-0011).
+- P3: schema 3 actors and equipment, crew capability, corner handling, Stamina from load, equipment wear (ADR-0012).
+- Evidence (tests): see ADR-0012 verification; session 146 checks, contracts 63, JSON adapter 31; ctest 13/13 with GCC and Clang (`-DRACE_WARNINGS_AS_ERRORS=ON`); core-only build, structure guard and smoke passed; `run-demo` digest 90a31957048df121.

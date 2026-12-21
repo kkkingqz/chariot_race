@@ -31,6 +31,12 @@ Do not assume all P0 open questions solved by scaffolding. Detailed action catal
 - [x] Scripted lane-change plans; events lane_change_started/completed/failed, contact, control_lost/regained, crew_wrecked.
 - [x] Every decision on the track as a named check point with a stub (ADR-0010).
 
+## Next practical tickets (P3) — done locally 2026-12-21
+- [x] Schema 3: attributes, skills, traits, component types (ADR-0012).
+- [x] Crew capability from horses (weak link, fatigue), driver and equipment; corner limit with handling.
+- [x] Stamina from actual load; equipment wear from contacts; view and outcome report both.
+- [x] Directional tests, managed pace beats flat out on a long run, weak-link team test, seed series.
+
 ## Next practical tickets (P2D, decision rules)
 - [ ] Owner: refine the two-crews-into-one-lane scheme (driver and horse checks, contest).
 - [ ] For each check point: list the actor parameters and coefficients; replayable rolls (ADR-0009 domains).

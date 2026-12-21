@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace chariot::race {
 
@@ -21,6 +22,96 @@ double BaselineFormulas::controlLossSpeed(const ControlLossSpeedInput& input) co
 
 double BaselineFormulas::laneChangeSetbackSpeed(const LaneChangeSetbackInput& input) const {
     return input.speedMps * settings_.laneChangeSetbackKeep;
+}
+
+double componentParameter(const ComponentProfile& component, std::string_view name, double fallback) {
+    const auto it = component.parameters.find(name);
+    return it == component.parameters.end() ? fallback : it->second;
+}
+
+std::uint32_t skillLevel(const ActorProfile& actor, std::string_view skill) {
+    const auto it = actor.skills.find(skill);
+    return it == actor.skills.end() ? 1u : it->second;
+}
+
+namespace {
+// Working scale 1..6 to 0..1 (GDD source normalisation).
+double norm(double value) { return std::clamp((value - 1.0) / 5.0, 0.0, 1.0); }
+double share(const ActorProfile& actor) {
+    return actor.maxStamina > 0.0 ? std::clamp(actor.stamina / actor.maxStamina, 0.0, 1.0) : 0.0;
+}
+} // namespace
+
+HorseCapability BaselineFormulas::horseCapability(const HorseCapabilityInput& input) const {
+    const auto& a = input.horse->attributes;
+    const double speedFactor = 0.9 + settings_.horseTopSpeedSpread * norm(0.5 * (a.strength + a.agility));
+    const double accelFactor = 0.8 + settings_.horseAccelSpread * norm(a.strength);
+    const double s = share(*input.horse);
+    double fatigue = 1.0;
+    if (s < settings_.fatigueBelowShare && settings_.fatigueBelowShare > 0.0)
+        fatigue = settings_.fatigueFloor + (1.0 - settings_.fatigueFloor) * s / settings_.fatigueBelowShare;
+    return {input.baseTopSpeedMps * speedFactor * fatigue, input.baseAccelerationMps2 * accelFactor * fatigue};
+}
+
+CrewCapability BaselineFormulas::crewCapability(const CrewCapabilityInput& input) const {
+    CrewCapability out;
+    if (input.horses.empty()) return out;
+    double minTop = input.horses[0].topSpeedMps, minAccel = input.horses[0].accelerationMps2;
+    double sumTop = 0.0, sumAccel = 0.0;
+    for (const auto& h : input.horses) {
+        minTop = std::min(minTop, h.topSpeedMps);
+        minAccel = std::min(minAccel, h.accelerationMps2);
+        sumTop += h.topSpeedMps;
+        sumAccel += h.accelerationMps2;
+    }
+    const double n = static_cast<double>(input.horses.size());
+    const double w = std::clamp(settings_.weakLinkWeight, 0.0, 1.0);
+    double top = w * minTop + (1.0 - w) * sumTop / n;
+    double accel = w * minAccel + (1.0 - w) * sumAccel / n;
+    static const ActorProfile noDriver{};
+    static const ComponentProfile noComponent{};
+    const auto& driverProfile = input.driver ? *input.driver : noDriver;
+    const auto& frame = input.frame ? *input.frame : noComponent;
+    const auto& gear = input.runningGear ? *input.runningGear : noComponent;
+    const auto& harness = input.harness ? *input.harness : noComponent;
+    const double driving = norm(skillLevel(driverProfile, "driving"));
+    out.coordination = std::clamp(1.0 - settings_.coordinationLossPerHorse * (n - 1.0) * (1.0 - driving), 0.0, 1.0);
+    auto efficiency = [](const ComponentProfile& c) { return 0.7 + 0.3 * std::clamp(c.condition, 0.0, 1.0); };
+    const double transfer = componentParameter(harness, "transfer", 1.0) * efficiency(harness);
+    const double drag = std::clamp(componentParameter(gear, "rollingDrag", 0.0), 0.0, 0.9);
+    const double mass = std::max(1.0, componentParameter(frame, "massKg", 150.0));
+    top *= out.coordination * (1.0 - drag) * std::min(1.0, transfer) * efficiency(gear);
+    accel *= out.coordination * transfer * std::sqrt(150.0 / mass);
+    out.topSpeedMps = top;
+    out.accelerationMps2 = accel;
+    const auto& d = driverProfile.attributes;
+    const double driver = 0.9 + settings_.driverHandlingSpread * norm(0.5 * (d.agility + skillLevel(driverProfile, "driving")));
+    out.handling = driver * componentParameter(frame, "handling", 1.0) * efficiency(frame) *
+                   componentParameter(gear, "handling", 1.0) * componentParameter(harness, "control", 1.0);
+    return out;
+}
+
+double BaselineFormulas::cornerSpeed(const CornerSpeedInput& input) const {
+    if (!std::isfinite(input.radiusMeters)) return std::numeric_limits<double>::infinity();
+    return std::sqrt(std::max(0.0, input.lateralAccelMps2 * input.radiusMeters)) * input.handling;
+}
+
+double BaselineFormulas::staminaUse(const StaminaUseInput& input) const {
+    if (input.seconds <= 0.0) return 0.0;
+    if (!input.actor) return 0.0;
+    const double endurance = 1.0 - settings_.enduranceSaving * (static_cast<double>(input.actor->attributes.endurance) - 3.0);
+    if (input.actor->role == ActorRole::driver) return settings_.driverStaminaPerSecond * input.seconds * endurance;
+    const double speed = input.distanceMeters / input.seconds;
+    const double effort = input.crewTopSpeedMps > 0.0 ? std::clamp(speed / input.crewTopSpeedMps, 0.0, 1.5) : 0.0;
+    const double gained = std::max(0.0, input.endSpeedMps - input.startSpeedMps);
+    return (settings_.horseStaminaPerSecond * effort * effort * input.seconds + settings_.horseStaminaAccelPerMps * gained) *
+           std::max(0.1, endurance);
+}
+
+double BaselineFormulas::componentWear(const ComponentWearInput& input) const {
+    if (!input.component) return 1.0;
+    const double durability = std::max(0.05, componentParameter(*input.component, "durability", 1.0));
+    return input.component->condition - settings_.wearPerSeverityMps * input.severityMps / durability;
 }
 
 } // namespace chariot::race

@@ -16,7 +16,10 @@
 #include "chariot/race/checks.hpp"
 
 #include <cstdint>
+#include <map>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace chariot::race {
 
@@ -54,6 +57,86 @@ struct LaneChangeSetbackInput {
     double speedMps{};
 };
 
+// ---- Crew performance (P3, ADR-0012) --------------------------------------
+
+// One actor as the formulas see it.
+struct ActorProfile {
+    ActorRole role{ActorRole::horse};
+    CharacterAttributes attributes;
+    std::map<StableId, std::uint32_t, std::less<>> skills;  // A missing skill counts as 1.
+    std::vector<StableId> traits;
+    double stamina{};
+    double maxStamina{1.0};
+};
+
+// A piece of equipment: its type's named parameters and its condition (1 = new).
+struct ComponentProfile {
+    ComponentKind kind{ComponentKind::frame};
+    std::map<std::string, double, std::less<>> parameters;  // Missing ones take baseline defaults.
+    double condition{1.0};
+};
+
+// HorseCapability: what one horse can give right now: its top speed and its
+// acceleration, from its attributes, skills and how tired it is.
+// Inputs refer to the session's own profiles (pointers are never null and
+// valid only during the call), so that a formula call copies nothing.
+struct HorseCapabilityInput {
+    const ActorProfile* horse{};
+    double baseTopSpeedMps{};      // Ruleset maxSpeedMps: the average fresh horse.
+    double baseAccelerationMps2{}; // Ruleset accelerationMps2: the average fresh horse.
+};
+struct HorseCapability {
+    double topSpeedMps{};
+    double accelerationMps2{};
+};
+
+// CrewCapability: what the crew can do together this tick: top speed,
+// acceleration and handling (a multiplier of the corner speed limit), from its
+// horses (one weak horse holds the team back), how well they pull together, its
+// driver and its equipment.
+struct CrewCapabilityInput {
+    Category category{Category::one};
+    std::vector<HorseCapability> horses;   // In crew order.
+    std::vector<const ActorProfile*> horseProfiles;
+    const ActorProfile* driver{};
+    const ComponentProfile* frame{};
+    const ComponentProfile* runningGear{};
+    const ComponentProfile* harness{};
+};
+struct CrewCapability {
+    double topSpeedMps{};
+    double accelerationMps2{};
+    double handling{1.0};
+    double coordination{1.0};      // 0..1: how well the horses pull together.
+};
+
+// CornerSpeed: the highest safe speed on a lane of radius R for this crew.
+struct CornerSpeedInput {
+    double radiusMeters{};         // Infinite on a straight.
+    double lateralAccelMps2{};     // Ruleset cornerLateralAccelMps2.
+    double handling{1.0};
+};
+
+// StaminaUse: how much Stamina an actor spends in one tick, from the actual
+// load of that tick (not from the number of ticks or snapshots).
+struct StaminaUseInput {
+    const ActorProfile* actor{};
+    double startSpeedMps{};
+    double endSpeedMps{};
+    double distanceMeters{};
+    double seconds{};
+    double crewTopSpeedMps{};      // Effort is measured against it.
+    std::uint32_t horsesInCrew{1};
+};
+
+// ComponentWear: the condition a component has after a contact.
+struct ComponentWearInput {
+    const ComponentProfile* component{};
+    ContactKind contact{ContactKind::side};
+    bool ranIn{};
+    double severityMps{};
+};
+
 // The port. Implementations must be pure functions of their input (replay).
 class IRaceFormulas {
 public:
@@ -62,7 +145,17 @@ public:
     [[nodiscard]] virtual double contactSpeed(const ContactSpeedInput& input) const = 0;
     [[nodiscard]] virtual double controlLossSpeed(const ControlLossSpeedInput& input) const = 0;
     [[nodiscard]] virtual double laneChangeSetbackSpeed(const LaneChangeSetbackInput& input) const = 0;
+    [[nodiscard]] virtual HorseCapability horseCapability(const HorseCapabilityInput& input) const = 0;
+    [[nodiscard]] virtual CrewCapability crewCapability(const CrewCapabilityInput& input) const = 0;
+    [[nodiscard]] virtual double cornerSpeed(const CornerSpeedInput& input) const = 0;
+    [[nodiscard]] virtual double staminaUse(const StaminaUseInput& input) const = 0;
+    [[nodiscard]] virtual double componentWear(const ComponentWearInput& input) const = 0;
 };
+
+// Reads a named parameter of a component, or its baseline default.
+[[nodiscard]] double componentParameter(const ComponentProfile& component, std::string_view name, double fallback);
+// The level of a skill, 1 when the actor does not have it.
+[[nodiscard]] std::uint32_t skillLevel(const ActorProfile& actor, std::string_view skill);
 
 // Settings of the baseline formulas: placeholders, not game balance.
 struct FormulaSettings {
@@ -71,6 +164,22 @@ struct FormulaSettings {
     double contactKeepHit{0.92};           // Share of speed kept by the crew that was hit.
     double controlLossKeep{0.5};           // Out of control: falls toward this share of the speed at the loss.
     double laneChangeSetbackKeep{0.9};     // Share of speed kept when a lane change does not work out.
+    // Horse: factors around 1.0 for an average horse (attributes 3).
+    double horseTopSpeedSpread{0.25};      // Top speed factor = 0.9 + spread * mean(strength, agility) normalised.
+    double horseAccelSpread{0.5};          // Acceleration factor = 0.8 + spread * strength normalised.
+    double fatigueBelowShare{0.4};         // Stamina share below which a horse slows down...
+    double fatigueFloor{0.4};              // ...down to this factor at zero Stamina.
+    // Crew.
+    double weakLinkWeight{0.6};            // Share of the weakest horse in the team's top speed and acceleration.
+    double coordinationLossPerHorse{0.02}; // Per extra horse, scaled by the driver's lack of driving skill.
+    double driverHandlingSpread{0.25};     // Handling factor = 0.9 + spread * mean(agility, driving) normalised.
+    // Stamina use per second.
+    double horseStaminaPerSecond{0.9};     // At full effort; it grows with effort squared.
+    double horseStaminaAccelPerMps{0.4};   // Extra per m/s of speed gained.
+    double driverStaminaPerSecond{0.1};
+    double enduranceSaving{0.08};          // Per endurance point above 3 (and the reverse below).
+    // Component wear per m/s of contact severity, divided by the component's durability.
+    double wearPerSeverityMps{0.01};
 };
 
 // Baseline formulas:
@@ -78,7 +187,19 @@ struct FormulaSettings {
 //   obstacle from the side = speed difference + side term;
 // - contact speed: a fixed share, smaller for the crew that ran in;
 // - out of control: toward a fixed share of the speed at the loss;
-// - lane change setback: a fixed share.
+// - lane change setback: a fixed share;
+// - horse: top speed and acceleration factors around 1 for attributes 3, slowing
+//   when Stamina falls below a share of its maximum;
+// - crew: a blend of the weakest horse and the mean, a small coordination loss
+//   for 2 and 4 horses, component factors and condition; handling from the
+//   driver and the equipment;
+// - corner speed: sqrt(a * R) * handling;
+// - Stamina: horses by effort squared and speed gained, drivers a flat rate,
+//   endurance saves or costs a share;
+// - wear: severity over durability.
+// Component parameters and defaults: frame massKg 150, handling 1, durability 1;
+// running gear rollingDrag 0, handling 1, durability 1; harness transfer 1,
+// control 1, durability 1.
 class BaselineFormulas final : public IRaceFormulas {
 public:
     BaselineFormulas() = default;
@@ -89,6 +210,11 @@ public:
     [[nodiscard]] double contactSpeed(const ContactSpeedInput& input) const override;
     [[nodiscard]] double controlLossSpeed(const ControlLossSpeedInput& input) const override;
     [[nodiscard]] double laneChangeSetbackSpeed(const LaneChangeSetbackInput& input) const override;
+    [[nodiscard]] HorseCapability horseCapability(const HorseCapabilityInput& input) const override;
+    [[nodiscard]] CrewCapability crewCapability(const CrewCapabilityInput& input) const override;
+    [[nodiscard]] double cornerSpeed(const CornerSpeedInput& input) const override;
+    [[nodiscard]] double staminaUse(const StaminaUseInput& input) const override;
+    [[nodiscard]] double componentWear(const ComponentWearInput& input) const override;
 
 private:
     FormulaSettings settings_;
