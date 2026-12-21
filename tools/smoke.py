@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CXX = shlex.split(os.environ.get("CXX", "c++"))
 FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-I", str(ROOT / "include")]
-CORE = ["validate", "rules", "random", "track_model", "kinematics", "session"]
+CORE = ["validate", "rules", "random", "track_model", "kinematics", "checks", "session"]
 
 
 def run(args, *, expected=0):

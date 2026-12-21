@@ -7,6 +7,7 @@ Start from P0, smallest testable increment. Phase docs introduce hypotheses, not
 | P0 Contracts | Scope/ownership/DTO, IDs, errors, input validation, test fixture, build; propose clock/numeric model | Core-only build; input checks, documented assumptions. Review contract before P1 |
 | P1 Functional minimal race | One static track, scripted intent, one-horse multiple crews, fixed ticks, position & speed, section / lap / finish, timeout/fault distinction, initial file adapter | Valid race finishes; ordering/time correct; replay under same build; no UE/DB |
 | P2 Spatial competition | Lateral movement, widths and line length on bends, pass/obstacle/contact via swept movement, concurrent resolution | Controlled pass/contact, geometry properties, no entry traversal advantage, timestep sensitivity |
+| P2D Decision rules | Rules behind every race check (ADR-0010): which actor parameters and coefficients each depends on, driver and horses separately (GDD §24); replayable rolls from keyed streams; the two-crews-into-one-lane scheme in detail | Each check's answer moves in the predicted direction with its parameters in controlled fixtures; replay unchanged; no session change needed |
 | P3 Dynamic performance | Attr/skill/equipment formulas, Stamina use/effects, weak-link and load; small parameter sweep | Predicted directional sensitivity in controlled fixtures; not always maximum speed optimal |
 | P4 Decisions | GDD hard requirements, primary/secondary factors, local horse intents, reference policies, events/trace, 2/4 horse crews, player driver/direct commands & staff signals | Live/autorace parity, explicit refused action, understandable causality, alternate policy |
 | P5 Consequences | Damage of frame, running gear, harness; injury & local consequences, withdrawal, outcome facts | Injury affects current race; DNF and facts recoverable without telemetry; no repeated injury roll |
@@ -23,9 +24,15 @@ Do not assume all P0 open questions solved by scaffolding. Detailed action catal
 - [x] Add one filesystem scenario adapter with version validation; keep parser outside core (race_json).
 - [x] Add structured events/outcome, timeout faults, tick budget test; report actual evidence (BASELINE_REPORT).
 
-## Next practical tickets (P2)
-- [ ] Lane change attempt: free window on the target lane, duration from the ruleset, success roll from the crew's stream, cancel when the window closes.
-- [ ] Four contact kinds: change into an occupied slot, two crews into the same lane, catch-up in lane, wreck blocking one or more lanes; consequences and incident IDs.
-- [ ] Narrow sections close outer lanes; crews must change lanes before entry.
-- [ ] Scripted lane-change plans; events lane_change_started/failed, blocked, contact, crew_wrecked.
+## Next practical tickets (P2) — done locally 2026-12-21
+- [x] Lane change attempt: free window on the target lane, duration from the ruleset; the outcome is the LaneChangeAttempt check (stub until P2D).
+- [x] Four contact kinds: change into an occupied slot, two crews into the same lane, catch-up in lane, wreck blocking one or more lanes; consequences and incident IDs.
+- [x] Narrow sections close outer lanes; crews change lanes before entry, or stop and wait; late reaction wrecks.
+- [x] Scripted lane-change plans; events lane_change_started/completed/failed, contact, control_lost/regained, crew_wrecked.
+- [x] Every decision on the track as a named check point with a stub (ADR-0010).
+
+## Next practical tickets (P2D, decision rules)
+- [ ] Owner: refine the two-crews-into-one-lane scheme (driver and horse checks, contest).
+- [ ] For each check point: list the actor parameters and coefficients; replayable rolls (ADR-0009 domains).
+- [ ] Implement IRaceChecks from parameters; keep StubRaceChecks for tests.
 - [ ] Feed RaceSession snapshots into the presentation boundary (IRacePresenter) once that branch lands.

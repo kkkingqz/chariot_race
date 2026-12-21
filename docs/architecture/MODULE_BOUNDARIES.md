@@ -40,6 +40,7 @@ flowchart TD
 | SituationBuilder | Snapshot, actor identity & visibility | Immutable situation for actor |
 | ActionRules | Situation, rules | Available actions, reasons if prohibited |
 | DecisionPolicy | Allowed actions, situation, RNG capability | Intent and decision trace |
+| RaceChecks (IRaceChecks, ADR-0010) | Named check context: frame (seed, tick, incident), crews involved | Answer to one on-track decision or chance; stub until P2D |
 | CrewDynamics | Intent of driver/horses, condition, skills, relations | Effort, coordination, actuation |
 | Movement | Snapshot + actuation + geometry | Proposed motion, no committed positions |
 | ContactResolver | All swept candidates | Consistent contact facts/adjusted motion |

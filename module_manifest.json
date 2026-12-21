@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "moduleId": "chariot.race",
   "contractVersion": 2,
-  "status": "P1-minimal-race",
+  "status": "P2-lanes-and-incidents",
   "scope": "one race as an isolated nested simulation",
   "implementedOperations": [
     {

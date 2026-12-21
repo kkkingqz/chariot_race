@@ -80,9 +80,8 @@ int main() {
               r.crewLengthMeters == defaults.crewLengthMeters && r.startRowGapMeters == defaults.startRowGapMeters &&
               r.followGapMeters == defaults.followGapMeters && r.finishTieUs == defaults.finishTieUs &&
               r.laneChangeDurationUs == defaults.laneChangeDurationUs &&
-              r.laneChangeSuccessChance == defaults.laneChangeSuccessChance &&
               r.laneChangeFailSpeedFactor == defaults.laneChangeFailSpeedFactor &&
-              r.decisionRetryUs == defaults.decisionRetryUs, "baseline file equals Ruleset defaults");
+              r.decisionRetryUs == defaults.decisionRetryUs && r.sideContactSeverityMps == defaults.sideContactSeverityMps && r.minContactSeverityMps == defaults.minContactSeverityMps && r.contactSpeedFactorHitter == defaults.contactSpeedFactorHitter && r.contactSpeedFactorHit == defaults.contactSpeedFactorHit && r.controlLossSpeedFactor == defaults.controlLossSpeedFactor && r.wreckLengthMeters == defaults.wreckLengthMeters && r.obstacleLookaheadMeters == defaults.obstacleLookaheadMeters, "baseline file equals Ruleset defaults");
     }
     check(rejectsAt(json::parseRuleset("{\"rulesetId\":\"x\",\"rulesetVersion\":1,\"crewLengthMeters\":[1,2]}"),
                     "/crewLengthMeters"), "crew lengths need three values");
@@ -102,11 +101,12 @@ int main() {
     RaceOutcome outcome;
     outcome.raceId = "r";
     outcome.digest = 0x0123456789abcdefULL;
-    outcome.classification.push_back({"crew.a", CrewStatus::finished, 1u, 1500000});
-    outcome.classification.push_back({"crew.b", CrewStatus::dnf, std::nullopt, std::nullopt});
+    outcome.classification.push_back({"crew.a", CrewStatus::finished, DnfReason::none, 1u, 1500000});
+    outcome.classification.push_back({"crew.b", CrewStatus::dnf, DnfReason::wreck, std::nullopt, std::nullopt});
     const auto written = json::writeOutcome(outcome);
     check(written.find("\"digest\": \"0123456789abcdef\"") != std::string::npos, "digest written as 16 hex digits");
     check(written.find("\"place\": null") != std::string::npos, "DNF has no place");
+    check(written.find("\"dnfReason\": \"wreck\"") != std::string::npos, "DNF reason written");
     RaceEvent event;
     event.sequence = 3;
     event.tick = 12;

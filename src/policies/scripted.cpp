@@ -42,17 +42,42 @@ std::vector<ValidationIssue> validateScriptedPlan(const ScriptedPlan& plan, cons
 
 CrewIntent ScriptedPolicy::decide(const DecisionContext& context) const {
     CrewIntent intent;
+    static const CrewScript none{};
     const auto crew = plan_.crews.find(context.crewId);
-    if (crew == plan_.crews.end()) {
-        intent.targetSpeedMps = plan_.defaultSpeedMps;
+    const bool scripted = crew != plan_.crews.end();
+    const auto& script = scripted ? crew->second : none;
+    intent.targetSpeedMps = plan_.defaultSpeedMps;
+    if (scripted) {
+        const auto section = script.sectionSpeedMps.find(context.sectionId);
+        intent.targetSpeedMps = section != script.sectionSpeedMps.end() ? section->second : script.defaultSpeedMps;
+    }
+    if (context.changingLane) return intent;
+    // Reference reactions, before any script wish: get out of a lane that is
+    // closed or blocked by debris ahead, toward the nearest free lane
+    // (inward first). Forced when the narrowing is closer than two crew lengths
+    // of travel at the current speed.
+    const auto& blocked = context.lanesBlockedAhead;
+    const bool laneBlocked = context.lane < blocked.size() && blocked[context.lane];
+    if (laneBlocked) {
+        for (std::uint32_t step = 1; step < context.laneCount; ++step) {
+            for (const int dir : {-1, 1}) {
+                const std::int64_t lane = static_cast<std::int64_t>(context.lane) + dir * static_cast<std::int64_t>(step);
+                if (lane < 0 || lane >= static_cast<std::int64_t>(blocked.size()) || blocked[static_cast<std::size_t>(lane)]) continue;
+                const bool urgent = context.nextSectionOpenLanes <= context.lane &&
+                                    context.distanceToSectionEndMeters < 2.0 * context.speedMps + 10.0;
+                intent.laneChange = LaneChangeRequest{dir, urgent ? LaneChangeMode::forced : script.laneChangeMode};
+                return intent;
+            }
+        }
         return intent;
     }
-    const auto& script = crew->second;
-    const auto section = script.sectionSpeedMps.find(context.sectionId);
-    intent.targetSpeedMps = section != script.sectionSpeedMps.end() ? section->second : script.defaultSpeedMps;
     const auto lane = script.sectionLane.find(context.sectionId);
-    if (lane != script.sectionLane.end() && lane->second != context.lane && !context.changingLane)
-        intent.laneChange = LaneChangeRequest{lane->second > context.lane ? 1 : -1, script.laneChangeMode};
+    if (lane != script.sectionLane.end() && lane->second != context.lane) {
+        const int dir = lane->second > context.lane ? 1 : -1;
+        const auto target = static_cast<std::size_t>(static_cast<std::int64_t>(context.lane) + dir);
+        if (target >= blocked.size() || !blocked[target])
+            intent.laneChange = LaneChangeRequest{dir, script.laneChangeMode};
+    }
     return intent;
 }
 
