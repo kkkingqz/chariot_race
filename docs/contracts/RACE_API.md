@@ -1,7 +1,18 @@
-# Race API contract (draft v0.1)
+# Race API contract (draft v0.2)
 
 ## Status and scope
-Implemented P0 typed inputs and validation are in include/chariot/race/contracts.hpp and validate.hpp. This document additionally specifies intended lifecycle commands/views/results for P1–P6; **they are not available yet**. Stable contracts require review before expansion.
+Implemented: typed inputs schema 1 and 2 and validation (contracts.hpp, validate.hpp), Ruleset (rules.hpp), the P1 session (session.hpp: create, advance, view, events, outcome, digest) with the policy port (policy.hpp). Not yet available: commands (`submit`), waiting for input, checkpoint, lane changes, contacts, Stamina use, injuries. The rest of this document specifies them as targets for P2–P6.
+
+## Implemented P1 session
+- `RaceSession::create(RaceInput, Ruleset, shared_ptr<const ICrewPolicy>)` validates input and ruleset, places the start grid and returns issues instead of a session on any error.
+- `advance(n)` runs up to n logical ticks and stops at `completed` or `faulted`. Any split of the same total gives the same state.
+- `view()` returns tick, time, status and per crew: status, completed laps (−1 behind the line), section, fraction, lane, speed, `progressMeters` along lane 0, blocked flag, finish time and place (place only once completed).
+- `events(after)` returns facts in order: `started`, `section_entered`, `lap_completed`, `finish_crossed`, `completed`, `faulted`. Within a tick facts are ordered by time, then crewId, then type.
+- `outcome()` exists only when completed: race and ruleset identity, seed, ticks, digest, classification (ADR-0008), final Stamina per actor (unchanged until P3).
+- Policies are asked at the start and after each section entry, in crewId order, from the same snapshot; the P1 intent is a target speed only.
+
+## Schema 2 input (lane model, ADR-0007)
+Adds `track.laneCount` (1..32), per-section open `laneCount` (≤ track lanes), turn `innerRadiusMeters` and `laneSpacingMeters` (positive, turns only), and `crews[].startRow` (0..63). Start slots (row, lane) are unique; lane must be open in the first section; rows must fit on the lap (checked at create with the ruleset's crew length). Schema 1 stays valid.
 
 ## Minimal P0 input
 - schemaVersion=1, raceId, rulesetId/version, seed (uint64), tickDurationUs, maxTicks (computational guard).

@@ -1,5 +1,13 @@
 # Content, fixtures and serialization
 
+## Implemented (S0/P1)
+- JSON adapter `race_json` (adapters/race_json) built on vendored nlohmann/json 3.11.3 (third_party/nlohmann, MIT). The core never includes it.
+- Files: race input (schema 1 or 2), ruleset, scripted pace plan. Comments are allowed (JSON5 stand-in); unknown fields, wrong types and unknown enum names are errors with a path. Field names follow fixtures/lanes/oval_v2.json and fixtures/rules/baseline.json.
+- Writers: canonical input, `race-outcome` JSON, events as JSONL (one fact per line).
+- Tests: file fixtures equal the typed fixtures, round trip, strict checks.
+
+## Earlier P0 notes
+
 P0: typed C++ fixture in fixtures/demo_input.hpp, JSON example in fixtures/minimal_race_input.json. Example is strict JSON, syntactic subset of JSON5. It describes the same logical baseline but is not read by the current CLI. Do not claim parser support. Fields of C++ public structs use the same concepts; file casing is specified by example and must be pinned before production compatibility.
 
 Future: file adapter parses JSON5 with explicit schema version and semantic validation via core `validateInput`; JSON parser never core dependency. Resolve content definitions (ruleset, tracks, component types, skill/effect configuration) into RaceInput before starting. Stable content IDs, version/hash of loaded rules, data-driven modding. File and in-memory path feed same typed API, test round trip.

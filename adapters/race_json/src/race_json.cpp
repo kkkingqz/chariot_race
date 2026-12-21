@@ -1,0 +1,357 @@
+#include "chariot/race_json/race_json.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <limits>
+#include <set>
+#include <string>
+#include <utility>
+
+namespace chariot::race::json {
+namespace {
+
+using nlohmann::json;
+using nlohmann::ordered_json;
+
+class Reader {
+public:
+    std::vector<ParseIssue> issues;
+
+    void fail(const std::string& path, std::string message) { issues.push_back({path, std::move(message)}); }
+
+    bool object(const json& node, const std::string& path, std::initializer_list<const char*> allowed) {
+        if (!node.is_object()) {
+            fail(path.empty() ? "/" : path, "expected an object");
+            return false;
+        }
+        std::set<std::string> names(allowed.begin(), allowed.end());
+        for (const auto& item : node.items())
+            if (names.count(item.key()) == 0) fail(path + "/" + item.key(), "unknown field");
+        return true;
+    }
+    const json* field(const json& node, const std::string& path, const char* name, bool required) {
+        const auto it = node.find(name);
+        if (it == node.end()) {
+            if (required) fail(path + "/" + name, "required field is missing");
+            return nullptr;
+        }
+        return &*it;
+    }
+    void string(const json& node, const std::string& path, const char* name, std::string& out, bool required = true) {
+        if (const auto* v = field(node, path, name, required)) {
+            if (v->is_string()) out = v->get<std::string>();
+            else fail(path + "/" + name, "expected a string");
+        }
+    }
+    template<class Unsigned>
+    void unsignedInt(const json& node, const std::string& path, const char* name, Unsigned& out, bool required = true) {
+        if (const auto* v = field(node, path, name, required)) {
+            if (v->is_number_unsigned() && v->get<std::uint64_t>() <= std::numeric_limits<Unsigned>::max())
+                out = static_cast<Unsigned>(v->get<std::uint64_t>());
+            else if (v->is_number_integer() && v->get<std::int64_t>() >= 0 &&
+                     static_cast<std::uint64_t>(v->get<std::int64_t>()) <= std::numeric_limits<Unsigned>::max())
+                out = static_cast<Unsigned>(v->get<std::int64_t>());
+            else fail(path + "/" + name, "expected a nonnegative integer in range");
+        }
+    }
+    void number(const json& node, const std::string& path, const char* name, double& out, bool required = true) {
+        if (const auto* v = field(node, path, name, required)) {
+            if (v->is_number()) out = v->get<double>();
+            else fail(path + "/" + name, "expected a number");
+        }
+    }
+};
+
+template<class Enum>
+bool enumFrom(const std::string& text, std::initializer_list<std::pair<const char*, Enum>> table, Enum& out) {
+    for (const auto& [name, value] : table)
+        if (text == name) { out = value; return true; }
+    return false;
+}
+
+const std::initializer_list<std::pair<const char*, SectionKind>> sectionKinds = {
+    {"straight", SectionKind::straight}, {"turn", SectionKind::turn}, {"rough", SectionKind::rough},
+    {"obstacle", SectionKind::obstacle}, {"narrow", SectionKind::narrow}};
+const std::initializer_list<std::pair<const char*, ActorRole>> roles = {
+    {"driver", ActorRole::driver}, {"horse", ActorRole::horse}};
+const std::initializer_list<std::pair<const char*, ControlMode>> controlModes = {
+    {"automatic", ControlMode::automatic}, {"player_driver", ControlMode::player_driver},
+    {"owner_observed", ControlMode::owner_observed}};
+
+template<class Enum>
+const char* nameOf(std::initializer_list<std::pair<const char*, Enum>> table, Enum value) {
+    for (const auto& [name, v] : table)
+        if (v == value) return name;
+    return "unknown";
+}
+
+std::optional<json> parseText(std::string_view text, std::vector<ParseIssue>& issues) {
+    try {
+        return json::parse(text.begin(), text.end(), nullptr, true, true);
+    } catch (const json::parse_error& error) {
+        issues.push_back({"/", std::string("malformed JSON: ") + error.what()});
+        return std::nullopt;
+    }
+}
+
+ordered_json optionalU32(const std::optional<std::uint32_t>& v) { return v ? ordered_json(*v) : ordered_json(nullptr); }
+ordered_json optionalI64(const std::optional<std::int64_t>& v) { return v ? ordered_json(*v) : ordered_json(nullptr); }
+
+} // namespace
+
+Parsed<RaceInput> parseRaceInput(std::string_view text) {
+    Parsed<RaceInput> result;
+    auto doc = parseText(text, result.issues);
+    if (!doc) return result;
+    Reader r;
+    RaceInput in;
+    if (r.object(*doc, "", {"$comment", "schemaVersion", "raceId", "rulesetId", "rulesetVersion", "seed",
+                            "tickDurationUs", "maxTicks", "category", "track", "characters", "crews"})) {
+        const json& d = *doc;
+        r.unsignedInt(d, "", "schemaVersion", in.schemaVersion);
+        r.string(d, "", "raceId", in.raceId);
+        r.string(d, "", "rulesetId", in.rulesetId);
+        r.unsignedInt(d, "", "rulesetVersion", in.rulesetVersion);
+        r.unsignedInt(d, "", "seed", in.seed);
+        r.unsignedInt(d, "", "tickDurationUs", in.tickDurationUs);
+        r.unsignedInt(d, "", "maxTicks", in.maxTicks);
+        std::uint32_t category = 0;
+        r.unsignedInt(d, "", "category", category);
+        if (category == 1 || category == 2 || category == 4) in.category = static_cast<Category>(category);
+        else if (d.contains("category")) r.fail("/category", "category must be 1, 2 or 4");
+        if (const auto* t = r.field(d, "", "track", true);
+            t && r.object(*t, "/track", {"trackId", "laps", "laneCount", "sections"})) {
+            r.string(*t, "/track", "trackId", in.track.trackId);
+            r.unsignedInt(*t, "/track", "laps", in.track.laps);
+            r.unsignedInt(*t, "/track", "laneCount", in.track.laneCount, false);
+            if (const auto* s = r.field(*t, "/track", "sections", true)) {
+                if (!s->is_array()) r.fail("/track/sections", "expected an array");
+                else for (std::size_t i = 0; i < s->size(); ++i) {
+                    const auto path = "/track/sections/" + std::to_string(i);
+                    const auto& node = (*s)[i];
+                    TrackSection section;
+                    if (!r.object(node, path, {"sectionId", "kind", "lengthMeters", "laneCount",
+                                               "innerRadiusMeters", "laneSpacingMeters"})) continue;
+                    r.string(node, path, "sectionId", section.sectionId);
+                    std::string kind;
+                    r.string(node, path, "kind", kind);
+                    if (!kind.empty() && !enumFrom(kind, sectionKinds, section.kind)) r.fail(path + "/kind", "unknown section kind");
+                    r.number(node, path, "lengthMeters", section.lengthMeters);
+                    r.unsignedInt(node, path, "laneCount", section.laneCount);
+                    r.number(node, path, "innerRadiusMeters", section.innerRadiusMeters, false);
+                    r.number(node, path, "laneSpacingMeters", section.laneSpacingMeters, false);
+                    in.track.sections.push_back(std::move(section));
+                }
+            }
+        }
+        if (const auto* c = r.field(d, "", "characters", true)) {
+            if (!c->is_array()) r.fail("/characters", "expected an array");
+            else for (std::size_t i = 0; i < c->size(); ++i) {
+                const auto path = "/characters/" + std::to_string(i);
+                const auto& node = (*c)[i];
+                CharacterSnapshot actor;
+                if (!r.object(node, path, {"characterId", "role", "currentStamina", "maxStamina"})) continue;
+                r.string(node, path, "characterId", actor.characterId);
+                std::string role;
+                r.string(node, path, "role", role);
+                if (!role.empty() && !enumFrom(role, roles, actor.role)) r.fail(path + "/role", "unknown role");
+                r.number(node, path, "currentStamina", actor.currentStamina);
+                r.number(node, path, "maxStamina", actor.maxStamina);
+                in.characters.push_back(std::move(actor));
+            }
+        }
+        if (const auto* c = r.field(d, "", "crews", true)) {
+            if (!c->is_array()) r.fail("/crews", "expected an array");
+            else for (std::size_t i = 0; i < c->size(); ++i) {
+                const auto path = "/crews/" + std::to_string(i);
+                const auto& node = (*c)[i];
+                CrewEntry crew;
+                if (!r.object(node, path, {"crewId", "driverId", "horseIds", "startLane", "startRow", "frameTypeId",
+                                           "runningGearTypeId", "harnessTypeId", "controlMode"})) continue;
+                r.string(node, path, "crewId", crew.crewId);
+                r.string(node, path, "driverId", crew.driverId);
+                if (const auto* h = r.field(node, path, "horseIds", true)) {
+                    if (!h->is_array()) r.fail(path + "/horseIds", "expected an array");
+                    else for (std::size_t j = 0; j < h->size(); ++j) {
+                        if ((*h)[j].is_string()) crew.horseIds.push_back((*h)[j].get<std::string>());
+                        else r.fail(path + "/horseIds/" + std::to_string(j), "expected a string");
+                    }
+                }
+                r.unsignedInt(node, path, "startLane", crew.startLane);
+                r.unsignedInt(node, path, "startRow", crew.startRow, false);
+                r.string(node, path, "frameTypeId", crew.frameTypeId);
+                r.string(node, path, "runningGearTypeId", crew.runningGearTypeId);
+                r.string(node, path, "harnessTypeId", crew.harnessTypeId);
+                std::string mode;
+                r.string(node, path, "controlMode", mode);
+                if (!mode.empty() && !enumFrom(mode, controlModes, crew.controlMode)) r.fail(path + "/controlMode", "unknown control mode");
+                in.crews.push_back(std::move(crew));
+            }
+        }
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) result.value = std::move(in);
+    return result;
+}
+
+Parsed<Ruleset> parseRuleset(std::string_view text) {
+    Parsed<Ruleset> result;
+    auto doc = parseText(text, result.issues);
+    if (!doc) return result;
+    Reader r;
+    Ruleset rules;
+    if (r.object(*doc, "", {"$comment", "rulesetId", "rulesetVersion", "maxSpeedMps", "accelerationMps2", "brakingMps2",
+                            "cornerLateralAccelMps2", "crewLengthMeters", "startRowGapMeters", "followGapMeters",
+                            "finishTieUs", "laneChangeDurationUs"})) {
+        const json& d = *doc;
+        r.string(d, "", "rulesetId", rules.rulesetId);
+        r.unsignedInt(d, "", "rulesetVersion", rules.rulesetVersion);
+        r.number(d, "", "maxSpeedMps", rules.maxSpeedMps, false);
+        r.number(d, "", "accelerationMps2", rules.accelerationMps2, false);
+        r.number(d, "", "brakingMps2", rules.brakingMps2, false);
+        r.number(d, "", "cornerLateralAccelMps2", rules.cornerLateralAccelMps2, false);
+        if (const auto* lengths = r.field(d, "", "crewLengthMeters", false)) {
+            if (!lengths->is_array() || lengths->size() != 3) r.fail("/crewLengthMeters", "expected [one, two, four] numbers");
+            else for (std::size_t i = 0; i < 3; ++i) {
+                if ((*lengths)[i].is_number()) rules.crewLengthMeters[i] = (*lengths)[i].get<double>();
+                else r.fail("/crewLengthMeters/" + std::to_string(i), "expected a number");
+            }
+        }
+        r.number(d, "", "startRowGapMeters", rules.startRowGapMeters, false);
+        r.number(d, "", "followGapMeters", rules.followGapMeters, false);
+        r.unsignedInt(d, "", "finishTieUs", rules.finishTieUs, false);
+        r.unsignedInt(d, "", "laneChangeDurationUs", rules.laneChangeDurationUs, false);
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) result.value = std::move(rules);
+    return result;
+}
+
+Parsed<policies::ScriptedPlan> parseScriptedPlan(std::string_view text) {
+    Parsed<policies::ScriptedPlan> result;
+    auto doc = parseText(text, result.issues);
+    if (!doc) return result;
+    Reader r;
+    policies::ScriptedPlan plan;
+    if (r.object(*doc, "", {"$comment", "defaultSpeedMps", "crews"})) {
+        r.number(*doc, "", "defaultSpeedMps", plan.defaultSpeedMps, false);
+        if (const auto* crews = r.field(*doc, "", "crews", false)) {
+            if (!crews->is_object()) r.fail("/crews", "expected an object keyed by crewId");
+            else for (const auto& item : crews->items()) {
+                const auto path = "/crews/" + item.key();
+                policies::CrewScript script;
+                if (!r.object(item.value(), path, {"defaultSpeedMps", "sectionSpeedMps"})) continue;
+                r.number(item.value(), path, "defaultSpeedMps", script.defaultSpeedMps, false);
+                if (const auto* sections = r.field(item.value(), path, "sectionSpeedMps", false)) {
+                    if (!sections->is_object()) r.fail(path + "/sectionSpeedMps", "expected an object keyed by sectionId");
+                    else for (const auto& s : sections->items()) {
+                        if (s.value().is_number()) script.sectionSpeedMps[s.key()] = s.value().get<double>();
+                        else r.fail(path + "/sectionSpeedMps/" + s.key(), "expected a number");
+                    }
+                }
+                plan.crews[item.key()] = std::move(script);
+            }
+        }
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) result.value = std::move(plan);
+    return result;
+}
+
+std::string writeRaceInput(const RaceInput& in) {
+    ordered_json d;
+    d["schemaVersion"] = in.schemaVersion;
+    d["raceId"] = in.raceId;
+    d["rulesetId"] = in.rulesetId;
+    d["rulesetVersion"] = in.rulesetVersion;
+    d["seed"] = in.seed;
+    d["tickDurationUs"] = in.tickDurationUs;
+    d["maxTicks"] = in.maxTicks;
+    d["category"] = static_cast<unsigned>(in.category);
+    ordered_json track;
+    track["trackId"] = in.track.trackId;
+    track["laps"] = in.track.laps;
+    if (in.schemaVersion >= input_schema_version_lanes) track["laneCount"] = in.track.laneCount;
+    track["sections"] = ordered_json::array();
+    for (const auto& s : in.track.sections) {
+        ordered_json section;
+        section["sectionId"] = s.sectionId;
+        section["kind"] = nameOf(sectionKinds, s.kind);
+        section["lengthMeters"] = s.lengthMeters;
+        section["laneCount"] = s.laneCount;
+        if (s.innerRadiusMeters != 0.0 || s.laneSpacingMeters != 0.0) {
+            section["innerRadiusMeters"] = s.innerRadiusMeters;
+            section["laneSpacingMeters"] = s.laneSpacingMeters;
+        }
+        track["sections"].push_back(std::move(section));
+    }
+    d["track"] = std::move(track);
+    d["characters"] = ordered_json::array();
+    for (const auto& a : in.characters)
+        d["characters"].push_back({{"characterId", a.characterId}, {"role", nameOf(roles, a.role)},
+                                   {"currentStamina", a.currentStamina}, {"maxStamina", a.maxStamina}});
+    d["crews"] = ordered_json::array();
+    for (const auto& c : in.crews) {
+        ordered_json crew;
+        crew["crewId"] = c.crewId;
+        crew["driverId"] = c.driverId;
+        crew["horseIds"] = c.horseIds;
+        crew["startLane"] = c.startLane;
+        if (in.schemaVersion >= input_schema_version_lanes) crew["startRow"] = c.startRow;
+        crew["frameTypeId"] = c.frameTypeId;
+        crew["runningGearTypeId"] = c.runningGearTypeId;
+        crew["harnessTypeId"] = c.harnessTypeId;
+        crew["controlMode"] = nameOf(controlModes, c.controlMode);
+        d["crews"].push_back(std::move(crew));
+    }
+    return d.dump(2) + "\n";
+}
+
+std::string writeOutcome(const RaceOutcome& out) {
+    ordered_json d;
+    d["kind"] = "race-outcome";
+    d["schemaVersion"] = out.outcomeSchemaVersion;
+    d["raceId"] = out.raceId;
+    d["inputRulesetId"] = out.inputRulesetId;
+    d["inputRulesetVersion"] = out.inputRulesetVersion;
+    d["rulesetId"] = out.rulesetId;
+    d["rulesetVersion"] = out.rulesetVersion;
+    d["seed"] = out.seed;
+    d["ticks"] = out.ticks;
+    char digest[17];
+    static const char* hex = "0123456789abcdef";
+    for (int i = 0; i < 16; ++i) digest[i] = hex[(out.digest >> (60 - 4 * i)) & 0xfu];
+    digest[16] = '\0';
+    d["digest"] = std::string(digest);
+    d["classification"] = ordered_json::array();
+    for (const auto& c : out.classification) {
+        ordered_json entry;
+        entry["crewId"] = c.crewId;
+        entry["status"] = std::string(toString(c.status));
+        entry["place"] = optionalU32(c.place);
+        entry["finishTimeUs"] = optionalI64(c.finishTimeUs);
+        d["classification"].push_back(std::move(entry));
+    }
+    d["actors"] = ordered_json::array();
+    for (const auto& a : out.actors)
+        d["actors"].push_back({{"characterId", a.characterId}, {"finalStamina", a.finalStamina}});
+    return d.dump(2) + "\n";
+}
+
+std::string writeEventLine(const RaceEvent& e) {
+    ordered_json d;
+    d["sequence"] = e.sequence;
+    d["tick"] = e.tick;
+    d["timeUs"] = e.timeUs;
+    d["type"] = std::string(toString(e.type));
+    if (!e.crewId.empty()) d["crewId"] = e.crewId;
+    if (!e.sectionId.empty()) d["sectionId"] = e.sectionId;
+    if (e.type == EventType::lap_completed || e.type == EventType::finish_crossed ||
+        e.type == EventType::section_entered) d["lap"] = e.lap;
+    return d.dump();
+}
+
+} // namespace chariot::race::json

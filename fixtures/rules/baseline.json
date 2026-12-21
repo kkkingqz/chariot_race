@@ -1,0 +1,18 @@
+{
+  "$comment": "Baseline ruleset: test hypotheses, not historical data. Same values as Ruleset defaults in rules.hpp.",
+  "rulesetId": "baseline",
+  "rulesetVersion": 1,
+  "maxSpeedMps": 18.0,
+  "accelerationMps2": 2.5,
+  "brakingMps2": 5.0,
+  "cornerLateralAccelMps2": 6.0,
+  "crewLengthMeters": [
+    5.0,
+    5.5,
+    6.0
+  ],
+  "startRowGapMeters": 2.0,
+  "followGapMeters": 0.5,
+  "finishTieUs": 1000,
+  "laneChangeDurationUs": 1500000
+}

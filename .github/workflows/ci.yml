@@ -17,6 +17,6 @@ jobs:
       - name: Contract tests
         run: ctest --test-dir build -C Debug --output-on-failure
       - name: Configure independent core
-        run: cmake -S . -B build-core -DRACE_BUILD_CLI=OFF -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Debug
+        run: cmake -S . -B build-core -DRACE_BUILD_CLI=OFF -DBUILD_TESTING=OFF -DRACE_BUILD_JSON=OFF -DCMAKE_BUILD_TYPE=Debug
       - name: Build independent core
         run: cmake --build build-core --config Debug

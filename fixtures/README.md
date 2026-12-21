@@ -1,2 +1,9 @@
 # Fixtures
-Synthetic P0 input, not balanced racing content. demo_input.hpp is compiled by tests/CLI; minimal_race_input.json represents its category-one input, ready for future file adapter, not loaded today. The 1/2/4-horse C++ variants test the category contract. New fixtures should state intended scenario and assumptions; later add minimal deterministic track/action examples, boundary cases and seed series as P1–P6 progress.
+Synthetic inputs, not balanced racing content.
+
+- `demo_input.hpp` + `minimal_race_input.json` — P0 schema 1 profile (two crews, 1/2/4-horse variants in C++). The JSON file now loads through the adapter and equals the typed fixture.
+- `lanes_input.hpp` + `lanes/oval_v2.json` — schema 2 demo oval: 4 lanes, two turns of radius 30 m (lane spacing 1.5 m), 2 laps, 6 crews in two start rows.
+- `lanes/oval_script.json` — scripted pace for the demo oval (P1 reference policy).
+- `rules/baseline.json` — the baseline ruleset; equals the defaults in rules.hpp (test hypotheses, not history).
+
+New fixtures should state the intended scenario and assumptions.

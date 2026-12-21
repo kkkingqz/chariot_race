@@ -1,30 +1,172 @@
 {
   "manifestVersion": 1,
   "moduleId": "chariot.race",
-  "contractVersion": 1,
-  "status": "P0-contract-scaffold",
+  "contractVersion": 2,
+  "status": "P1-minimal-race",
   "scope": "one race as an isolated nested simulation",
   "implementedOperations": [
-    {"id": "race.validate_input", "kind": "function", "reads": ["RaceInput"], "writes": [], "implementation": "race_core"}
+    {
+      "id": "race.validate_input",
+      "kind": "function",
+      "reads": [
+        "RaceInput"
+      ],
+      "writes": [],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.validate_ruleset",
+      "kind": "function",
+      "reads": [
+        "Ruleset"
+      ],
+      "writes": [],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.create",
+      "kind": "command",
+      "reads": [
+        "RaceInput",
+        "Ruleset"
+      ],
+      "writes": [
+        "RaceSession"
+      ],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.advance",
+      "kind": "command",
+      "reads": [
+        "RaceInput",
+        "Ruleset",
+        "RaceSession"
+      ],
+      "writes": [
+        "RaceSession",
+        "RaceEvent"
+      ],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.view",
+      "kind": "query",
+      "reads": [
+        "RaceSession"
+      ],
+      "writes": [],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.events",
+      "kind": "query",
+      "reads": [
+        "RaceEvent"
+      ],
+      "writes": [],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.outcome",
+      "kind": "query",
+      "reads": [
+        "RaceSession"
+      ],
+      "writes": [],
+      "implementation": "race_core"
+    }
   ],
   "plannedOperations": [
-    {"id": "race.create", "kind": "command", "reads": ["RaceInput"], "writes": ["RaceSession"]},
-    {"id": "race.advance", "kind": "command", "reads": ["RaceInput", "RaceSession"], "writes": ["RaceSession", "RaceEvent"]},
-    {"id": "race.submit", "kind": "command", "reads": ["RaceSession", "RaceCommand"], "writes": ["RaceSession"]},
-    {"id": "race.view", "kind": "query", "reads": ["RaceSession"], "writes": []},
-    {"id": "race.outcome", "kind": "query", "reads": ["RaceSession"], "writes": []},
-    {"id": "race.events", "kind": "query", "reads": ["RaceEvent"], "writes": []}
+    {
+      "id": "race.submit",
+      "kind": "command",
+      "reads": [
+        "RaceSession",
+        "RaceCommand"
+      ],
+      "writes": [
+        "RaceSession"
+      ]
+    },
+    {
+      "id": "race.checkpoint",
+      "kind": "query",
+      "reads": [
+        "RaceSession"
+      ],
+      "writes": []
+    }
   ],
   "ownership": {
-    "ownedAtRuntimePlanned": ["RaceSession.progress", "RaceSession.speed", "RaceSession.actorStamina", "RaceSession.localEffects", "RaceSession.componentCondition", "RaceSession.intent", "RaceSession.time", "RaceEvent", "RaceOutcome"],
-    "immutableInputs": ["RaceInput"],
-    "externalOwners": ["Character", "Relationship", "Desire", "School", "Assignment", "RaceDay", "EquipmentDefinitions", "InjuryHistory", "SportRating", "Economy", "PublicStory", "SchoolMemory"]
+    "ownedAtRuntimePlanned": [
+      "RaceSession.actorStamina",
+      "RaceSession.localEffects",
+      "RaceSession.componentCondition"
+    ],
+    "immutableInputs": [
+      "RaceInput",
+      "Ruleset"
+    ],
+    "externalOwners": [
+      "Character",
+      "Relationship",
+      "Desire",
+      "School",
+      "Assignment",
+      "RaceDay",
+      "EquipmentDefinitions",
+      "InjuryHistory",
+      "SportRating",
+      "Economy",
+      "PublicStory",
+      "SchoolMemory"
+    ],
+    "ownedAtRuntime": [
+      "RaceSession.progress",
+      "RaceSession.lane",
+      "RaceSession.speed",
+      "RaceSession.intent",
+      "RaceSession.time",
+      "RaceEvent",
+      "RaceOutcome"
+    ]
   },
   "dependencyPolicy": {
     "target": "race_core",
     "allowedPublicIncludePrefix": "chariot/race/",
-    "allowedSystemHeaders": ["cmath", "cstddef", "cstdint", "map", "set", "string", "string_view", "utility", "vector"],
-    "forbiddenRuntimeDependencies": ["Unreal Engine", "DuckDB", "Lua", "CLI", "JSON/JSON5 adapter", "Workbench", "world systems", "filesystem", "wall-clock"]
+    "allowedSystemHeaders": [
+      "algorithm",
+      "array",
+      "bit",
+      "cmath",
+      "cstddef",
+      "cstdint",
+      "limits",
+      "map",
+      "memory",
+      "optional",
+      "set",
+      "string",
+      "string_view",
+      "utility",
+      "vector"
+    ],
+    "forbiddenRuntimeDependencies": [
+      "Unreal Engine",
+      "DuckDB",
+      "Lua",
+      "CLI",
+      "JSON/JSON5 adapter",
+      "Workbench",
+      "world systems",
+      "filesystem",
+      "wall-clock"
+    ],
+    "adapters": {
+      "race_policies": "chariot::race_core only",
+      "race_json": "chariot::race_core, race_policies, vendored third_party/nlohmann/json 3.11.3 (MIT)"
+    }
   },
   "evidence": {
     "implementedContract": "include/chariot/race/contracts.hpp",
@@ -32,6 +174,9 @@
     "plannedPublicAPI": "docs/contracts/RACE_API.md",
     "externalIntegration": "docs/contracts/WORLD_INTEGRATION.md",
     "experiment": "docs/experiment/CHARTER.md",
-    "targetArchitecture": "docs/architecture/TARGET_ARCHITECTURE.md"
+    "targetArchitecture": "docs/architecture/TARGET_ARCHITECTURE.md",
+    "sessionTests": "tests/session_test.cpp",
+    "jsonAdapterTests": "tests/json_test.cpp",
+    "laneModelDecision": "docs/architecture/adr/0007-lane-model.md"
   }
 }

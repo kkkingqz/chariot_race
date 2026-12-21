@@ -15,10 +15,17 @@ Start from P0, smallest testable increment. Phase docs introduce hypotheses, not
 
 Do not assume all P0 open questions solved by scaffolding. Detailed action catalog, physical parameters, injury math, numeric profile, tie/swept ordering and canonical digest need specs/tests as introduced. No generic Formula/Trigger framework in P0. Use named pure C++ calculations and local staged reactions until actual reusable requirement is demonstrated.
 
-## Next practical tickets (P0 → P1)
-- [ ] Agree on minimal public profile; decide units, IDs, ruleset/version, track constraints and exact start grid.
-- [ ] Specify position/reference distance and crossing/finish timing, numerical tolerance.
-- [ ] Add RaceSession lifecycle and immutable validated input; scripted policy (no NPC psychology yet).
-- [ ] Write deterministic one-horse straight and track loops before broader dynamics.
-- [ ] Add one filesystem scenario adapter with version validation; keep parser outside core.
-- [ ] Add structured events/outcome, timeout faults, tick budget test; report actual evidence.
+## Next practical tickets (P0 → P1) — done 2026-12-21
+- [x] Agree on minimal public profile; decide units, IDs, ruleset/version, track constraints and exact start grid (ADR-0007, schema 2).
+- [x] Specify position/reference distance and crossing/finish timing, numerical tolerance (ADR-0007, ADR-0008).
+- [x] Add RaceSession lifecycle and immutable validated input; scripted policy (no NPC psychology yet).
+- [x] Write deterministic one-horse straight and track loops before broader dynamics.
+- [x] Add one filesystem scenario adapter with version validation; keep parser outside core (race_json).
+- [x] Add structured events/outcome, timeout faults, tick budget test; report actual evidence (BASELINE_REPORT).
+
+## Next practical tickets (P2)
+- [ ] Lane change attempt: free window on the target lane, duration from the ruleset, success roll from the crew's stream, cancel when the window closes.
+- [ ] Four contact kinds: change into an occupied slot, two crews into the same lane, catch-up in lane, wreck blocking one or more lanes; consequences and incident IDs.
+- [ ] Narrow sections close outer lanes; crews must change lanes before entry.
+- [ ] Scripted lane-change plans; events lane_change_started/failed, blocked, contact, crew_wrecked.
+- [ ] Feed RaceSession snapshots into the presentation boundary (IRacePresenter) once that branch lands.

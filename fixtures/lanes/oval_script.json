@@ -1,0 +1,30 @@
+{
+  "$comment": "Scripted pace for the demo oval (P1). Speeds in m/s; section speeds override the crew default.",
+  "defaultSpeedMps": 15.0,
+  "crews": {
+    "crew.1": {
+      "defaultSpeedMps": 15.0
+    },
+    "crew.2": {
+      "defaultSpeedMps": 15.5
+    },
+    "crew.3": {
+      "defaultSpeedMps": 16.0,
+      "sectionSpeedMps": {
+        "straight.back": 17.0
+      }
+    },
+    "crew.4": {
+      "defaultSpeedMps": 14.5
+    },
+    "crew.5": {
+      "defaultSpeedMps": 16.5
+    },
+    "crew.6": {
+      "defaultSpeedMps": 15.0,
+      "sectionSpeedMps": {
+        "straight.home": 17.5
+      }
+    }
+  }
+}

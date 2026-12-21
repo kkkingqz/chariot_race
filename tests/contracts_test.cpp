@@ -1,5 +1,6 @@
 #include "chariot/race/validate.hpp"
 #include "demo_input.hpp"
+#include "lanes_input.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -25,6 +26,13 @@ bool has(const ValidationResult& result, IssueCode code) {
 }
 
 template<class Mutate>
+void rejectedLanes(std::string_view scenario, IssueCode expected, Mutate mutate) {
+    auto in = fixtures::laneDemoInput();
+    mutate(in);
+    check(has(validateInput(in), expected), scenario);
+}
+
+template<class Mutate>
 void rejected(std::string_view scenario, IssueCode expected, Mutate mutate) {
     auto in = fixtures::demoInput();
     mutate(in);
@@ -41,7 +49,18 @@ int main() {
     std::reverse(reordered.crews.begin(), reordered.crews.end());
     std::reverse(reordered.characters.begin(), reordered.characters.end());
     check(validateInput(reordered).ok(), "order-independent valid input");
-    rejected("unsupported schema", IssueCode::unsupportedSchema, [](auto& in){ in.schemaVersion = 2; });
+    // Schema 2 (lane model, ADR-0007).
+    check(validateInput(fixtures::laneDemoInput()).ok(), "schema 2 lane fixture");
+    check(validateInput(fixtures::laneDemoInput(Category::four, 8)).ok(), "schema 2 two full rows, four horses");
+    rejectedLanes("zero track lanes", IssueCode::invalidTrack, [](auto& in){ in.track.laneCount = 0; });
+    rejectedLanes("section lanes above track lanes", IssueCode::invalidTrack, [](auto& in){ in.track.sections[0].laneCount = 5; });
+    rejectedLanes("turn without radius", IssueCode::invalidTurnGeometry, [](auto& in){ in.track.sections[1].innerRadiusMeters = 0.0; });
+    rejectedLanes("turn without spacing", IssueCode::invalidTurnGeometry, [](auto& in){ in.track.sections[1].laneSpacingMeters = -1.0; });
+    rejectedLanes("radius on a straight", IssueCode::invalidTurnGeometry, [](auto& in){ in.track.sections[0].innerRadiusMeters = 10.0; });
+    rejectedLanes("same start slot", IssueCode::occupiedStartLane, [](auto& in){ in.crews[4].startLane = in.crews[5].startLane; });
+    rejectedLanes("start row too deep", IssueCode::invalidStartRow, [](auto& in){ in.crews[5].startRow = 64; });
+    rejected("start row in schema 1", IssueCode::invalidStartRow, [](auto& in){ in.crews[1].startRow = 1; });
+    rejected("unsupported schema", IssueCode::unsupportedSchema, [](auto& in){ in.schemaVersion = 3; });
     rejected("empty race ID", IssueCode::missingId, [](auto& in){ in.raceId.clear(); });
     rejected("empty ruleset ID", IssueCode::missingId, [](auto& in){ in.rulesetId.clear(); });
     rejected("invalid rules version", IssueCode::invalidRulesVersion, [](auto& in){ in.rulesetVersion = 0; });

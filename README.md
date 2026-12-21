@@ -4,7 +4,7 @@
 
 **Цель:** реализовать полный заезд колесниц как независимую вложенную симуляцию, а не разработать всю школу или весь framework. Проверить на реальном игровом примере, как выделять механики, владеть данными, обмениваться результатами и тестировать интеграции.
 
-**Текущий статус:** старт P0 (контракты/сборка). Поставляется компилируемый C++20 каркас контрактов и валидатор начального состава с тестовыми фикстурами. Это **не работающая физическая симуляция**: шаг движения, NPC, контакты, травмы, результаты, JSON5-загрузчик, Workbench, checkpoint/replay и интеграционный commit ещё предстоит реализовать по этапам.
+**Текущий статус:** P1 (минимальный заезд). Работает заезд по дорожкам от старта до финиша: стартовые ряды, длины дорожек в поворотах, предел скорости в повороте, удержание за впереди идущим, финиш внутри тика, места и ничьи, события и итог; темп задаёт сценарная политика. JSON-файлы читаются адаптером. Ещё нет: перестроений, контактов, Stamina, решений NPC, травм, checkpoint и интеграционного commit (P2–P6).
 
 ## Карта документов
 
@@ -32,6 +32,8 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ./build/race-cli --help
 ./build/race-cli validate-demo
+./build/race-cli run fixtures/lanes/oval_v2.json --rules fixtures/rules/baseline.json \
+    --script fixtures/lanes/oval_script.json --events events.jsonl
 ```
 
 Для multi-config генераторов (например Visual Studio) добавить `--config Debug` к build, `-C Debug` к ctest. Путь бинарника обычно `build/Debug/race-cli.exe`.
@@ -39,13 +41,13 @@ ctest --test-dir build --output-on-failure
 Проверка библиотеки без CLI и тестов:
 
 ```sh
-cmake -S . -B build-core -DRACE_BUILD_CLI=OFF -DBUILD_TESTING=OFF
+cmake -S . -B build-core -DRACE_BUILD_CLI=OFF -DBUILD_TESTING=OFF -DRACE_BUILD_JSON=OFF
 cmake --build build-core
 ```
 
 Если CMake отсутствует, временная проверка GCC/Clang на Linux: `python3 tools/smoke.py`. Она компилирует те же исходники и тесты, но **не заменяет** проверку CMake в CI.
 
-В `fixtures/` хранится JSON-пример входа, покрывающий текущий профиль. Рабочий валидатор получает типизированные C++ данные, а CLI использует встроенный fixture, не загружая JSON. Файловый адаптер — отдельная будущая задача.
+В `fixtures/` лежат JSON-входы schema 1 и 2, базовый ruleset и сценарий темпа; у каждого есть типизированный C++ двойник. Файлы читает адаптер `adapters/race_json` (nlohmann/json 3.11.3 в `third_party/`, MIT); ядро JSON не видит.
 
 ## Проверка границ
 
