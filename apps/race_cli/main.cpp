@@ -19,7 +19,7 @@ namespace {
 using namespace chariot::race;
 
 void help() {
-    std::cout << "race-cli 0.2.0 - chariot race host (P1: lanes, scripted pace)\n"
+    std::cout << "race-cli 0.3.0 - chariot race host (P2: lanes, lane changes, incidents; scripted plans)\n"
               << "Usage:\n"
               << "  race-cli --help\n"
               << "  race-cli validate-demo\n"

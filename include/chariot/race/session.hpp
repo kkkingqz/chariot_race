@@ -20,6 +20,7 @@
 #include <utility>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace chariot::race {
@@ -45,7 +46,7 @@ struct RaceEvent {
     StableId crewId;                // Empty for race-wide facts.
     StableId sectionId;             // section_entered only.
     std::int32_t lap{};             // Completed laps after the fact.
-    std::optional<std::uint32_t> lane;  // lane_change_*: the target lane.
+    std::optional<std::uint32_t> lane;  // lane_change_*: the target lane; control_lost, crew_wrecked: the lane slid into.
     // lane_change_failed: no_lane, lane_closed, no_room, failed, yielded, braked, lost_merge, contact.
     // contact: side, rear, merge, obstacle. crew_wrecked: control, narrow.
     std::string reason;
@@ -69,7 +70,7 @@ struct CrewView {
     bool wreck{};                   // Stopped as debris on its lanes.
     double speedMps{};
     double progressMeters{};        // Along lane 0 since the start line, laps included.
-    bool blocked{};                 // Held back by a crew ahead in the lane this tick.
+    bool blocked{};                 // Held back or slowed by a crew ahead in its lane this tick.
     std::optional<std::int64_t> finishTimeUs;
     std::optional<std::uint32_t> place;  // Only once the race is completed.
 };
@@ -167,6 +168,8 @@ private:
         std::optional<std::uint32_t> driftLane;
         std::int64_t controlLostUntilUs{-1};   // >= 0 while out of control.
         std::uint64_t controlIncident{};
+        double controlTargetSpeed{};           // Speed it falls toward while out of control.
+        std::uint64_t manoeuvres{};            // Lane changes and slides started so far.
         double controlSeverity{};              // Of the contact that cost control.
         std::int64_t controlLostAtUs{};
         bool wreck{};
@@ -188,7 +191,14 @@ private:
     void startLaneChanges(std::int64_t t0Us);
     void resolveSideContacts(std::int64_t t0Us);
     void resolveMerge(std::size_t a, std::size_t b, std::int64_t t0Us);
-    void contact(std::size_t hitter, std::size_t hit, ContactKind kind, double severity, std::int64_t atUs);
+    void contact(std::size_t hitter, std::size_t hit, ContactKind kind, double severity, std::int64_t atUs,
+                 std::uint64_t incident = 0);
+    // (lower crewId, higher crewId, lane) -> both crews' manoeuvre counters.
+    using TouchKey = std::tuple<StableId, StableId, std::uint32_t>;
+    using TouchMap = std::map<TouchKey, std::pair<std::uint64_t, std::uint64_t>>;
+    [[nodiscard]] bool stillTouching(const TouchMap& map, std::size_t a, std::size_t b, std::uint32_t lane) const;
+    void markTouching(TouchMap& map, std::size_t a, std::size_t b, std::uint32_t lane) const;
+    [[nodiscard]] double distanceToFinish(const Crew& crew) const;
     void maybeLoseControl(std::size_t crew, std::size_t other, ContactKind kind, bool ranIn, double severity,
                           std::uint64_t incident, std::int64_t atUs);
     [[nodiscard]] CheckFrame frame(std::int64_t atUs, std::uint64_t incident) const;
@@ -208,7 +218,7 @@ private:
     [[nodiscard]] double effectiveLength(const Crew& crew, std::size_t section) const;
     [[nodiscard]] double lanePosition(const Crew& crew) const;
     [[nodiscard]] double positionOn(const Crew& crew, std::uint32_t lane) const;
-    [[nodiscard]] double targetSpeed(const Crew& crew) const;
+    [[nodiscard]] double targetSpeed(const Crew& crew, bool* heldBack = nullptr) const;
 
     RaceInput input_;
     Ruleset rules_;
@@ -219,10 +229,11 @@ private:
     std::vector<RaceEvent> events_;
     std::uint64_t tick_{};
     std::uint64_t incidents_{};
-    // Pairs in contact (or overlapping) at the last tick: a contact counts once,
-    // not again every tick while they still touch.
-    std::set<std::pair<StableId, StableId>> touching_;
-    std::set<std::pair<StableId, StableId>> sideTouching_;
+    // Pairs in contact (or overlapping) at the last tick, with both crews'
+    // manoeuvre counters: a contact counts once, not again every tick while they
+    // still touch, but a newly started change or slide is always checked.
+    TouchMap touching_;
+    TouchMap sideTouching_;
     // ObstacleNotice answers per (crew, wreck): asked once, kept to the end.
     std::map<std::pair<StableId, StableId>, bool> debrisSeen_;
     // NarrowingApproach answers per (crew, lap * sections + section).

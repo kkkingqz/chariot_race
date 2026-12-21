@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ChariotRaceSimulation VERSION 0.2.0 LANGUAGES CXX)
+project(ChariotRaceSimulation VERSION 0.3.0 LANGUAGES CXX)
 
 option(RACE_BUILD_CLI "Build standalone command-line host" ON)
 option(RACE_BUILD_JSON "Build the JSON file adapter (vendored nlohmann/json)" ON)
