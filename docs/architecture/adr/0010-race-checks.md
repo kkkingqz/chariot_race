@@ -29,5 +29,7 @@ The decision-rules stage implements `IRaceChecks` from actor parameters and coef
 ## Contract/version impact
 Public API: new header `checks.hpp`, optional argument of `RaceSession::create`. Ruleset fields removed (no file in main used them yet). Input schema unchanged.
 
+P5 (ADR-0014) adds Aggression, ComponentFailure, Injury and FatalOutcome.
+
 ## Verification and open questions
 Tests: each stub answer asked directly; a recording implementation shows which check points a merge, a forced entry, a loss of control and a recovery ask; each mechanic is reached by changing one stub answer (failed change, back-off, yield, clean pullback, blind to debris, late for a narrowing, regain or wreck). Open, for the decision-rules stage: actor parameters and coefficients per check, horse obedience in MergeCrewAction, the merge scheme details the owner wants to refine.

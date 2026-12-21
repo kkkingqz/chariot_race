@@ -1,0 +1,72 @@
+{
+  "kind": "race-injury-catalog",
+  "schemaVersion": 1,
+  "catalogId": "starter",
+  "version": 1,
+  "injuries": [
+    {
+      "injuryId": "bruise",
+      "severity": 1,
+      "minRisk": 0.15,
+      "roles": [
+        "driver",
+        "horse"
+      ],
+      "speedFactor": 0.99,
+      "handlingFactor": 0.99,
+      "pain": 10.0,
+      "incapacitates": false
+    },
+    {
+      "injuryId": "cut",
+      "severity": 2,
+      "minRisk": 0.3,
+      "roles": [
+        "driver",
+        "horse"
+      ],
+      "speedFactor": 0.97,
+      "handlingFactor": 0.97,
+      "pain": 20.0,
+      "incapacitates": false
+    },
+    {
+      "injuryId": "sprain",
+      "severity": 3,
+      "minRisk": 0.5,
+      "roles": [
+        "driver",
+        "horse"
+      ],
+      "speedFactor": 0.85,
+      "handlingFactor": 0.9,
+      "pain": 35.0,
+      "incapacitates": false
+    },
+    {
+      "injuryId": "fracture",
+      "severity": 4,
+      "minRisk": 0.75,
+      "roles": [
+        "driver",
+        "horse"
+      ],
+      "speedFactor": 0.3,
+      "handlingFactor": 0.5,
+      "pain": 60.0,
+      "incapacitates": true
+    },
+    {
+      "injuryId": "concussion",
+      "severity": 5,
+      "minRisk": 0.9,
+      "roles": [
+        "driver"
+      ],
+      "speedFactor": 1.0,
+      "handlingFactor": 0.3,
+      "pain": 50.0,
+      "incapacitates": true
+    }
+  ]
+}

@@ -267,6 +267,70 @@ struct ControlRecoveryAnswer {
     ControlRecoveryOutcome outcome{ControlRecoveryOutcome::regain};
 };
 
+// ---- P5: aggression, failures, injuries (ADR-0014) --------------------------
+
+// Aggression: a driver deliberately acts against the crew alongside in a
+// neighbour lane. press: pushing it sideways (a side contact when it lands);
+// strike: a whip blow at its driver and horses. Does it land, or does the
+// target avoid it? (A cut, a forced change into the target's lane, is not
+// asked here: the lane change checks decide what it leads to.)
+enum class AggressionKind : std::uint8_t { press, strike };
+struct AggressionCheck {
+    CheckFrame frame;
+    CheckCrew attacker;
+    CheckCrew target;
+    AggressionKind kind{AggressionKind::press};
+};
+struct AggressionAnswer {
+    bool lands{true};
+};
+
+// ComponentFailure: a contact has worn a component. Does it break now? A
+// broken frame, running gear or harness ends the crew's race on the spot
+// (debris, DNF component_failure).
+struct ComponentFailureCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    ComponentKind component{ComponentKind::frame};
+    double condition{1.0};         // After the wear, 0..1.
+};
+struct ComponentFailureAnswer {
+    bool fails{};
+};
+
+// Injury: an actor of a crew is exposed to harm (a contact, a wreck, a strike).
+// Which injury of the catalogue, if any, does it take? `risk` is the
+// InjuryRisk formula's answer; the catalogue lists the injuries with the risk
+// from which each becomes possible.
+enum class InjuryCause : std::uint8_t { contact, wreck, strike };
+struct InjuryCatalog;
+struct InjuryCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    StableId actorId;
+    ActorRole role{ActorRole::horse};
+    InjuryCause cause{InjuryCause::contact};
+    double risk{};
+    const InjuryCatalog* catalog{};  // Never null during a call.
+};
+struct InjuryAnswer {
+    std::optional<StableId> injuryId;  // Must name an injury of the catalogue that applies to the role.
+};
+
+// FatalOutcome: an actor has just been injured. Does the chain of what
+// happened (this injury and earlier ones, a wreck, the speed, the pain) end in
+// death? `score` is the FatalityRisk formula's answer.
+struct FatalOutcomeCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    StableId actorId;
+    ActorRole role{ActorRole::horse};
+    double score{};
+};
+struct FatalOutcomeAnswer {
+    bool fatal{};
+};
+
 // The port. Implementations must be pure functions of the check (replay relies
 // on it): any chance must come from a keyed stream of the frame's seed and
 // incident (ADR-0009), never from shared state.
@@ -286,6 +350,10 @@ public:
     [[nodiscard]] virtual ControlLossAnswer controlLoss(const ControlLossCheck& check) const = 0;
     [[nodiscard]] virtual ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const = 0;
     [[nodiscard]] virtual RegainLaneAnswer regainLane(const RegainLaneCheck& check) const = 0;
+    [[nodiscard]] virtual AggressionAnswer aggression(const AggressionCheck& check) const = 0;
+    [[nodiscard]] virtual ComponentFailureAnswer componentFailure(const ComponentFailureCheck& check) const = 0;
+    [[nodiscard]] virtual InjuryAnswer injury(const InjuryCheck& check) const = 0;
+    [[nodiscard]] virtual FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& check) const = 0;
 };
 
 // Fixed answers of the stub. Defaults keep a race flowing and make each
@@ -302,6 +370,10 @@ struct StubCheckSettings {
     double controlLossFromSeverityMps{6.0};  // Lose control at or above this severity.
     std::int64_t controlLossUs{2'000'000};
     double wreckFromSeverityMps{10.0};       // Recovery ends in a wreck at or above this.
+    bool aggressionLands{true};
+    double componentFailsAtCondition{0.15};  // A component breaks at or below this condition.
+    double injuryFromRisk{0.0};              // Below this risk no injury (catalogue bands still apply).
+    double fatalFromScore{100.0};            // Death at or above this FatalityRisk score.
 };
 
 // Stub answers (no randomness, no attributes):
@@ -319,7 +391,13 @@ struct StubCheckSettings {
 //   when the outer lane is open, else inward;
 // - recovery ends in a wreck from a severity threshold, else control returns;
 // - after regaining control: the slide lane if free, else its own lane if free,
-//   else the slide lane (and the crew waits for the slot).
+//   else the slide lane (and the crew waits for the slot);
+// - aggression lands (settings);
+// - a component breaks at or below a condition (settings);
+// - injury: the most severe injury for the role whose minimum risk the risk
+//   reaches (none below settings.injuryFromRisk);
+// - death from a FatalityRisk score (settings; the default is out of reach of
+//   the baseline formula, so no one dies unless a test or a rule says so).
 // Not final: a test or a partial rule set can override single answers.
 class StubRaceChecks : public IRaceChecks {
 public:
@@ -340,6 +418,10 @@ public:
     [[nodiscard]] ControlLossAnswer controlLoss(const ControlLossCheck& check) const override;
     [[nodiscard]] ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const override;
     [[nodiscard]] RegainLaneAnswer regainLane(const RegainLaneCheck& check) const override;
+    [[nodiscard]] AggressionAnswer aggression(const AggressionCheck& check) const override;
+    [[nodiscard]] ComponentFailureAnswer componentFailure(const ComponentFailureCheck& check) const override;
+    [[nodiscard]] InjuryAnswer injury(const InjuryCheck& check) const override;
+    [[nodiscard]] FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& check) const override;
 
 private:
     StubCheckSettings settings_;

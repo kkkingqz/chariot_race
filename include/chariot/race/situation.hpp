@@ -38,6 +38,7 @@ enum class Requirement : std::uint8_t {
     rivalBehindClose,    // A crew is close behind in the same lane.
     hazardAhead,         // Debris seen ahead, or the lane closes ahead.
     riskySignal,         // Horses only: the driver asks for something risky.
+    rivalBeside,         // P5: a racing crew alongside in a neighbour lane (target of aggression).
     count
 };
 
@@ -63,6 +64,9 @@ enum class EffectKind : std::uint8_t {
     horsePace,           // Horse: the crew's target speed multiplied by value.
     horseRefuseRisky,    // Horse: a risky lane change of the driver does not start.
     horsePanic,          // Horse: the crew runs at top speed and starts no careful change.
+    cutIn,               // P5 driver: a forced lane change into the lane of the crew alongside.
+    press,               // P5 driver: push the crew alongside (Aggression check, side contact).
+    strike,              // P5 driver: whip blow at the crew alongside (Aggression check, StrikeImpact, Injury).
 };
 
 struct ActionFactor {
@@ -94,8 +98,8 @@ struct ActionCatalog {
 };
 
 // The built-in starter catalogue (placeholder weights): driver accelerate,
-// hold, restrain, control, overtake, block, avoid, safe_line; horse obey,
-// restrain, refuse_risky, panic.
+// hold_pace, restrain, focus_control, overtake, block, avoid, safe_line,
+// cut_in, press, strike (P5); horse obey, hold_back, refuse_risky, panic.
 [[nodiscard]] const ActionCatalog& starterCatalog();
 
 [[nodiscard]] std::string_view toString(Requirement value) noexcept;

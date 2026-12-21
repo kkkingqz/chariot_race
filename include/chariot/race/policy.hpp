@@ -39,6 +39,9 @@ struct DecisionContext {
     DecisionSituation driver;
     std::uint64_t randomKey{};
     bool wantTrace{};                        // Fill CrewIntent::alternatives.
+    // P5: the side (-1 inner, +1 outer) of the nearest racing crew alongside in
+    // a neighbour lane, the target of aggressive actions.
+    std::optional<std::int32_t> rivalBesideSide;
 };
 
 // careful: start only when the target lane has room. forced: start anyway.
@@ -49,7 +52,15 @@ struct LaneChangeRequest {
     LaneChangeMode mode{LaneChangeMode::careful};
 };
 
-// Intent: target pace and an optional one-lane change. Aggression arrives in P5.
+// P5: an aggressive act against the crew alongside on this side. A cut is a
+// forced lane change (laneChange) and is reported with it.
+enum class AggressionAct : std::uint8_t { cut, press, strike };
+struct AggressionIntent {
+    AggressionAct act{AggressionAct::press};
+    std::int32_t side{};             // -1 inner neighbour lane, +1 outer.
+};
+
+// Intent: target pace, an optional one-lane change and an optional aggression.
 struct CrewIntent {
     double targetSpeedMps{};
     std::optional<LaneChangeRequest> laneChange;
@@ -58,6 +69,7 @@ struct CrewIntent {
     // the alternatives that were weighed (DecisionTrace; never in the digest).
     StableId actionId;
     double controlFocus{};
+    std::optional<AggressionIntent> aggression;
     std::vector<ActionEvaluation> alternatives;
 };
 

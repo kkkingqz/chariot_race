@@ -414,6 +414,9 @@ public:
     }
     RaceStates raceStateUpdate(const RaceStateUpdateInput& i) const override { return b_.raceStateUpdate(i); }
     CrewDynamics crewDynamics(const CrewDynamicsInput& i) const override { return b_.crewDynamics(i); }
+    double injuryRisk(const InjuryRiskInput& i) const override { return b_.injuryRisk(i); }
+    double fatalityRisk(const FatalityRiskInput& i) const override { return b_.fatalityRisk(i); }
+    RaceStates strikeImpact(const StrikeImpactInput& i) const override { return b_.strikeImpact(i); }
 
 private:
     BaselineFormulas b_;

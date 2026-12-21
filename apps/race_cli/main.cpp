@@ -20,21 +20,22 @@ namespace {
 using namespace chariot::race;
 
 void help() {
-    std::cout << "race-cli 0.4.0 - chariot race host (P4: decisions, player commands, trace)\n"
+    std::cout << "race-cli 0.5.0 - chariot race host (P5: aggression, failures, injuries, DNF)\n"
               << "Usage:\n"
               << "  race-cli --help\n"
               << "  race-cli validate-demo\n"
               << "  race-cli validate <input.json>\n"
               << "  race-cli catalog                 print the starter action catalogue\n"
+              << "  race-cli injuries                print the starter injury catalogue\n"
               << "  race-cli run <input.json> [--rules rules.json] [--policy scripted|utility|greedy]\n"
               << "               [--script script.json] [--catalog catalog.json] [--commands commands.jsonl]\n"
               << "               [--out outcome.json] [--events events.jsonl] [--trace trace.jsonl]\n"
-              << "               [--journal journal.jsonl]\n"
+              << "               [--journal journal.jsonl] [--injuries injuries.json]\n"
               << "  race-cli play <input.json> [same options as run, without --commands]\n"
               << "      Player crews (controlMode player_driver) wait for commands: each pending\n"
               << "      decision is one JSON line on stdout; answer with command lines on stdin:\n"
               << "      {\"crewId\": \"crew.1\", \"kind\": \"action\", \"value\": \"accelerate\"}\n"
-              << "      or a signal {\"crewId\": ..., \"kind\": \"signal\", \"value\": \"push|hold|careful|none\"}.\n"
+              << "      or a signal {\"crewId\": ..., \"kind\": \"signal\", \"value\": \"push|hold|careful|none|withdraw\"}.\n"
               << "  race-cli run-demo [--out outcome.json] [--events events.jsonl]\n"
               << "--commands replays a journal: signals at their tick, actions when the crew's\n"
               << "decision is pending at that tick; give the --policy and --catalog of the recorded\n"
@@ -77,7 +78,7 @@ int printIssues(const std::vector<ValidationIssue>& issues) {
 }
 
 struct RunOptions {
-    std::optional<std::string> rules, script, out, events, catalog, commands, trace, journal;
+    std::optional<std::string> rules, script, out, events, catalog, commands, trace, journal, injuries;
     std::string policy{"scripted"};
 };
 
@@ -217,6 +218,11 @@ int runRace(RaceInput input, Ruleset rules, const RunOptions& options, bool inte
         if (!loaded) return 1;
         ports.catalog = std::make_shared<const ActionCatalog>(std::move(*loaded));
     }
+    if (options.injuries) {
+        auto loaded = load<InjuryCatalog>(*options.injuries, json::parseInjuryCatalog);
+        if (!loaded) return 1;
+        ports.injuries = std::make_shared<const InjuryCatalog>(std::move(*loaded));
+    }
     ports.options.trace = options.trace.has_value();
     std::vector<PlayerCommand> commands;
     if (options.commands) {
@@ -243,6 +249,7 @@ std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args
         else if (allowInputs && args[i] == "--commands") options.commands = value;
         else if (allowInputs && args[i] == "--trace") options.trace = value;
         else if (allowInputs && args[i] == "--journal") options.journal = value;
+        else if (allowInputs && args[i] == "--injuries") options.injuries = value;
         else if (allowInputs && args[i] == "--policy") options.policy = value;
         else return std::nullopt;
     }
@@ -282,6 +289,10 @@ int main(int argc, char* argv[]) {
     }
     if (args.size() == 1 && args[0] == "catalog") {
         std::cout << json::writeActionCatalog(starterCatalog());
+        return 0;
+    }
+    if (args.size() == 1 && args[0] == "injuries") {
+        std::cout << json::writeInjuryCatalog(starterInjuries());
         return 0;
     }
     if (args.size() >= 2 && (args[0] == "run" || args[0] == "play")) {

@@ -1,4 +1,7 @@
 #include "chariot/race/checks.hpp"
+#include "chariot/race/injuries.hpp"
+
+#include <algorithm>
 
 namespace chariot::race {
 
@@ -63,6 +66,29 @@ ControlRecoveryAnswer StubRaceChecks::controlRecovery(const ControlRecoveryCheck
 RegainLaneAnswer StubRaceChecks::regainLane(const RegainLaneCheck& check) const {
     if (check.slideLaneFree || !check.ownLaneFree) return {RegainLane::slideLane};
     return {RegainLane::ownLane};
+}
+
+AggressionAnswer StubRaceChecks::aggression(const AggressionCheck&) const {
+    return {settings_.aggressionLands};
+}
+
+ComponentFailureAnswer StubRaceChecks::componentFailure(const ComponentFailureCheck& check) const {
+    return {check.condition <= settings_.componentFailsAtCondition};
+}
+
+InjuryAnswer StubRaceChecks::injury(const InjuryCheck& check) const {
+    if (!check.catalog || !(check.risk >= settings_.injuryFromRisk)) return {};
+    const InjuryDefinition* worst = nullptr;
+    for (const auto& d : check.catalog->injuries) {
+        if (std::find(d.roles.begin(), d.roles.end(), check.role) == d.roles.end() || check.risk < d.minRisk) continue;
+        if (!worst || d.severity > worst->severity) worst = &d;
+    }
+    if (!worst) return {};
+    return {worst->injuryId};
+}
+
+FatalOutcomeAnswer StubRaceChecks::fatalOutcome(const FatalOutcomeCheck& check) const {
+    return {check.score >= settings_.fatalFromScore};
 }
 
 } // namespace chariot::race

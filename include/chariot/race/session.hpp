@@ -8,6 +8,7 @@
 #include "chariot/race/checks.hpp"
 #include "chariot/race/contracts.hpp"
 #include "chariot/race/formulas.hpp"
+#include "chariot/race/injuries.hpp"
 #include "chariot/race/policy.hpp"
 #include "chariot/race/rules.hpp"
 #include "chariot/race/track_model.hpp"
@@ -28,18 +29,19 @@
 
 namespace chariot::race {
 
-inline constexpr std::uint32_t outcome_schema_version = 1;
-inline constexpr std::uint32_t event_schema_version = 2;  // 2: decision events and actorId (P4).
+inline constexpr std::uint32_t outcome_schema_version = 2;  // 2: injuries, deaths, components (P5).
+inline constexpr std::uint32_t event_schema_version = 3;    // 2: decisions (P4); 3: aggression and harm (P5).
 
 enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, completed, faulted, aborted };
 enum class CrewStatus : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
 enum class FaultReason : std::uint8_t { none, tickGuard };
-enum class DnfReason : std::uint8_t { none, wreck };
+enum class DnfReason : std::uint8_t { none, wreck, componentFailure, injury, death, withdrawn };
 enum class EventType : std::uint8_t {
     started, section_entered, lap_completed, finish_crossed, completed, faulted,
     lane_change_started, lane_change_completed, lane_change_failed,
     contact, control_lost, control_regained, crew_wrecked,
-    decision_taken, horse_refused, horse_panicked
+    decision_taken, horse_refused, horse_panicked,
+    aggression, component_failed, injury_sustained, actor_incapacitated, actor_died, crew_withdrawn
 };
 
 struct RaceEvent {
@@ -54,12 +56,15 @@ struct RaceEvent {
     // lane_change_failed: no_lane, lane_closed, no_room, failed, yielded, braked, lost_merge, contact.
     // contact: side, rear, merge, obstacle. crew_wrecked: control, narrow.
     // decision_taken: the driver's action ID. horse_refused: the refused change
-    // (inward, outward). horse_panicked: empty.
+    // (inward, outward). horse_panicked: empty. aggression: cut, press, strike,
+    // press_avoided, strike_avoided. component_failed: frame, running_gear,
+    // harness. injury_sustained: the injury ID. crew_wrecked (P5): also
+    // component, injury. crew_withdrawn: owner.
     std::string reason;
     StableId otherCrewId;           // contact: the other crew (or the wreck's crew).
     std::uint64_t incidentId{};     // contact and its consequences share one incident.
     double severityMps{};           // contact: relative speed plus side term.
-    StableId actorId;               // decision_taken: the driver's character ID.
+    StableId actorId;               // decision_taken, aggression: the driver; injury_sustained, actor_*: the actor.
 };
 
 struct ActorView {
@@ -69,6 +74,9 @@ struct ActorView {
     double maxStamina{};
     RaceStates states;              // P4: fear, will to win, excitement, pain (0..100).
     StableId lastAction;            // P4: the actor's latest catalogue action, if any.
+    std::vector<StableId> injuries; // P5: injuries taken this race, in order.
+    bool incapacitated{};
+    bool dead{};
 };
 
 struct CrewView {
@@ -124,6 +132,31 @@ struct ClassificationEntry {
 struct ActorFinal {
     StableId characterId;
     double finalStamina{};
+    bool incapacitated{};           // P5.
+    bool dead{};
+};
+
+// P5 outcome facts.
+struct InjuryFact {
+    StableId characterId;
+    StableId crewId;
+    StableId injuryId;
+    std::uint32_t severity{};
+    std::uint64_t incidentId{};
+    std::uint64_t tick{};
+};
+struct DeathFact {
+    StableId characterId;
+    StableId crewId;
+    std::uint64_t incidentId{};
+    std::uint64_t tick{};
+};
+struct CrewEquipmentFinal {
+    StableId crewId;
+    double frameCondition{1.0};
+    double runningGearCondition{1.0};
+    double harnessCondition{1.0};
+    std::optional<ComponentKind> failed;
 };
 
 struct RaceOutcome {
@@ -138,12 +171,16 @@ struct RaceOutcome {
     std::uint64_t digest{};         // Same build/platform profile only (ADR-0009).
     std::vector<ClassificationEntry> classification;  // By place, then crewId.
     std::vector<ActorFinal> actors;                    // By characterId.
+    std::vector<InjuryFact> injuries;                  // In the order they happened.
+    std::vector<DeathFact> deaths;
+    std::vector<CrewEquipmentFinal> equipment;         // By crewId.
 };
 
 // P4 player commands (ADR-0013). An action command answers a pending decision
 // of a player crew while the session waits for input; a signal (push, hold,
 // careful, none) reaches any racing crew from the next tick on and makes its
-// decision due. Accepted commands go to the journal with the tick they apply
+// decision due; the signal withdraw takes the crew out of the race at that
+// tick (P5, DNF withdrawn, no debris). Accepted commands go to the journal with the tick they apply
 // at, so that a replay can feed them again.
 enum class CommandKind : std::uint8_t { action, signal };
 struct PlayerCommand {
@@ -197,6 +234,7 @@ struct SessionPorts {
     std::shared_ptr<const IRaceChecks> checks;
     std::shared_ptr<const IRaceFormulas> formulas;
     std::shared_ptr<const ActionCatalog> catalog;   // Validated at create (invalid_catalog).
+    std::shared_ptr<const InjuryCatalog> injuries;  // P5; missing: starterInjuries(); validated (invalid_injury).
     SessionOptions options;
 };
 
@@ -247,6 +285,17 @@ public:
     RaceSession& operator=(const RaceSession&) = delete;
 
 private:
+    // P5 harm, collected during the tick and resolved at stage 7.
+    struct Harm {
+        std::size_t crew{};
+        bool wearOnly{};                       // Only a component failure check.
+        bool driverOnly{};                     // A strike harms the driver only.
+        InjuryCause cause{InjuryCause::contact};
+        double severity{};
+        double speed{};
+        double attackerStrength{3.0};
+        std::uint64_t incident{};
+    };
     struct Crew {
         StableId crewId;
         Category category{Category::one};
@@ -293,6 +342,8 @@ private:
         bool panic{};
         double tickSeverity{};                 // Hardest contact this tick (race states).
         std::uint64_t decisions{};             // Decisions taken: the key of their random draws.
+        std::optional<AggressionIntent> pendingAggression;  // Press or strike, resolved at stage 3.
+        std::optional<ComponentKind> failedComponent;
         double unfocusedHandling{1.0};         // CrewCapability handling before control focus.
     };
 
@@ -336,7 +387,14 @@ private:
                           std::uint64_t incident, std::int64_t atUs);
     [[nodiscard]] CheckFrame frame(std::int64_t atUs, std::uint64_t incident) const;
     [[nodiscard]] CheckCrew checkCrew(const Crew& crew) const;
-    void wreckCrew(std::size_t crew, const char* reason, std::uint64_t incident, std::int64_t atUs);
+    // Stops a crew as debris on its lanes. status/dnf: how it ends; harm: queue
+    // wreck injuries for its actors.
+    void wreckCrew(std::size_t crew, const char* reason, std::uint64_t incident, std::int64_t atUs,
+                   CrewStatus status = CrewStatus::dnf, DnfReason dnf = DnfReason::wreck, bool harm = true);
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::int32_t>> rivalBeside(const Crew& crew) const;
+    void resolveAggression(std::int64_t t0Us);
+    void resolveHarm(std::int64_t atUs);
+    void injure(std::size_t crew, std::size_t actor, const Harm& harm, std::int64_t atUs);
     // setback: the crew loses speed by the LaneChangeSetback formula.
     void abortChange(Crew& crew, const char* reason, bool setback, std::int64_t atUs);
     [[nodiscard]] std::optional<double> obstacleAhead(const Crew& crew) const;
@@ -366,6 +424,11 @@ private:
         ActorProfile profile;
         RaceStates states;
         StableId lastAction;
+        std::vector<std::pair<StableId, std::uint32_t>> injuries;  // ID, severity.
+        double speedFactor{1.0};               // Product over injuries.
+        double handlingFactor{1.0};
+        bool incapacitated{};
+        bool dead{};
     };
     std::vector<Actor> actors_;  // Sorted by characterId.
     CrewCapabilityInput capabilityInput_;  // Reused buffer, not state.
@@ -393,6 +456,11 @@ private:
     std::vector<PlayerCommand> journal_;
     std::vector<PlayerCommand> signalQueue_;   // Accepted signals not yet applied.
     std::vector<DecisionTrace> traces_;
+    // P5.
+    std::shared_ptr<const InjuryCatalog> injuryCatalog_;
+    std::vector<Harm> harm_;                   // Empty between ticks.
+    std::vector<InjuryFact> injuryFacts_;
+    std::vector<DeathFact> deathFacts_;
 };
 
 [[nodiscard]] std::string_view toString(SessionStatus value) noexcept;

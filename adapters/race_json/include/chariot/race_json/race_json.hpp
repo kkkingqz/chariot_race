@@ -36,6 +36,9 @@ struct Parsed {
 // schema 1), checked by validateCatalog after parsing; one command per JSONL
 // line ({"tick", "crewId", "kind": action|signal, "value"}).
 [[nodiscard]] Parsed<ActionCatalog> parseActionCatalog(std::string_view text);
+// P5 (ADR-0014): an injury catalogue document (kind "race-injury-catalog",
+// schema 1), checked by validateInjuryCatalog after parsing.
+[[nodiscard]] Parsed<InjuryCatalog> parseInjuryCatalog(std::string_view text);
 [[nodiscard]] Parsed<PlayerCommand> parseCommandLine(std::string_view line);
 // Every nonblank line of a JSONL text; paths carry the line number.
 [[nodiscard]] Parsed<std::vector<PlayerCommand>> parseCommands(std::string_view text);
@@ -45,6 +48,7 @@ struct Parsed {
 [[nodiscard]] std::string writeOutcome(const RaceOutcome& outcome);
 [[nodiscard]] std::string writeEventLine(const RaceEvent& event);  // One JSONL line, no newline.
 [[nodiscard]] std::string writeActionCatalog(const ActionCatalog& catalog);
+[[nodiscard]] std::string writeInjuryCatalog(const InjuryCatalog& catalog);
 [[nodiscard]] std::string writeCommandLine(const PlayerCommand& command);   // No newline.
 [[nodiscard]] std::string writeTraceLine(const DecisionTrace& trace);       // No newline.
 // A pending decision for an interactive host (race-cli play), no newline.

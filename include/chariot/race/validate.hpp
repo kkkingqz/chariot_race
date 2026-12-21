@@ -38,7 +38,8 @@ enum class IssueCode {
     invalidCatalog,
     invalidCommand,
     invalidPlan,
-    invalidRelationship
+    invalidRelationship,
+    invalidInjury
 };
 
 struct ValidationIssue {
