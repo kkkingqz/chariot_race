@@ -45,12 +45,17 @@ final class RacePreparer {
   /// Size of a 48-unit symbol in the world (scale 0.75 of the spec).
   double get _symbolSize => 36 * _u;
 
-  /// [effects] are recent effects; those within the content's effect window
-  /// before the snapshot tick are shown. Older ones are ignored.
+  /// [effects] are recent effects; those that happened within the content's
+  /// effect window before [atTick] are shown. [atTick] is the playback
+  /// position, which may lie between snapshots; it defaults to the snapshot's
+  /// own tick.
   PreparedFrame prepare(
     PresentationSnapshot snapshot, {
     Iterable<PresentationEffect> effects = const [],
+    double? atTick,
   }) {
+    final now = atTick ?? snapshot.tick.toDouble();
+    final window = content.effectWindowSeconds * 1e6 / begin.tickDurationUs;
     final ops = <PreparedOp>[..._staticOps];
     final poses = <String, Pose>{};
     for (var i = 0; i < snapshot.crews.length; i++) {
@@ -60,8 +65,8 @@ final class RacePreparer {
       _addCrew(ops, crew, _crewIndex[crew.crewId] ?? i, pose);
     }
     for (final effect in effects) {
-      final age = snapshot.tick - effect.tick;
-      if (age < 0 || age > content.effectWindowTicks) continue;
+      final age = now - effect.tick;
+      if (age < 0 || age > window) continue;
       final points = [
         for (final subject in effect.subjects)
           if (poses[subject] case final pose?) pose.position,

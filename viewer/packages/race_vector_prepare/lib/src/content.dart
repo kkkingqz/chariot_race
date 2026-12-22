@@ -61,7 +61,7 @@ final class VectorContent {
     this.glyphs = GlyphCatalog.empty,
     this.laneWidthMeters = 1.5,
     this.labelSizeMeters = 1.0,
-    this.effectWindowTicks = 10,
+    this.effectWindowSeconds = 1.0,
   });
 
   final RaceTheme theme;
@@ -71,8 +71,9 @@ final class VectorContent {
   final double laneWidthMeters;
   final double labelSizeMeters;
 
-  /// How long after its tick an effect is shown.
-  final int effectWindowTicks;
+  /// How long after it happened an effect is shown, in race time (the
+  /// tick length differs between races).
+  final double effectWindowSeconds;
 
   /// Scene unit of the Arena spec: one lane is 16 units.
   double get sceneUnit => laneWidthMeters / 16;

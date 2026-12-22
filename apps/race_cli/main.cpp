@@ -7,6 +7,8 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -26,27 +28,31 @@ void help() {
               << "a closed reader stops the showing, not the race.\n";
 }
 
-int presentDemo(std::ostream& out, double pace) {
+// A viewer reading stdout may go away: that stops the showing, the race
+// itself played on, so the exit code stays 0. A failed write to a file is a
+// real failure (a full disk must not look like success).
+int presentDemo(std::ostream& out, double pace, bool readerMayLeave) {
     chariot::presentation_jsonl::JsonlPresenter jsonl(out);
-    race_cli::PacedPresenter paced(jsonl, pace);
+    // Once the output failed there is nobody to wait for.
+    race_cli::PacedPresenter paced(jsonl, pace, [&jsonl] { return jsonl.error().has_value(); });
     chariot::presentation::fixtures::playScriptedDemo(paced);
     if (const auto& error = jsonl.error()) {
         std::cerr << "present-demo: " << chariot::presentation_jsonl::toString(error->code) << ": "
                   << error->message << '\n';
-        // A viewer that went away stops the showing; the race itself played on.
-        return error->code == chariot::presentation_jsonl::StreamErrorCode::writeFailed ? 0 : 1;
+        const bool readerLeft = error->code == chariot::presentation_jsonl::StreamErrorCode::writeFailed;
+        return readerLeft && readerMayLeave ? 0 : 1;
     }
     return 0;
 }
 
 bool parsePace(std::string_view text, double& pace) {
-    try {
-        std::size_t used = 0;
-        pace = std::stod(std::string(text), &used);
-        return used == text.size() && std::isfinite(pace) && pace >= 0;
-    } catch (...) {
-        return false;
-    }
+    // The classic locale reads "1.5" whatever the user's locale says.
+    std::istringstream stream{std::string(text)};
+    stream.imbue(std::locale::classic());
+    double value = 0;
+    if (!(stream >> value) || !stream.eof() || !std::isfinite(value) || value < 0) return false;
+    pace = value;
+    return true;
 }
 }
 
@@ -83,14 +89,14 @@ int main(int argc, char* argv[]) {
             }
             if (option == "--out") outPath = argv[i + 1];
         }
-        if (!outPath) return presentDemo(std::cout, pace);
+        if (!outPath) return presentDemo(std::cout, pace, true);
         // Binary mode keeps LF line ends on every platform.
         std::ofstream file(outPath, std::ios::binary | std::ios::trunc);
         if (!file) {
             std::cerr << "present-demo: cannot open " << outPath << '\n';
             return 1;
         }
-        return presentDemo(file, pace);
+        return presentDemo(file, pace, false);
     }
     std::cerr << "Unknown or unsupported command. This scaffold does not run races yet.\n";
     return 2;

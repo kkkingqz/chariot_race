@@ -1,12 +1,20 @@
 # race-cli writes into a pipe whose reader stops after the first line.
 # The host must neither die from SIGPIPE nor report a failure: a closed
 # reader stops the showing, not the race (ADR-0005, ADR-0006).
+# At --pace 5 the whole demo takes about 10.7 s; once the reader is gone the
+# host must stop waiting between snapshots, so it ends within seconds.
+string(TIMESTAMP started "%s" UTC)
 execute_process(
-    COMMAND "${RACE_CLI}" present-demo --pace 50
+    COMMAND "${RACE_CLI}" present-demo --pace 5
     COMMAND head -n 1
     RESULTS_VARIABLE results
     OUTPUT_VARIABLE first_line
     ERROR_VARIABLE errors)
+string(TIMESTAMP finished "%s" UTC)
+math(EXPR seconds "${finished} - ${started}")
+if(seconds GREATER 4)
+    message(FATAL_ERROR "race-cli kept waiting after the reader closed: ${seconds} s")
+endif()
 list(GET results 0 cli_result)
 if(NOT cli_result EQUAL 0)
     message(FATAL_ERROR "race-cli failed after the reader closed: ${cli_result} ${errors}")

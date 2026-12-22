@@ -4,7 +4,9 @@ project(ChariotRaceSimulation VERSION 0.1.0 LANGUAGES CXX)
 option(RACE_BUILD_CLI "Build standalone command-line host" ON)
 option(RACE_BUILD_PRESENTATION "Build presentation boundary and JSONL adapter (ADR-0005)" ON)
 if(RACE_BUILD_CLI AND NOT RACE_BUILD_PRESENTATION)
-    message(FATAL_ERROR "RACE_BUILD_CLI needs RACE_BUILD_PRESENTATION")
+    # The CLI writes presentation streams, so it goes when presentation goes.
+    message(STATUS "RACE_BUILD_PRESENTATION=OFF: race-cli is not built")
+    set(RACE_BUILD_CLI OFF)
 endif()
 include(CTest)
 
@@ -20,7 +22,9 @@ function(race_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive-)
     else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        # -ffp-contract=off: no fused multiply-add, so the golden streams come
+        # out the same with Clang (which fuses by default) and GCC.
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
     endif()
 endfunction()
 race_warnings(race_core)
@@ -91,6 +95,11 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND}
                     -DRACE_CLI=$<TARGET_FILE:race-cli>
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_demo_closed_reader.cmake)
+        endif()
+        if(EXISTS /dev/full)
+            # A failed write to a file is a failure, unlike a reader that left.
+            add_test(NAME cli-present-demo-full-disk COMMAND race-cli present-demo --out /dev/full)
+            set_tests_properties(cli-present-demo-full-disk PROPERTIES WILL_FAIL TRUE)
         endif()
     endif()
 endif()

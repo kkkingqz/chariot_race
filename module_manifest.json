@@ -53,7 +53,7 @@
       "apps": {
         "race_viewer": {"allowedDependencies": ["flutter", "material_ui", "file_selector", "race_presentation_protocol", "race_prepared_frame", "race_vector_prepare"]}
       },
-      "painter": {"root": "viewer/apps/race_viewer/lib/painter", "forbiddenImports": ["package:race_presentation_protocol/", "package:race_vector_prepare/"]},
+      "painter": {"root": "viewer/apps/race_viewer/lib/painter", "forbiddenImports": ["package:race_presentation_protocol/", "package:race_vector_prepare/"], "allowedImports": ["dart:math", "dart:ui", "dart:typed_data", "package:flutter/", "package:race_prepared_frame/"]},
       "design": "viewer/design (Arena style C: symbols, tokens, tools)"
     }
   },

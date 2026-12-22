@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'frame_decoder.dart';
 import 'frame_parser.dart';
 import 'frames.dart';
 import 'recording_view.dart';
@@ -36,6 +40,7 @@ final class PresentationStreamReader {
   PresentationBegin? _begin;
   bool _ended = false;
   int? _lastRevision;
+  int? _lastTick;
   int? _lastSequence;
   ProtocolException? _error;
 
@@ -50,7 +55,8 @@ final class PresentationStreamReader {
     try {
       // Ordering first: a stream that does not start with begin, or goes on
       // after end, is an order error whatever the shape of the line.
-      final kind = peekKind(line);
+      final object = decodeFrameObject(line);
+      final kind = frameKind(object);
       if (_ended && kind != null) {
         throw const ProtocolException(
           ProtocolErrorCode.invalidOrder,
@@ -65,7 +71,14 @@ final class PresentationStreamReader {
           'the first frame must be begin',
         );
       }
-      return _accept(parseFrame(line));
+      if (_begin != null && kind == 'begin') {
+        throw const ProtocolException(
+          ProtocolErrorCode.invalidOrder,
+          'kind',
+          'second begin',
+        );
+      }
+      return _accept(parseFrameObject(object));
     } on ProtocolException catch (failure) {
       _error = failure;
       rethrow;
@@ -107,8 +120,17 @@ final class PresentationStreamReader {
         if (last != null && frame.revision <= last) {
           return FrameDropped(frame, DropReason.staleRevision);
         }
+        final lastTick = _lastTick;
+        if (lastTick != null && frame.tick < lastTick) {
+          throw ProtocolException(
+            ProtocolErrorCode.invalidOrder,
+            'tick',
+            'snapshot tick ${frame.tick} is before the last tick $lastTick',
+          );
+        }
         _checkCrews(begin, frame);
         _lastRevision = frame.revision;
+        _lastTick = frame.tick;
         return FrameAccepted(frame);
       case PresentationEffect():
         final last = _lastSequence;
@@ -145,6 +167,13 @@ final class PresentationStreamReader {
           'must match begin crew order',
         );
       }
+      if (crew.lap > begin.track.laps) {
+        throw ProtocolException(
+          ProtocolErrorCode.invalidFrame,
+          'crews[$i].lap',
+          'must not exceed track.laps',
+        );
+      }
       if (!sections.contains(crew.sectionId)) {
         throw ProtocolException(
           ProtocolErrorCode.invalidFrame,
@@ -165,52 +194,34 @@ final class PresentationStreamReader {
 
 /// A whole stream read into memory, for file replay.
 final class PresentationRecording implements RecordingView {
-  PresentationRecording._({
-    required this.begin,
-    required this.snapshots,
-    required this.effects,
-    required this.end,
-    required this.dropped,
-    required this.error,
-  });
+  PresentationRecording._(RecordingBuilder builder)
+    : begin = builder.begin,
+      snapshots = List.unmodifiable(builder.snapshots),
+      effects = List.unmodifiable(builder.effects),
+      end = builder.end,
+      dropped = builder.dropped,
+      error = builder.error,
+      truncated = builder.truncated;
 
-  /// Reads lines until the end frame or the first error. A missing end frame
-  /// leaves [end] null and [truncated] true.
+  /// Reads a whole file's bytes the same way a live stream is read: through
+  /// [FrameLineDecoder] (1 MiB frame limit, `\r\n`, a leading UTF-8 BOM) and
+  /// [PresentationStreamReader]. A file cut after a whole line, or in the
+  /// middle of its last line, is [truncated], not an error.
+  factory PresentationRecording.fromBytes(List<int> bytes) {
+    final builder = RecordingBuilder()
+      ..addBytes(bytes)
+      ..finish();
+    return PresentationRecording._(builder);
+  }
+
+  /// Reads text already split into lines, for tests and tools.
   factory PresentationRecording.fromLines(Iterable<String> lines) {
-    final reader = PresentationStreamReader();
-    final snapshots = <PresentationSnapshot>[];
-    final effects = <PresentationEffect>[];
-    PresentationEnd? end;
-    var dropped = 0;
-    ProtocolException? error;
+    final builder = RecordingBuilder();
     for (final line in lines) {
-      if (end != null && line.isEmpty) continue; // Trailing newline.
-      try {
-        switch (reader.readLine(line)) {
-          case FrameAccepted(frame: final PresentationSnapshot frame):
-            snapshots.add(frame);
-          case FrameAccepted(frame: final PresentationEffect frame):
-            effects.add(frame);
-          case FrameAccepted(frame: final PresentationEnd frame):
-            end = frame;
-          case FrameAccepted():
-            break;
-          case FrameDropped():
-            dropped++;
-        }
-      } on ProtocolException catch (failure) {
-        error = failure;
-        break;
-      }
+      if (!builder.addLine(line)) break;
     }
-    return PresentationRecording._(
-      begin: reader.begin,
-      snapshots: List.unmodifiable(snapshots),
-      effects: List.unmodifiable(effects),
-      end: end,
-      dropped: dropped,
-      error: error,
-    );
+    builder.finish();
+    return PresentationRecording._(builder);
   }
 
   @override
@@ -233,6 +244,117 @@ final class PresentationRecording implements RecordingView {
   bool get live => false;
 
   @override
-  bool get truncated => error == null && end == null;
+  final bool truncated;
   bool get ok => error == null && begin != null;
+}
+
+/// Shared reading of race-presentation/1 bytes for files and live streams.
+///
+/// Bytes go through [FrameLineDecoder], lines through
+/// [PresentationStreamReader]. The first error stops reading; frames read
+/// before it stay.
+final class RecordingBuilder {
+  final _decoder = FrameLineDecoder();
+  final _reader = PresentationStreamReader();
+  final snapshots = <PresentationSnapshot>[];
+  final effects = <PresentationEffect>[];
+  PresentationEnd? end;
+  ProtocolException? error;
+  int dropped = 0;
+  bool _started = false;
+  bool _finished = false;
+
+  PresentationBegin? get begin => _reader.begin;
+
+  /// More lines are accepted: no error yet and [finish] not called.
+  bool get open => error == null && !_finished;
+
+  /// The source closed without an end frame and without an error.
+  bool get truncated => _finished && end == null && error == null;
+
+  /// Adds the next chunk of the byte stream.
+  void addBytes(List<int> chunk) {
+    if (!open || chunk.isEmpty) return;
+    var bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+    if (!_started) {
+      _started = true;
+      if (bytes.length >= 3 &&
+          bytes[0] == 0xEF &&
+          bytes[1] == 0xBB &&
+          bytes[2] == 0xBF) {
+        bytes = Uint8List.sublistView(bytes, 3);
+      }
+    }
+    try {
+      _decoder.addChunk(bytes, onLine: _line);
+    } on FrameTooLargeException catch (failure) {
+      fail(
+        ProtocolException(
+          ProtocolErrorCode.frameTooLarge,
+          '',
+          failure.toString(),
+        ),
+      );
+    } on FormatException catch (failure) {
+      fail(
+        ProtocolException(
+          ProtocolErrorCode.malformedFrame,
+          '',
+          failure.message,
+        ),
+      );
+    } on ProtocolException catch (failure) {
+      fail(failure);
+    }
+  }
+
+  /// Adds one whole line. Returns false once reading has stopped.
+  bool addLine(String line) {
+    if (!open) return false;
+    try {
+      _line(line);
+    } on ProtocolException catch (failure) {
+      fail(failure);
+    }
+    return open;
+  }
+
+  /// The source closed. A last line without `\n` is read when it is a whole
+  /// frame; a cut one only marks the recording truncated.
+  void finish() {
+    if (_finished) return;
+    if (error == null && _decoder.bufferedBytes > 0) {
+      final rest = _decoder.takeRest();
+      try {
+        _line(utf8.decode(rest));
+      } on FormatException {
+        // Cut inside a UTF-8 sequence: the line was not finished.
+      } on ProtocolException catch (failure) {
+        if (failure.code != ProtocolErrorCode.malformedFrame) fail(failure);
+      }
+    }
+    _finished = true;
+  }
+
+  void fail(ProtocolException failure) {
+    error ??= failure;
+    _reader.fail(failure);
+  }
+
+  void _line(String line) {
+    // Blank lines after end (a trailing newline or two) carry nothing.
+    if (end != null && line.trim().isEmpty) return;
+    switch (_reader.readLine(line)) {
+      case FrameAccepted(frame: final PresentationSnapshot frame):
+        snapshots.add(frame);
+      case FrameAccepted(frame: final PresentationEffect frame):
+        effects.add(frame);
+      case FrameAccepted(frame: final PresentationEnd frame):
+        end = frame;
+      case FrameAccepted():
+        break;
+      case FrameDropped():
+        dropped++;
+    }
+  }
 }

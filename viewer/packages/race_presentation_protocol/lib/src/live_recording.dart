@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:typed_data';
 
-import 'frame_decoder.dart';
 import 'frame_parser.dart';
 import 'frames.dart';
 import 'recording_view.dart';
@@ -10,9 +8,9 @@ import 'stream_reader.dart';
 
 /// A stream read as its bytes arrive (stage V5: live showing).
 ///
-/// Feeds chunks through [FrameLineDecoder] and [PresentationStreamReader];
-/// listeners are told after every chunk that changed something. The first
-/// error stops reading; frames already read stay available.
+/// Uses the same [RecordingBuilder] as file replay; listeners are told after
+/// every chunk. The first error stops reading; frames already read stay
+/// available.
 final class LiveRecording implements RecordingView {
   LiveRecording._();
 
@@ -35,94 +33,54 @@ final class LiveRecording implements RecordingView {
     return recording;
   }
 
-  final _decoder = FrameLineDecoder();
-  final _reader = PresentationStreamReader();
-  final _snapshots = <PresentationSnapshot>[];
-  final _effects = <PresentationEffect>[];
+  final _builder = RecordingBuilder();
   final _listeners = <void Function()>[];
   StreamSubscription<List<int>>? _subscription;
-  PresentationEnd? _end;
-  ProtocolException? _error;
-  int _dropped = 0;
-  bool _sourceClosed = false;
 
   @override
-  PresentationBegin? get begin => _reader.begin;
+  PresentationBegin? get begin => _builder.begin;
   @override
-  List<PresentationSnapshot> get snapshots => UnmodifiableListView(_snapshots);
+  List<PresentationSnapshot> get snapshots =>
+      UnmodifiableListView(_builder.snapshots);
   @override
-  List<PresentationEffect> get effects => UnmodifiableListView(_effects);
+  List<PresentationEffect> get effects =>
+      UnmodifiableListView(_builder.effects);
   @override
-  PresentationEnd? get end => _end;
+  PresentationEnd? get end => _builder.end;
   @override
-  int get dropped => _dropped;
+  int get dropped => _builder.dropped;
   @override
-  ProtocolException? get error => _error;
+  ProtocolException? get error => _builder.error;
   @override
-  bool get live => _end == null && _error == null && !_sourceClosed;
+  bool get live => _builder.open && _builder.end == null;
   @override
-  bool get truncated => _sourceClosed && _end == null && _error == null;
+  bool get truncated => _builder.truncated;
 
   void addListener(void Function() listener) => _listeners.add(listener);
   void removeListener(void Function() listener) => _listeners.remove(listener);
 
   /// Stops reading. Safe to call more than once.
   Future<void> close() async {
-    _sourceClosed = true;
+    _builder.finish();
     await _subscription?.cancel();
     _subscription = null;
   }
 
   void _addChunk(List<int> chunk) {
     if (!live) return;
-    try {
-      _decoder.addChunk(
-        chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
-        onLine: _addLine,
-      );
-    } on FrameTooLargeException catch (error) {
-      _fail(
-        ProtocolException(
-          ProtocolErrorCode.frameTooLarge,
-          '',
-          error.toString(),
-        ),
-      );
-    } on FormatException catch (error) {
-      _fail(
-        ProtocolException(ProtocolErrorCode.malformedFrame, '', error.message),
-      );
-    } on ProtocolException catch (error) {
-      _fail(error);
-    }
+    _builder.addBytes(chunk);
+    if (_builder.error != null) unawaited(_subscription?.cancel());
     _notify();
   }
 
-  void _addLine(String line) {
-    if (_end != null && line.isEmpty) return;
-    switch (_reader.readLine(line)) {
-      case FrameAccepted(frame: final PresentationSnapshot frame):
-        _snapshots.add(frame);
-      case FrameAccepted(frame: final PresentationEffect frame):
-        _effects.add(frame);
-      case FrameAccepted(frame: final PresentationEnd frame):
-        _end = frame;
-      case FrameAccepted():
-        break;
-      case FrameDropped():
-        _dropped++;
-    }
-  }
-
   void _fail(ProtocolException error) {
-    _error ??= error;
-    _reader.fail(error);
+    _builder.fail(error);
     unawaited(_subscription?.cancel());
     _notify();
   }
 
   void _sourceDone() {
-    _sourceClosed = true;
+    _builder.finish();
     _notify();
   }
 

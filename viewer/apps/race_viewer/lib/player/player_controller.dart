@@ -101,20 +101,30 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  PreparedFrame? _frame;
+  (double, int, int, RacePreparer)? _frameKey;
+
+  /// The prepared frame at the playback position. Prepared once per position,
+  /// recording size and content, not on every build.
   PreparedFrame get frame {
+    final key = (_tick, snapshots.length, recording.effects.length, _preparer);
+    final cached = _frame;
+    if (cached != null && key == _frameKey) return cached;
     final i = index;
     final a = snapshots[i];
-    final visible = i + 1 < snapshots.length
-        ? interpolateSnapshots(
-            a,
-            snapshots[i + 1],
-            (_tick - a.tick) / (snapshots[i + 1].tick - a.tick),
-          )
+    final span = i + 1 < snapshots.length ? snapshots[i + 1].tick - a.tick : 0;
+    // Snapshots on the same tick have nothing to interpolate.
+    final visible = span > 0
+        ? interpolateSnapshots(a, snapshots[i + 1], (_tick - a.tick) / span)
         : a;
-    return _preparer.prepare(
+    final frame = _preparer.prepare(
       visible,
       effects: recording.effects.where((e) => e.tick <= _tick),
+      atTick: _tick,
     );
+    _frame = frame;
+    _frameKey = key;
+    return frame;
   }
 
   void play() {

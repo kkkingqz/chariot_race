@@ -117,6 +117,25 @@ void main() {
       );
     });
 
+    test('a track without turns is drawn as a closed circle', () {
+      final straight = SchematicTrackLayout(
+        track([(SectionKind.straight, 100), (SectionKind.rough, 60)]),
+      );
+      expect(
+        distance(straight.poseAt(0).position, straight.poseAt(160).position),
+        lessThan(1e-9),
+      );
+      // Half a lap away is a diameter of the circle, not the same point.
+      expect(
+        distance(straight.poseAt(0).position, straight.poseAt(80).position),
+        closeTo(2 * 160 / (2 * math.pi), 1e-9),
+      );
+      expect(straight.turnCenters, isEmpty);
+      final loop = straight.loop(0);
+      expect(distance(loop.first, loop.last), lessThan(1e-9));
+      expect(loop.length, greaterThan(10));
+    });
+
     test(
       'travel is anticlockwise on screen: first turn goes up (y decreases)',
       () {
@@ -158,15 +177,6 @@ void main() {
         ),
         lessThan(1e-6),
       );
-    });
-
-    test('a track without turns is a straight line', () {
-      final line = SchematicTrackLayout(
-        track([(SectionKind.straight, 50), (SectionKind.rough, 30)]),
-      );
-      expect(line.poseAt(80 - 1e-9).position.x, closeTo(80, 1e-6));
-      expect(line.poseAt(40).position.y, 0);
-      expect(line.turnCenters, isEmpty);
     });
 
     test('progress past a lap wraps to the same place', () {

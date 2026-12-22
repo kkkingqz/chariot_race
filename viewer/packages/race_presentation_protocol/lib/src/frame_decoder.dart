@@ -132,6 +132,18 @@ final class FrameLineDecoder {
     }
   }
 
+  /// Takes the bytes of the unfinished last line (without a trailing `\r`)
+  /// and clears the buffer. Used when the source closes.
+  Uint8List takeRest() {
+    final rest = _builder.takeBytes();
+    final withoutCr = rest.isNotEmpty && rest.last == 0x0D
+        ? Uint8List.sublistView(rest, 0, rest.length - 1)
+        : rest;
+    _bufferedBytes = 0;
+    _lastByte = -1;
+    return withoutCr;
+  }
+
   /// Drops the buffered unfinished frame.
   void reset() {
     _builder.clear();

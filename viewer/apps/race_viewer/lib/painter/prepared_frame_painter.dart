@@ -113,7 +113,7 @@ class PreparedFramePainter extends CustomPainter {
           color: _color(text.color),
           fontSize: fontSize,
           fontFamily: fontFamily,
-          fontWeight: text.bold ? FontWeight.w600 : FontWeight.w500,
+          fontWeight: text.bold ? FontWeight.w500 : FontWeight.w500,
           height: 1.2,
         ),
       ),

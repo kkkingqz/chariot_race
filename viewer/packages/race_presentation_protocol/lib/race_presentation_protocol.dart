@@ -8,3 +8,4 @@ export 'src/frames.dart';
 export 'src/live_recording.dart';
 export 'src/recording_view.dart';
 export 'src/stream_reader.dart';
+export 'src/utf8_order.dart';

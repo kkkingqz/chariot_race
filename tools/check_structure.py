@@ -93,11 +93,25 @@ for kind, package, policy in units:
                     errors.append(f"{source.relative_to(ROOT)}: pure Dart library imports {banned}")
 painter = viewer.get("painter")
 if painter:
-    for source in sorted((ROOT / painter["root"]).rglob("*.dart")):
+    # Apply may see PreparedFrame and Flutter only (ADR-0005 p.5): every
+    # import is checked against an allowlist, and a relative import must stay
+    # inside the painter directory, so a path through app files cannot
+    # bring the protocol or Prepare back in.
+    painter_root = (ROOT / painter["root"]).resolve()
+    directive = re.compile(r"""^\s*(?:import|export|part)\s+['"]([^'"]+)['"]""", re.MULTILINE)
+    for source in sorted(painter_root.rglob("*.dart")):
         text = source.read_text(encoding="utf-8")
-        for banned in painter["forbiddenImports"]:
-            if f"'{banned}" in text or f'"{banned}' in text:
-                errors.append(f"{source.relative_to(ROOT)}: painter imports {banned} (ADR-0005 p.5)")
+        where = source.relative_to(ROOT.resolve())
+        for target in directive.findall(text):
+            if any(target.startswith(banned) for banned in painter["forbiddenImports"]):
+                errors.append(f"{where}: painter imports {target} (ADR-0005 p.5)")
+            elif ":" in target:
+                if not any(target.startswith(allowed) for allowed in painter["allowedImports"]):
+                    errors.append(f"{where}: painter import {target} is not on the allowlist (ADR-0005 p.5)")
+            else:
+                resolved = (source.parent / target).resolve()
+                if painter_root not in resolved.parents:
+                    errors.append(f"{where}: painter imports {target} from outside {painter['root']} (ADR-0005 p.5)")
 for decision in presentation.get("decisions", []):
     if not (ROOT / decision).is_file():
         errors.append(f"manifest: missing presentation decision {decision}")

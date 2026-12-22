@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'frames.dart';
+import 'utf8_order.dart';
 
 /// Reader error codes of the contract's "Reader rules and errors" table.
 enum ProtocolErrorCode {
@@ -32,24 +33,9 @@ final class ProtocolException implements Exception {
       'ProtocolException(${code.wire}${field.isEmpty ? '' : ' at $field'}: $message)';
 }
 
-/// The `kind` of a line that is a JSON object, or null otherwise. Lets the
-/// reader report ordering errors before shape errors of the same line.
-String? peekKind(String line) {
-  try {
-    final decoded = jsonDecode(line);
-    if (decoded is Map<String, Object?>) {
-      final kind = decoded['kind'];
-      return kind is String ? kind : null;
-    }
-  } on FormatException {
-    return null;
-  }
-  return null;
-}
-
-/// Parses one line into a frame. Checks shape and value ranges of a single
-/// frame; ordering and cross-frame rules belong to the stream reader.
-PresentationFrame parseFrame(String line) {
+/// Decodes one line into its JSON object. Throws `malformed_frame` when the
+/// line is not JSON or not an object.
+Map<String, Object?> decodeFrameObject(String line) {
   final Object? decoded;
   try {
     decoded = jsonDecode(line);
@@ -67,7 +53,24 @@ PresentationFrame parseFrame(String line) {
       'frame must be a JSON object',
     );
   }
-  final frame = _Fields(decoded, '');
+  return decoded;
+}
+
+/// The `kind` of a decoded frame when it is a string, otherwise null. Lets
+/// the reader report ordering errors before shape errors of the same line.
+String? frameKind(Map<String, Object?> object) {
+  final kind = object['kind'];
+  return kind is String ? kind : null;
+}
+
+/// Parses one line into a frame. Checks shape and value ranges of a single
+/// frame; ordering and cross-frame rules belong to the stream reader.
+PresentationFrame parseFrame(String line) =>
+    parseFrameObject(decodeFrameObject(line));
+
+/// Parses an already decoded frame object (see [decodeFrameObject]).
+PresentationFrame parseFrameObject(Map<String, Object?> object) {
+  final frame = _Fields(object, '');
   final kind = frame.string('kind');
   switch (kind) {
     case 'begin':
@@ -98,6 +101,7 @@ PresentationBegin _parseBegin(_Fields frame) {
     );
   }
   final track = frame.object('track');
+  final sectionIds = <String>{};
   final sections = track.objects('sections', (section) {
     final laneCount = section.integer('laneCount');
     if (laneCount < 1 || laneCount > 32) {
@@ -105,8 +109,12 @@ PresentationBegin _parseBegin(_Fields frame) {
     }
     final length = section.number('lengthMeters');
     if (length <= 0) section.fail('lengthMeters', 'must be positive');
+    final sectionId = section.id('sectionId');
+    if (!sectionIds.add(sectionId)) {
+      section.fail('sectionId', 'duplicate section');
+    }
     return TrackSection(
-      sectionId: section.id('sectionId'),
+      sectionId: sectionId,
       kind: section.enumValue('kind', _sectionKinds),
       lengthMeters: length,
       laneCount: laneCount,
@@ -126,12 +134,22 @@ PresentationBegin _parseBegin(_Fields frame) {
     ),
   );
   if (crews.isEmpty) frame.fail('crews', 'needs at least one crew');
+  final startLanes = sections.isEmpty ? 0 : sections.first.laneCount;
   for (var i = 0; i < crews.length; i++) {
-    final horses = crews[i].horseIds.length;
-    if (horses < 1 || horses > 4) {
+    final horses = crews[i].horseIds;
+    if (horses.isEmpty || horses.length > 4) {
       frame.fail('crews[$i].horseIds', 'must hold 1..4 horses');
     }
-    if (i > 0 && crews[i - 1].crewId.compareTo(crews[i].crewId) >= 0) {
+    if (horses.toSet().length != horses.length) {
+      frame.fail('crews[$i].horseIds', 'duplicate horse');
+    }
+    if (crews[i].startLane >= startLanes) {
+      frame.fail(
+        'crews[$i].startLane',
+        'must be less than laneCount of the first section',
+      );
+    }
+    if (i > 0 && compareUtf8(crews[i - 1].crewId, crews[i].crewId) >= 0) {
       frame.fail(
         'crews[$i].crewId',
         'crews must be strictly ordered by crewId',
@@ -144,7 +162,7 @@ PresentationBegin _parseBegin(_Fields frame) {
   }
   return PresentationBegin(
     raceId: frame.id('raceId'),
-    scope: frame.has('scope')
+    scope: frame.present('scope')
         ? frame.enumValue('scope', _scopes)
         : Scope.public,
     tickDurationUs: tick,
@@ -161,16 +179,17 @@ PresentationSnapshot _parseSnapshot(_Fields frame) {
   final crews = frame.objects('crews', (crew) {
     final lap = crew.integer('lap');
     if (lap < 1) crew.fail('lap', 'laps start at 1');
+    final badges = crew.ids('badges');
+    if (badges.toSet().length != badges.length) {
+      crew.fail('badges', 'duplicate badge');
+    }
     final progress = crew.number('progressMeters');
     if (progress < 0) crew.fail('progressMeters', 'must be non-negative');
     final speed = crew.number('speedMps');
     if (speed < 0) crew.fail('speedMps', 'must be non-negative');
-    final place = crew.has('place') ? crew.integer('place') : null;
+    final place = crew.present('place') ? crew.integer('place') : null;
     if (place != null && place < 1) crew.fail('place', 'places start at 1');
-    final debug = crew.raw('debug');
-    if (debug != null && debug is! Map<String, Object?>) {
-      crew.fail('debug', 'must be an object');
-    }
+    final debug = crew.present('debug') ? crew.object('debug').map : null;
     return CrewPresentation(
       crewId: crew.id('crewId'),
       lap: lap,
@@ -179,9 +198,9 @@ PresentationSnapshot _parseSnapshot(_Fields frame) {
       lateralMeters: crew.number('lateralMeters'),
       speedMps: speed,
       state: crew.enumValue('state', _crewStates),
-      badges: crew.ids('badges'),
+      badges: badges,
       place: place,
-      debug: debug as Map<String, Object?>?,
+      debug: debug,
     );
   });
   return PresentationSnapshot(
@@ -197,7 +216,7 @@ PresentationEffect _parseEffect(_Fields frame) => PresentationEffect(
   effectId: frame.id('effectId'),
   tick: frame.integer('tick'),
   subjects: frame.ids('subjects'),
-  sectionId: frame.has('sectionId') ? frame.id('sectionId') : null,
+  sectionId: frame.present('sectionId') ? frame.id('sectionId') : null,
 );
 
 const _scopes = {'public': Scope.public, 'debug': Scope.debug};
@@ -251,11 +270,18 @@ final class _Fields {
     message,
   );
 
-  bool has(String key) => _map.containsKey(key) && _map[key] != null;
+  Map<String, Object?> get map => _map;
+
+  /// The field is in the object. A present `null` is still present, so the
+  /// typed accessors refuse it, as the JSON Schema does.
+  bool present(String key) => _map.containsKey(key);
 
   Object? raw(String key) => _map[key];
 
-  Object _required(String key) => _map[key] ?? fail(key, 'missing field');
+  Object _required(String key) {
+    if (!_map.containsKey(key)) fail(key, 'missing field');
+    return _map[key] ?? fail(key, 'must not be null');
+  }
 
   String string(String key) {
     final value = _required(key);
@@ -268,8 +294,14 @@ final class _Fields {
   }
 
   int integer(String key) {
-    final value = _required(key);
-    if (value is! int) fail(key, 'must be an integer');
+    final Object raw = _required(key);
+    // JSON Schema counts 5.0 as an integer; so does the reader.
+    final value = switch (raw) {
+      final int whole => whole,
+      final double real when real.isFinite && real == real.truncateToDouble() =>
+        real.toInt(),
+      _ => fail(key, 'must be an integer'),
+    };
     if (value < 0) fail(key, 'must be non-negative');
     if (value > maxExactInteger) fail(key, 'exceeds 2^53 - 1');
     return value;

@@ -3,6 +3,7 @@
 #include "demo_input.hpp"
 #include "presentation/scripted_demo.hpp"
 
+#include <clocale>
 #include <algorithm>
 #include <iostream>
 #include <limits>
@@ -92,6 +93,10 @@ void builderAndValidation() {
                   [](auto& f) { std::swap(f.crews[0], f.crews[1]); });
     beginRejected("five horses", FrameIssueCode::crewMismatch,
                   [](auto& f) { f.crews[0].horseIds.assign(5, "horse.x"); });
+    beginRejected("duplicate horse", FrameIssueCode::duplicateId,
+                  [](auto& f) { f.crews[0].horseIds[1] = f.crews[0].horseIds[0]; });
+    beginRejected("start lane outside the first section", FrameIssueCode::crewMismatch,
+                  [](auto& f) { f.crews[0].startLane = f.track.sections.front().laneCount; });
 
     check(validateSnapshot(begin, validSnapshot(begin)).empty(), "valid snapshot");
     snapshotRejected("missing crew", FrameIssueCode::crewMismatch, [](auto& f) { f.crews.pop_back(); });
@@ -103,6 +108,7 @@ void builderAndValidation() {
                      [](auto& f) { f.crews[0].lateralMeters = std::numeric_limits<double>::infinity(); });
     snapshotRejected("negative speed", FrameIssueCode::invalidNumber, [](auto& f) { f.crews[0].speedMps = -1; });
     snapshotRejected("lap zero", FrameIssueCode::invalidNumber, [](auto& f) { f.crews[0].lap = 0; });
+    snapshotRejected("lap past the last", FrameIssueCode::invalidNumber, [](auto& f) { f.crews[0].lap = 3; });
     snapshotRejected("place zero", FrameIssueCode::invalidNumber, [](auto& f) { f.crews[0].place = 0u; });
     snapshotRejected("duplicate badge", FrameIssueCode::duplicateId,
                      [](auto& f) { f.crews[0].badges = {"injury", "injury"}; });
@@ -125,6 +131,16 @@ void serialisation() {
     check(formatDecimal(1234.5678) == "1234.568", "rounded to 0.001");
     check(formatDecimal(-1.25) == "-1.25", "negative decimal");
     check(formatDecimal(-0.0004) == "0", "negative zero collapses");
+    check(formatDecimal(0.05) == "0.05", "leading zeros of the fraction kept");
+    check(formatDecimal(-2.0625) == "-2.063", "exact halves round away from zero");
+    check(formatDecimal(1e17) == "100000000000000000", "huge values print whole");
+    // A host may switch the C locale to one with a decimal comma.
+    for (const char* name : {"de_DE.UTF-8", "ru_RU.UTF-8", "de_DE", "German"}) {
+        if (std::setlocale(LC_NUMERIC, name) == nullptr) continue;
+        check(formatDecimal(1.5) == "1.5", std::string("decimal point under locale ") + name);
+        std::setlocale(LC_NUMERIC, "C");
+        break;
+    }
     check(quote("a\"b\\c\n\x01") == "\"a\\\"b\\\\c\\n\\u0001\"", "string escaping");
     check(quote("Колесница") == "\"Колесница\"", "UTF-8 passes through");
 
@@ -183,6 +199,13 @@ void streamOrder() {
         frame.raceId.clear();
         p.begin(frame);
     }, 0);
+    expectError("tick going back", StreamErrorCode::invalidOrder, [&](auto& p) {
+        p.begin(begin);
+        p.present(validSnapshot(begin, 5));
+        auto back = validSnapshot(begin, 6);
+        back.tick = 4;
+        p.present(back);
+    }, 2);
     expectError("frame after end", StreamErrorCode::invalidOrder, [&](auto& p) {
         p.begin(begin);
         p.end({EndReason::stopped});

@@ -11,8 +11,8 @@ import 'painter/prepared_frame_painter.dart';
 import 'painter/view_camera.dart';
 import 'player/player_controller.dart';
 
-/// Reads the text of a stream chosen by the user, or null if cancelled.
-typedef OpenStream = Future<(String name, String text)?> Function();
+/// Reads the bytes of a stream chosen by the user, or null if cancelled.
+typedef OpenStream = Future<(String name, List<int> bytes)?> Function();
 
 class RaceViewerApp extends StatelessWidget {
   RaceViewerApp({
@@ -20,6 +20,8 @@ class RaceViewerApp extends StatelessWidget {
     required this.recording,
     required this.sourceName,
     required this.glyphs,
+    this.sourceProblem,
+    this.hostExit,
     this.openStream,
     ValueNotifier<bool>? darkMode,
   }) : darkMode = darkMode ?? _defaultDark;
@@ -30,6 +32,12 @@ class RaceViewerApp extends StatelessWidget {
   final String sourceName;
   final GlyphCatalog glyphs;
   final OpenStream? openStream;
+
+  /// Why the source given at start could not be opened, if it could not.
+  final String? sourceProblem;
+
+  /// Exit code of a host the viewer started (--run).
+  final Future<int>? hostExit;
 
   /// Light or dark: switches the window and the Arena tokens together.
   final ValueNotifier<bool> darkMode;
@@ -54,6 +62,8 @@ class RaceViewerApp extends StatelessWidget {
         recording: recording,
         sourceName: sourceName,
         glyphs: glyphs,
+        sourceProblem: sourceProblem,
+        hostExit: hostExit,
         openStream: openStream,
         darkMode: darkMode,
       ),
@@ -68,12 +78,16 @@ class ViewerScreen extends StatefulWidget {
     required this.sourceName,
     required this.glyphs,
     required this.darkMode,
+    this.sourceProblem,
+    this.hostExit,
     this.openStream,
   });
 
   final RecordingView recording;
   final String sourceName;
   final GlyphCatalog glyphs;
+  final String? sourceProblem;
+  final Future<int>? hostExit;
   final OpenStream? openStream;
   final ValueNotifier<bool> darkMode;
 
@@ -85,6 +99,8 @@ class _ViewerScreenState extends State<ViewerScreen>
     with SingleTickerProviderStateMixin {
   late RecordingView _recording = widget.recording;
   late String _sourceName = widget.sourceName;
+  late String? _sourceProblem = widget.sourceProblem;
+  int? _hostExitCode;
   PlayerController? _player;
   late final Ticker _ticker;
   Duration _lastElapsed = Duration.zero;
@@ -95,11 +111,19 @@ class _ViewerScreenState extends State<ViewerScreen>
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick)..start();
-    _load(_recording, _sourceName);
+    _ticker = createTicker(_onTick);
+    _load(_recording, _sourceName, problem: _sourceProblem);
+    final hostExit = widget.hostExit;
+    if (hostExit != null) {
+      unawaited(
+        hostExit.then((code) {
+          if (mounted) setState(() => _hostExitCode = code);
+        }),
+      );
+    }
   }
 
-  void _load(RecordingView recording, String name) {
+  void _load(RecordingView recording, String name, {String? problem}) {
     _player?.dispose();
     _player = null;
     final previous = _recording;
@@ -109,9 +133,11 @@ class _ViewerScreenState extends State<ViewerScreen>
     }
     _recording = recording;
     _sourceName = name;
+    _sourceProblem = problem;
     _camera = null;
     if (recording is LiveRecording) recording.addListener(_recordingGrew);
     _ensurePlayer();
+    _syncTicker();
   }
 
   /// A player needs begin and one snapshot; a live stream may not have them yet.
@@ -123,6 +149,19 @@ class _ViewerScreenState extends State<ViewerScreen>
     }
     _player = PlayerController(_recording, _content)..addListener(_changed);
     if (_recording.live) _player!.play();
+    _syncTicker();
+  }
+
+  /// The ticker runs only while playback moves, so an idle viewer draws
+  /// nothing.
+  void _syncTicker() {
+    final playing = _player?.playing ?? false;
+    if (playing && !_ticker.isActive) {
+      _lastElapsed = Duration.zero;
+      _ticker.start();
+    } else if (!playing && _ticker.isActive) {
+      _ticker.stop();
+    }
   }
 
   void _recordingGrew() {
@@ -138,7 +177,7 @@ class _ViewerScreenState extends State<ViewerScreen>
     glyphs: widget.glyphs,
   );
 
-  void _changed() => setState(() {});
+  void _changed() => setState(_syncTicker);
 
   void _onTick(Duration elapsed) {
     final delta = elapsed - _lastElapsed;
@@ -162,12 +201,23 @@ class _ViewerScreenState extends State<ViewerScreen>
   Future<void> _open() async {
     final open = widget.openStream;
     if (open == null) return;
-    final chosen = await open();
+    final (String, List<int>)? chosen;
+    try {
+      chosen = await open();
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _load(
+          PresentationRecording.fromLines(const []),
+          'файл',
+          problem: 'Файл не открывается: $error',
+        ),
+      );
+      return;
+    }
     if (chosen == null || !mounted) return;
-    final (name, text) = chosen;
-    setState(
-      () => _load(PresentationRecording.fromLines(text.split('\n')), name),
-    );
+    final (name, bytes) = chosen;
+    setState(() => _load(PresentationRecording.fromBytes(bytes), name));
   }
 
   void _toggleTheme() {
@@ -226,10 +276,15 @@ class _ViewerScreenState extends State<ViewerScreen>
 
   Widget _problem() {
     final error = _recording.error;
-    final text = error != null
+    final exit = _hostExitCode;
+    final text = _sourceProblem != null
+        ? _sourceProblem!
+        : error != null
         ? 'Поток не читается: ${error.code.wire}${error.field.isEmpty ? '' : ' (${error.field})'}: ${error.message}'
         : _recording.live
         ? 'Жду первые кадры потока…'
+        : exit != null && exit != 0
+        ? 'Хост завершился с кодом $exit, не прислав снимков.'
         : 'В потоке нет снимков.';
     return Center(
       child: Padding(padding: const EdgeInsets.all(24), child: Text(text)),
@@ -285,6 +340,7 @@ class _ViewerScreenState extends State<ViewerScreen>
       if (_recording.truncated) 'поток оборван',
       if (error != null) 'ошибка потока: ${error.code.wire}',
       if (_recording.dropped > 0) 'отброшено кадров: ${_recording.dropped}',
+      if (_hostExitCode case final code? when code != 0) 'хост: код $code',
     ];
     return SafeArea(
       child: Container(

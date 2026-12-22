@@ -28,10 +28,11 @@ public:
 - Публичные заголовки: `include/chariot/presentation/`, адаптер — `adapters/presentation_jsonl/include/chariot/presentation_jsonl/`. Ядро их не включает.
 
 ### JSONL writer
-[`JsonlPresenter`](../../adapters/presentation_jsonl/include/chariot/presentation_jsonl/jsonl_presenter.hpp) строже читателя: проверяет каждый кадр функциями `validateBegin/validateSnapshot/validateEffect`, а повтор или уменьшение `revision`/`sequence` и нарушение порядка кадров считает ошибкой хоста. При первой ошибке он прекращает запись и хранит её в `error()`; заезду он ничего не сообщает. Дробные числа округляются до 0,001 (метры, м/с), разделитель — точка; каждая строка завершается `\n` и сбрасывается в поток.
+[`JsonlPresenter`](../../adapters/presentation_jsonl/include/chariot/presentation_jsonl/jsonl_presenter.hpp) строже читателя: проверяет каждый кадр функциями `validateBegin/validateSnapshot/validateEffect`, а повтор или уменьшение `revision`/`sequence` и нарушение порядка кадров считает ошибкой хоста. При первой ошибке он прекращает запись и хранит её в `error()`; заезду он ничего не сообщает. Дробные числа округляются до 0,001 (половина — от нуля), разделитель — всегда точка, независимо от локали процесса; снимок с тиком меньше прежнего — ошибка хоста; каждая строка завершается `\n` и сбрасывается в поток.
 
 ## Transport
-- Кадр — один объект JSON в одной строке UTF-8 (JSON Lines). Писатель завершает строку `\n`; читатель принимает и `\r\n`.
+- Кадр — один объект JSON в одной строке UTF-8 (JSON Lines). Писатель завершает строку `\n`; читатель принимает и `\r\n`, пропускает BOM UTF-8 в начале и читает последний целый кадр без `\n`. Файл и живой поток читаются одинаково.
+- Поле, присланное как `null`, — ошибка `invalid_frame`, как и в JSON Schema; целое число можно записать как `5.0`.
 - Предел длины одного кадра — 1 МиБ без перевода строки. Длиннее — ошибка `frame_too_large`, кадр не накапливается в памяти.
 - Источник — файл `.jsonl` или stdout хоста. Диагностика хоста идёт только в stderr, stdout содержит только кадры.
 - Целые числа (`revision`, `tick`, `sequence`, `tickDurationUs`) — неотрицательные и не больше 2^53 − 1. Дробные — конечные. Единицы: метры, метры в секунду, микросекунды, логические тики.
@@ -46,7 +47,7 @@ public:
 {"kind":"begin","protocol":"race-presentation","schemaVersion":1,"raceId":"race.demo","scope":"public","tickDurationUs":100000,"track":{"trackId":"track.demo_oval","laps":2,"sections":[{"sectionId":"s1","kind":"straight","lengthMeters":180,"laneCount":4},{"sectionId":"s2","kind":"turn","lengthMeters":90,"laneCount":4}]},"crews":[{"crewId":"crew.a","driverId":"driver.a","horseIds":["horse.a1"],"startLane":0,"controlMode":"automatic"}]}
 ```
 - `track` повторяет понятия `TrackDefinition` из входа: порядок секций — порядок прохождения, круг замыкается после последней секции.
-- `crews` упорядочены по `crewId`. Число лошадей задаёт категорию (1/2/4).
+- `crews` упорядочены по `crewId`, сравнение — по байтам UTF-8. Число лошадей задаёт категорию (1/2/4); ID лошадей в экипаже не повторяются. `startLane` считается с 0 и меньше `laneCount` первой секции.
 - `scope`: `public` (по умолчанию) или `debug`. В `public` поле `debug` в снимках отсутствует.
 
 ### snapshot
@@ -55,9 +56,9 @@ Durable состояние на конец логического тика. Хо
 {"kind":"snapshot","revision":12,"tick":12,"status":"running","crews":[{"crewId":"crew.a","lap":1,"sectionId":"s1","progressMeters":13.2,"lateralMeters":1.4,"speedMps":11.0,"state":"racing","badges":[]}]}
 ```
 - `revision` строго растёт. Снимок с той же или меньшей ревизией читатель **отбрасывает** без ошибки.
-- `tick` — логический тик ядра, `status` — состояние сессии: `ready`, `running`, `waiting_for_input`, `completed`, `faulted`, `aborted`.
+- `tick` — логический тик ядра; у снимков он не убывает (два снимка могут прийти на одном тике с разными ревизиями). Снимок с тиком меньше прежнего — ошибка `invalid_order`. `status` — состояние сессии: `ready`, `running`, `waiting_for_input`, `completed`, `faulted`, `aborted`.
 - В `crews` есть каждый экипаж из `begin`, по одному разу, в порядке `crewId`.
-- `lap` начинается с 1. `sectionId` — текущая секция. `progressMeters` — пройденное вдоль эталонной линии расстояние с начала заезда с учётом кругов.
+- `lap` начинается с 1 и не больше `track.laps` (у финишировавшего экипажа он равен `laps`). `sectionId` — текущая секция. `progressMeters` — пройденное вдоль эталонной линии расстояние с начала заезда с учётом кругов.
 - `lateralMeters` — знаковое смещение от эталонной линии, положительное наружу. **В v1 предварительно**: эталонная линия и знак уточняются ADR по модели геометрии (STATUS, «Do next» 2); до него бэкенд считает эталонной линией внутренний край дорожки 0.
 - `state`: `racing`, `finished`, `dnf`, `withdrawn`, `incapacitated`. Необязательное `place` — место в классификации, только когда оно официально.
 - `badges` — семантические метки для значков: `injury`, `refused`, `contact`, `exhausted`, `component_damage`. Неизвестную метку бэкенд показывает нейтрально или пропускает.
@@ -70,7 +71,7 @@ Durable состояние на конец логического тика. Хо
 {"kind":"effect","sequence":3,"effectId":"contact","tick":12,"subjects":["crew.a","crew.b"],"sectionId":"s1"}
 ```
 - `sequence` строго растёт. Эффект с той же или меньшей `sequence` отбрасывается.
-- `effectId` — семантический ID: `started`, `section_entered`, `pass_completed`, `contact`, `horse_refused`, `injury_sustained`, `component_failure`, `crew_withdrawn`, `finish_crossed`, `completed`. Набор растёт вместе с событиями ядра (RACE_API.md, Events); неизвестный ID бэкенд пропускает.
+- `effectId` — семантический ID: `started`, `section_entered`, `pass_completed`, `contact`, `horse_refused`, `injury_sustained`, `component_failure`, `crew_withdrawn`, `finish_crossed`, `completed`. Набор растёт вместе с событиями ядра (RACE_API.md, Events); неизвестный ID бэкенд пропускает. Порядок `subjects` значим, где событие его задаёт: у `pass_completed` сначала обгоняющий, потом обогнанный; у `contact` и `completed` порядок не важен.
 - `subjects` — ID экипажей; эффект с неизвестным экипажем отбрасывается. Необязательное `sectionId`.
 - Эффект можно потерять без вреда. Он не повторяется после перемотки или перезапуска показа.
 
@@ -92,7 +93,8 @@ Durable состояние на конец логического тика. Хо
 | Неизвестное необязательное поле | Игнорируется |
 | Старая ревизия снимка или `sequence` эффекта | Кадр отбрасывается, ошибки нет |
 | Кадр после `end` или второй `begin` | Ошибка `invalid_order` |
-| Поток оборвался без `end` | Показ останавливается на последнем снимке, отметка `truncated` |
+| Снимок с тиком меньше прежнего | Ошибка `invalid_order` |
+| Поток оборвался без `end` (в том числе файл, обрезанный после целой строки или посреди последней) | Показ останавливается на последнем снимке, отметка `truncated` |
 
 Ошибки — типизированные коды, без молчаливой подмены значений.
 

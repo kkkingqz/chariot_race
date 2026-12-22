@@ -54,6 +54,7 @@ private:
     Phase phase_{Phase::initial};
     presentation::PresentationBegin begin_;
     std::optional<std::uint64_t> lastRevision_;
+    std::optional<std::uint64_t> lastTick_;
     std::optional<std::uint64_t> lastSequence_;
     std::optional<StreamError> error_;
 };

@@ -212,6 +212,15 @@ std::vector<FrameIssue> validateBegin(const PresentationBegin& frame) {
             add(issues, FrameIssueCode::missingId, field, "crewId and driverId must not be empty");
         if (crew.horseIds.empty() || crew.horseIds.size() > 4)
             add(issues, FrameIssueCode::crewMismatch, field + ".horseIds", "must hold 1..4 horses");
+        std::set<StableId> horses;
+        for (const auto& horse : crew.horseIds) {
+            if (horse.empty())
+                add(issues, FrameIssueCode::missingId, field + ".horseIds", "horse id must not be empty");
+            else if (!horses.insert(horse).second)
+                add(issues, FrameIssueCode::duplicateId, field + ".horseIds", "duplicate horse");
+        }
+        if (!frame.track.sections.empty() && crew.startLane >= frame.track.sections.front().laneCount)
+            add(issues, FrameIssueCode::crewMismatch, field + ".startLane", "must be less than laneCount of the first section");
         if (!knownControl(crew.controlMode))
             add(issues, FrameIssueCode::invalidEnum, field + ".controlMode", "unknown control mode");
         if (i > 0 && !(frame.crews[i - 1].crewId < crew.crewId))
@@ -235,6 +244,8 @@ std::vector<FrameIssue> validateSnapshot(const PresentationBegin& begin, const P
             add(issues, FrameIssueCode::crewMismatch, field + ".crewId", "must match begin crew order");
         if (crew.lap == 0)
             add(issues, FrameIssueCode::invalidNumber, field + ".lap", "laps start at 1");
+        else if (crew.lap > begin.track.laps)
+            add(issues, FrameIssueCode::invalidNumber, field + ".lap", "must not exceed track.laps");
         if (!hasSection(begin.track, crew.sectionId))
             add(issues, FrameIssueCode::unknownSection, field + ".sectionId", "section not in track");
         if (!std::isfinite(crew.progressMeters) || crew.progressMeters < 0)

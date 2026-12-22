@@ -16,7 +16,8 @@ final class Pose {
 /// Schematic, non-authoritative layout of the track (ADR-0005 consequences):
 /// sections are laid end to end along a closed loop driven anticlockwise on
 /// screen. Turn sections share a full turn in proportion to their length; all
-/// other kinds are straight. Until the core owns track geometry (TrackModel,
+/// other kinds are straight. A track with no turn section at all is drawn as
+/// a circle, every section bending alike, so the loop still closes. Until the core owns track geometry (TrackModel,
 /// P2) this is only a picture.
 ///
 /// The reference line is the inner edge of lane 0 (contract v1, provisional);
@@ -25,9 +26,11 @@ final class SchematicTrackLayout {
   SchematicTrackLayout._(this._segments, this.lapLength, this._closure);
 
   factory SchematicTrackLayout(TrackDefinition track) {
-    final turnTotal = track.sections
+    final realTurns = track.sections
         .where((s) => s.kind == SectionKind.turn)
         .fold(0.0, (sum, s) => sum + s.lengthMeters);
+    final noTurns = realTurns <= 0;
+    final turnTotal = noTurns ? track.lapLengthMeters : realTurns;
     final segments = <_Segment>[];
     var position = const Point(0, 0);
     var heading = 0.0;
@@ -35,10 +38,17 @@ final class SchematicTrackLayout {
     for (final section in track.sections) {
       final length = section.lengthMeters;
       final _Segment segment;
-      if (section.kind == SectionKind.turn && turnTotal > 0) {
+      if (noTurns || section.kind == SectionKind.turn) {
         // Left turn on screen: heading decreases (y down).
         final sweep = -2 * math.pi * length / turnTotal;
-        segment = _Arc(start, length, position, heading, sweep);
+        segment = _Arc(
+          start,
+          length,
+          position,
+          heading,
+          sweep,
+          synthetic: noTurns,
+        );
       } else {
         segment = _Straight(start, length, position, heading);
       }
@@ -49,7 +59,7 @@ final class SchematicTrackLayout {
       start += length;
     }
     // A loop closes only when straights match; spread the gap along the lap.
-    final closure = turnTotal > 0 ? position : const Point(0, 0);
+    final closure = position;
     return SchematicTrackLayout._(List.unmodifiable(segments), start, closure);
   }
 
@@ -105,7 +115,7 @@ final class SchematicTrackLayout {
   /// Centres of the turn arcs in lap order, shifted like the loop itself.
   List<Point> get turnCenters => [
     for (final s in _segments)
-      if (s is _Arc)
+      if (s is _Arc && !s.synthetic)
         Point(
           s.center.x - _closure.x * (s.start + s.length / 2) / lapLength,
           s.center.y - _closure.y * (s.start + s.length / 2) / lapLength,
@@ -143,16 +153,25 @@ final class _Straight extends _Segment {
 }
 
 final class _Arc extends _Segment {
-  _Arc(super.start, super.length, Point origin, this.startHeading, this.sweep)
-    : radius = length / sweep.abs(),
-      center = Point(
-        // Centre lies to the left of travel for a left turn (y down).
-        origin.x + math.sin(startHeading) * (length / sweep.abs()),
-        origin.y - math.cos(startHeading) * (length / sweep.abs()),
-      );
+  _Arc(
+    super.start,
+    super.length,
+    Point origin,
+    this.startHeading,
+    this.sweep, {
+    this.synthetic = false,
+  }) : radius = length / sweep.abs(),
+       center = Point(
+         // Centre lies to the left of travel for a left turn (y down).
+         origin.x + math.sin(startHeading) * (length / sweep.abs()),
+         origin.y - math.cos(startHeading) * (length / sweep.abs()),
+       );
 
   final double startHeading;
   final double sweep;
+
+  /// A bend of a track without turn sections, not a real turn.
+  final bool synthetic;
   final double radius;
   final Point center;
 

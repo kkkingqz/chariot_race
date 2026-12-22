@@ -76,14 +76,29 @@ std::string quote(std::string_view text) {
 std::string formatDecimal(double value) {
     // Callers validate finiteness first; keep the output well formed anyway.
     if (!std::isfinite(value)) return "0";
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%.3f", value);
-    std::string text = buffer;
-    if (text.find('.') != std::string::npos) {
-        while (!text.empty() && text.back() == '0') text.pop_back();
-        if (!text.empty() && text.back() == '.') text.pop_back();
+    // Digits are built by hand so the C locale of the host process (a decimal
+    // comma, for example) can never reach the stream.
+    const double thousandths = std::round(value * 1000.0);
+    if (std::fabs(thousandths) >= 9.0e15) {
+        // Past exact integers: whole metres are all that is meaningful.
+        // "%.0f" prints digits only; no locale adds separators to it.
+        char buffer[400];
+        std::snprintf(buffer, sizeof buffer, "%.0f", value);
+        return buffer;
     }
-    if (text == "-0") text = "0";
+    const long long scaled = std::llround(thousandths);
+    if (scaled == 0) return "0";
+    const unsigned long long magnitude = scaled < 0 ? 0ULL - static_cast<unsigned long long>(scaled)
+                                                    : static_cast<unsigned long long>(scaled);
+    std::string text = scaled < 0 ? "-" : "";
+    text += std::to_string(magnitude / 1000);
+    unsigned long long fraction = magnitude % 1000;
+    if (fraction != 0) {
+        std::string digits = std::to_string(fraction);
+        digits.insert(0, 3 - digits.size(), '0');
+        while (digits.back() == '0') digits.pop_back();
+        text += '.' + digits;
+    }
     return text;
 }
 
@@ -178,9 +193,12 @@ void JsonlPresenter::present(const PresentationSnapshot& frame) {
     if (phase_ != Phase::open) return fail(StreamErrorCode::invalidOrder, "snapshot outside begin..end");
     if (lastRevision_ && frame.revision <= *lastRevision_)
         return fail(StreamErrorCode::staleRevision, "revision " + std::to_string(frame.revision) + " after " + std::to_string(*lastRevision_));
+    if (lastTick_ && frame.tick < *lastTick_)
+        return fail(StreamErrorCode::invalidOrder, "snapshot tick " + std::to_string(frame.tick) + " before " + std::to_string(*lastTick_));
     if (const auto issues = validateSnapshot(begin_, frame); !issues.empty())
         return fail(StreamErrorCode::invalidFrame, "snapshot: " + issuesText(issues));
     lastRevision_ = frame.revision;
+    lastTick_ = frame.tick;
     writeLine(toJson(frame));
 }
 
