@@ -9,7 +9,7 @@ import 'package:race_presentation_protocol/race_presentation_protocol.dart';
 import 'app.dart';
 import 'content/asset_content.dart';
 
-/// race_viewer                         bundled scripted demo
+/// race_viewer                         bundled demo race (oval_race.jsonl)
 /// race_viewer `stream.jsonl`          a recorded stream
 /// race_viewer --stdin                 live: frames from standard input
 /// race_viewer --run `host` `args...`  live: starts the host, reads its stdout
@@ -63,7 +63,7 @@ Future<ViewerSource> openSource(
     try {
       final bytes = await demo();
       return ViewerSource(
-        'scripted_demo.jsonl',
+        'oval_race.jsonl',
         PresentationRecording.fromBytes(bytes.buffer.asUint8List()),
       );
     } on Exception catch (error) {

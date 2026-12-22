@@ -167,6 +167,19 @@ final class PresentationStreamReader {
           'must match begin crew order',
         );
       }
+      final lanes = begin.track.laneCount ?? 32;
+      for (final (field, value) in [
+        ('lane', crew.lane),
+        ('targetLane', crew.targetLane),
+      ]) {
+        if (value != null && value >= lanes) {
+          throw ProtocolException(
+            ProtocolErrorCode.invalidFrame,
+            'crews[$i].$field',
+            'must be less than track.laneCount',
+          );
+        }
+      }
       if (crew.lap > begin.track.laps) {
         throw ProtocolException(
           ProtocolErrorCode.invalidFrame,

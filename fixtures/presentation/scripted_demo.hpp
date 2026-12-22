@@ -58,7 +58,7 @@ inline void playScriptedDemo(IRacePresenter& presenter) {
 
     std::vector<ScriptedCrew> crews(begin.crews.size());
     for (std::size_t i = 0; i < crews.size(); ++i)
-        crews[i].lateral = (begin.crews[i].startLane + 0.5) * laneWidth;
+        crews[i].lateral = begin.crews[i].startLane * laneWidth;  // Lane centre lines (ADR-0007).
     crews[0].speed = 12.0;
     crews[1].speed = 11.0;
 
@@ -73,7 +73,8 @@ inline void playScriptedDemo(IRacePresenter& presenter) {
         for (std::size_t i = 0; i < crews.size(); ++i) {
             const auto point = locate(input.track, crews[i].progress);
             frame.crews.push_back({begin.crews[i].crewId, point.lap, point.sectionId, crews[i].progress,
-                                   crews[i].lateral, crews[i].speed, crews[i].state, crews[i].place, {}});
+                                   crews[i].lateral, crews[i].speed, crews[i].state, crews[i].place, {},
+                                   std::nullopt, std::nullopt, std::nullopt, {}});
         }
         presenter.present(frame);
     };
@@ -109,7 +110,7 @@ inline void playScriptedDemo(IRacePresenter& presenter) {
             event = true;
         }
         if (passed && crews[1].state == CrewState::racing && crews[1].progress - crews[0].progress >= 8.0)
-            crews[1].lateral = std::max(0.5 * laneWidth, crews[1].lateral - 0.025);
+            crews[1].lateral = std::max(0.0, crews[1].lateral - 0.025);
 
         const bool done = crews[0].state != CrewState::racing && crews[1].state != CrewState::racing;
         if (done) {

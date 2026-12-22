@@ -72,4 +72,32 @@ void main() {
     expect(find.byKey(const Key('live')), findsNothing);
     expect(clock(tester), contains('поток оборван'));
   });
+
+  testWidgets('debug scope: the debug panel lists the crews on request', (
+    tester,
+  ) async {
+    final race = loadRace();
+    tester.view.physicalSize = const Size(1400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      RaceViewerApp(recording: race, sourceName: 'race', glyphs: glyphs),
+    );
+    expect(find.byKey(const Key('debug-panel')), findsNothing);
+    await tester.tap(find.byKey(const Key('debug')));
+    await tester.pump();
+    expect(find.byKey(const Key('debug-panel')), findsOneWidget);
+    expect(find.text('crew.1'), findsWidgets);
+    expect(find.text('дорожка'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('debug')));
+    await tester.pump();
+    expect(find.byKey(const Key('debug-panel')), findsNothing);
+  });
+
+  testWidgets('public scope has no debug button', (tester) async {
+    await tester.pumpWidget(
+      RaceViewerApp(recording: demo, sourceName: 'demo', glyphs: glyphs),
+    );
+    expect(find.byKey(const Key('debug')), findsNothing);
+  });
 }

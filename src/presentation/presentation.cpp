@@ -188,6 +188,8 @@ std::vector<FrameIssue> validateBegin(const PresentationBegin& frame) {
         add(issues, FrameIssueCode::invalidTrack, "track.laps", "must be positive");
     if (frame.track.sections.empty())
         add(issues, FrameIssueCode::invalidTrack, "track.sections", "needs at least one section");
+    if (frame.track.laneCount > 32)
+        add(issues, FrameIssueCode::invalidTrack, "track.laneCount", "must be 0 (not given) or 1..32");
     std::set<StableId> sections;
     for (std::size_t i = 0; i < frame.track.sections.size(); ++i) {
         const auto& section = frame.track.sections[i];
@@ -202,6 +204,12 @@ std::vector<FrameIssue> validateBegin(const PresentationBegin& frame) {
             add(issues, FrameIssueCode::invalidTrack, field + ".lengthMeters", "must be finite and positive");
         if (section.laneCount == 0 || section.laneCount > 32)
             add(issues, FrameIssueCode::invalidTrack, field + ".laneCount", "must be 1..32");
+        else if (frame.track.laneCount > 0 && section.laneCount > frame.track.laneCount)
+            add(issues, FrameIssueCode::invalidTrack, field + ".laneCount", "must not exceed track.laneCount");
+        if (!std::isfinite(section.innerRadiusMeters) || section.innerRadiusMeters < 0)
+            add(issues, FrameIssueCode::invalidTrack, field + ".innerRadiusMeters", "must be finite and non-negative");
+        if (!std::isfinite(section.laneSpacingMeters) || section.laneSpacingMeters < 0)
+            add(issues, FrameIssueCode::invalidTrack, field + ".laneSpacingMeters", "must be finite and non-negative");
     }
     if (frame.crews.empty())
         add(issues, FrameIssueCode::crewMismatch, "crews", "needs at least one crew");
@@ -219,8 +227,10 @@ std::vector<FrameIssue> validateBegin(const PresentationBegin& frame) {
             else if (!horses.insert(horse).second)
                 add(issues, FrameIssueCode::duplicateId, field + ".horseIds", "duplicate horse");
         }
-        if (!frame.track.sections.empty() && crew.startLane >= frame.track.sections.front().laneCount)
-            add(issues, FrameIssueCode::crewMismatch, field + ".startLane", "must be less than laneCount of the first section");
+        const auto lanes = frame.track.laneCount > 0 ? frame.track.laneCount
+                           : frame.track.sections.empty() ? 0u : frame.track.sections.front().laneCount;
+        if (crew.startLane >= lanes)
+            add(issues, FrameIssueCode::crewMismatch, field + ".startLane", "must be less than the lanes of the track");
         if (!knownControl(crew.controlMode))
             add(issues, FrameIssueCode::invalidEnum, field + ".controlMode", "unknown control mode");
         if (i > 0 && !(frame.crews[i - 1].crewId < crew.crewId))
@@ -248,8 +258,28 @@ std::vector<FrameIssue> validateSnapshot(const PresentationBegin& begin, const P
             add(issues, FrameIssueCode::invalidNumber, field + ".lap", "must not exceed track.laps");
         if (!hasSection(begin.track, crew.sectionId))
             add(issues, FrameIssueCode::unknownSection, field + ".sectionId", "section not in track");
-        if (!std::isfinite(crew.progressMeters) || crew.progressMeters < 0)
-            add(issues, FrameIssueCode::invalidNumber, field + ".progressMeters", "must be finite and non-negative");
+        if (!std::isfinite(crew.progressMeters))
+            add(issues, FrameIssueCode::invalidNumber, field + ".progressMeters", "must be finite");
+        const auto lanes = begin.track.laneCount > 0 ? begin.track.laneCount : 32u;
+        if (crew.lane && *crew.lane >= lanes)
+            add(issues, FrameIssueCode::invalidNumber, field + ".lane", "must be less than track.laneCount");
+        if (crew.targetLane && *crew.targetLane >= lanes)
+            add(issues, FrameIssueCode::invalidNumber, field + ".targetLane", "must be less than track.laneCount");
+        if (crew.targetLane && !crew.lane)
+            add(issues, FrameIssueCode::invalidNumber, field + ".targetLane", "needs lane");
+        if (crew.laneChange && (!crew.targetLane || !std::isfinite(*crew.laneChange) || *crew.laneChange < 0 || *crew.laneChange > 1))
+            add(issues, FrameIssueCode::invalidNumber, field + ".laneChange", "needs targetLane and must be 0..1");
+        if (!crew.debug.empty() && begin.scope != Scope::debug)
+            add(issues, FrameIssueCode::invalidEnum, field + ".debug", "debug values only in debug scope");
+        std::set<std::string> keys;
+        for (const auto& value : crew.debug) {
+            if (value.key.empty())
+                add(issues, FrameIssueCode::missingId, field + ".debug", "debug key must not be empty");
+            else if (!keys.insert(value.key).second)
+                add(issues, FrameIssueCode::duplicateId, field + ".debug." + value.key, "duplicate debug key");
+            if (const auto* number = std::get_if<double>(&value.value); number && !std::isfinite(*number))
+                add(issues, FrameIssueCode::invalidNumber, field + ".debug." + value.key, "must be finite");
+        }
         if (!std::isfinite(crew.lateralMeters))
             add(issues, FrameIssueCode::invalidNumber, field + ".lateralMeters", "must be finite");
         if (!std::isfinite(crew.speedMps) || crew.speedMps < 0)
@@ -267,6 +297,12 @@ std::vector<FrameIssue> validateSnapshot(const PresentationBegin& begin, const P
         }
     }
     return issues;
+}
+
+double lateralSpacing(const race::TrackDefinition& track) noexcept {
+    for (const auto& section : track.sections)
+        if (section.kind == race::SectionKind::turn && section.laneSpacingMeters > 0) return section.laneSpacingMeters;
+    return 1.5;
 }
 
 std::vector<FrameIssue> validateEnd(const PresentationEnd& frame) {

@@ -113,9 +113,15 @@ std::string toJson(const PresentationBegin& frame) {
         out += "{\"sectionId\":" + quote(section.sectionId);
         out += ",\"kind\":" + quote(toString(section.kind));
         out += ",\"lengthMeters\":" + formatDecimal(section.lengthMeters);
-        out += ",\"laneCount\":" + std::to_string(section.laneCount) + '}';
+        out += ",\"laneCount\":" + std::to_string(section.laneCount);
+        // Turn geometry (ADR-0007), only where the input gives it.
+        if (section.innerRadiusMeters > 0) out += ",\"innerRadiusMeters\":" + formatDecimal(section.innerRadiusMeters);
+        if (section.laneSpacingMeters > 0) out += ",\"laneSpacingMeters\":" + formatDecimal(section.laneSpacingMeters);
+        out += '}';
     }
-    out += "]},\"crews\":[";
+    out += ']';
+    if (frame.track.laneCount > 0) out += ",\"laneCount\":" + std::to_string(frame.track.laneCount);
+    out += "},\"crews\":[";
     for (std::size_t i = 0; i < frame.crews.size(); ++i) {
         const auto& crew = frame.crews[i];
         if (i > 0) out += ',';
@@ -144,7 +150,23 @@ std::string toJson(const PresentationSnapshot& frame) {
         out += ",\"speedMps\":" + formatDecimal(crew.speedMps);
         out += ",\"state\":" + quote(toString(crew.state));
         if (crew.place) out += ",\"place\":" + std::to_string(*crew.place);
-        out += ",\"badges\":" + idArray(crew.badges) + '}';
+        out += ",\"badges\":" + idArray(crew.badges);
+        if (crew.lane) out += ",\"lane\":" + std::to_string(*crew.lane);
+        if (crew.targetLane) out += ",\"targetLane\":" + std::to_string(*crew.targetLane);
+        if (crew.laneChange) out += ",\"laneChange\":" + formatDecimal(*crew.laneChange);
+        if (!crew.debug.empty()) {
+            out += ",\"debug\":{";
+            for (std::size_t k = 0; k < crew.debug.size(); ++k) {
+                const auto& entry = crew.debug[k];
+                if (k > 0) out += ',';
+                out += quote(entry.key) + ':';
+                if (const auto* number = std::get_if<double>(&entry.value)) out += formatDecimal(*number);
+                else if (const auto* text = std::get_if<std::string>(&entry.value)) out += quote(*text);
+                else out += std::get<bool>(entry.value) ? "true" : "false";
+            }
+            out += '}';
+        }
+        out += '}';
     }
     out += "]}";
     return out;

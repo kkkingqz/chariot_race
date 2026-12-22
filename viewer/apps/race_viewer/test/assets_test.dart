@@ -35,10 +35,10 @@ void main() {
     }
   });
 
-  test('bundled demo is the golden stream of race-cli present-demo', () {
+  test('bundled demo is the golden race of race-cli present', () {
     expect(
-      File('assets/demo/scripted_demo.jsonl').readAsBytesSync(),
-      File(goldenStream).readAsBytesSync(),
+      File('assets/demo/oval_race.jsonl').readAsBytesSync(),
+      File(raceStream).readAsBytesSync(),
     );
   });
 }

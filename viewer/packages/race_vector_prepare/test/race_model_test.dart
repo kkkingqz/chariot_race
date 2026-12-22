@@ -1,0 +1,121 @@
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:race_prepared_frame/race_prepared_frame.dart';
+import 'package:race_presentation_protocol/race_presentation_protocol.dart';
+import 'package:race_vector_prepare/race_vector_prepare.dart';
+import 'package:test/test.dart';
+
+/// A real race written by `race-cli present` (stage V6, debug scope).
+final race = PresentationRecording.fromBytes(
+  File('../../../fixtures/presentation/oval_race.jsonl').readAsBytesSync(),
+);
+
+double distance(Point a, Point b) =>
+    math.sqrt(math.pow(a.x - b.x, 2) + math.pow(a.y - b.y, 2));
+
+void main() {
+  test('turns follow the race radius of lane 0', () {
+    final layout = SchematicTrackLayout(race.begin!.track);
+    final sections = race.begin!.track.sections;
+    final starts = layout.sectionStarts;
+    final turn = sections.indexWhere((s) => s.kind == SectionKind.turn);
+    // A 94.25 m turn of radius 30 m is a half circle: its ends are a
+    // diameter (60 m) apart, as on the race's oval.
+    final a = layout.poseAt(starts[turn]).position;
+    final b = layout
+        .poseAt(starts[turn] + sections[turn].lengthMeters)
+        .position;
+    expect(distance(a, b), closeTo(60, 0.05));
+    // Lane 3 sits 4.5 m outside lane 0 on the same section.
+    final inner = layout.poseAt(starts[turn] + 10).position;
+    final outer = layout.poseAt(starts[turn] + 10, 4.5).position;
+    expect(distance(inner, outer), closeTo(4.5, 1e-9));
+  });
+
+  test('a lane change is drawn towards the target lane', () {
+    final snapshot = race.snapshots.firstWhere(
+      (s) => s.crews.any((c) => c.targetLane != null),
+    );
+    final preparer = RacePreparer(race.begin!, const VectorContent());
+    final plain = RacePreparer(race.begin!, const VectorContent()).prepare(
+      PresentationSnapshot(
+        revision: snapshot.revision,
+        tick: snapshot.tick,
+        status: snapshot.status,
+        crews: [
+          for (final c in snapshot.crews)
+            CrewPresentation(
+              crewId: c.crewId,
+              lap: c.lap,
+              sectionId: c.sectionId,
+              progressMeters: c.progressMeters,
+              lateralMeters: c.lateralMeters,
+              speedMps: c.speedMps,
+              state: c.state,
+              badges: c.badges,
+              place: c.place,
+            ),
+        ],
+      ),
+    );
+    final frame = preparer.prepare(snapshot);
+    final dashed = frame.ops.whereType<PreparedPath>().where(
+      (p) => p.stroke?.dash != null && p.commands.length == 2,
+    );
+    final plainDashed = plain.ops.whereType<PreparedPath>().where(
+      (p) => p.stroke?.dash != null && p.commands.length == 2,
+    );
+    expect(dashed.length, greaterThan(plainDashed.length));
+  });
+
+  test('lanes a section closes are filled', () {
+    TrackDefinition track(int narrowLanes) => TrackDefinition(
+      trackId: 't',
+      laps: 1,
+      laneCount: 4,
+      sections: [
+        const TrackSection(
+          sectionId: 'a',
+          kind: SectionKind.straight,
+          lengthMeters: 100,
+          laneCount: 4,
+        ),
+        TrackSection(
+          sectionId: 'b',
+          kind: SectionKind.narrow,
+          lengthMeters: 40,
+          laneCount: narrowLanes,
+        ),
+        const TrackSection(
+          sectionId: 'c',
+          kind: SectionKind.turn,
+          lengthMeters: 94.25,
+          laneCount: 4,
+          innerRadiusMeters: 30,
+          laneSpacingMeters: 1.5,
+        ),
+      ],
+    );
+    PresentationBegin begin(int lanes) => PresentationBegin(
+      raceId: 'r',
+      scope: Scope.public,
+      tickDurationUs: 100000,
+      track: track(lanes),
+      crews: const [
+        CrewBegin(
+          crewId: 'c1',
+          driverId: 'd',
+          horseIds: ['h'],
+          startLane: 0,
+          controlMode: ControlMode.automatic,
+        ),
+      ],
+    );
+    int fills(PresentationBegin b) => RacePreparer(
+      b,
+      const VectorContent(),
+    ).staticOps.whereType<PreparedPath>().where((p) => p.fill != null).length;
+    expect(fills(begin(2)), fills(begin(4)) + 1);
+  });
+}

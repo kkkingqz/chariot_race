@@ -18,12 +18,14 @@ import 'track_layout.dart';
 final class RacePreparer {
   RacePreparer(this.begin, this.content)
     : layout = SchematicTrackLayout(begin.track),
-      _u = content.sceneUnit {
-    _maxLanes = begin.track.sections.fold(
-      1,
-      (m, s) => math.max(m, s.laneCount),
-    );
-    _bandWidth = _maxLanes * content.laneWidthMeters;
+      _laneWidth = _laneWidthOf(begin.track, content),
+      _u = _laneWidthOf(begin.track, content) / 16 {
+    _maxLanes = math.max(1, begin.track.lanes);
+    // Lanes are centre lines (ADR-0007): lane i at i x width from the
+    // reference line, so the band reaches half a lane past both ends.
+    _bandInner = -_laneWidth / 2;
+    _bandWidth = _maxLanes * _laneWidth;
+    _bandOuter = _bandInner + _bandWidth;
     _crewIndex = {
       for (var i = 0; i < begin.crews.length; i++) begin.crews[i].crewId: i,
     };
@@ -33,11 +35,24 @@ final class RacePreparer {
   final PresentationBegin begin;
   final VectorContent content;
   final SchematicTrackLayout layout;
+  final double _laneWidth;
   final double _u;
   late final int _maxLanes;
+  late final double _bandInner;
   late final double _bandWidth;
+  late final double _bandOuter;
+
+  /// The race's own lane spacing when the track gives one, else the
+  /// content's nominal lane width.
+  static double _laneWidthOf(TrackDefinition track, VectorContent content) =>
+      track.sections.any((s) => s.laneSpacingMeters != null)
+      ? track.laneSpacingMeters
+      : content.laneWidthMeters;
   late final Map<String, int> _crewIndex;
   late final List<PreparedOp> _staticOps;
+
+  /// The layers that stay the same for the whole race (track, marks, spina).
+  List<PreparedOp> get staticOps => _staticOps;
   late final Bounds _bounds;
 
   RaceTheme get _theme => content.theme;
@@ -62,6 +77,7 @@ final class RacePreparer {
       final crew = snapshot.crews[i];
       final pose = layout.poseAt(crew.progressMeters, crew.lateralMeters);
       poses[crew.crewId] = pose;
+      _addLaneChange(ops, crew);
       _addCrew(ops, crew, _crewIndex[crew.crewId] ?? i, pose);
     }
     for (final effect in effects) {
@@ -105,8 +121,8 @@ final class RacePreparer {
 
   List<PreparedOp> _buildStatic() {
     final ops = <PreparedOp>[];
-    final inner = layout.loop(0);
-    final outer = layout.loop(_bandWidth);
+    final inner = layout.loop(_bandInner);
+    final outer = layout.loop(_bandOuter);
     var left = double.infinity, top = double.infinity;
     var right = -double.infinity, bottom = -double.infinity;
     for (final p in outer) {
@@ -152,11 +168,9 @@ final class RacePreparer {
             for (final (from, to) in [(0.0, 0.25), (1.0, 0.75)]) {
               ops.add(
                 PreparedPath([
-                  MoveTo(layout.poseAt(s, _bandWidth * from).position),
-                  LineTo(layout.poseAt(s + 6 * _u, _bandWidth * to).position),
-                  LineTo(
-                    layout.poseAt(s + 12 * _u, _bandWidth * from).position,
-                  ),
+                  MoveTo(_at(s, from)),
+                  LineTo(_at(s + 6 * _u, to)),
+                  LineTo(_at(s + 12 * _u, from)),
                   const ClosePath(),
                 ], fill: _theme['glyph.stone']),
               );
@@ -167,11 +181,35 @@ final class RacePreparer {
       }
     }
 
-    // 4. Lane dashes.
+    // 3b. Lanes a section closes (it opens fewer than the track has): the
+    // closed outer lanes are filled along the section.
+    for (var i = 0; i < begin.track.sections.length; i++) {
+      final section = begin.track.sections[i];
+      if (section.laneCount >= _maxLanes) continue;
+      final from = _bandInner + section.laneCount * _laneWidth;
+      final start = starts[i], end = starts[i] + section.lengthMeters;
+      final steps = math.max(2, (section.lengthMeters / 2).ceil());
+      final edge = [
+        for (var k = 0; k <= steps; k++)
+          layout.poseAt(start + (end - start) * k / steps, from).position,
+      ];
+      final wall = [
+        for (var k = steps; k >= 0; k--)
+          layout.poseAt(start + (end - start) * k / steps, _bandOuter).position,
+      ];
+      ops.add(
+        PreparedPath([
+          ..._polyline([...edge, ...wall]),
+          const ClosePath(),
+        ], fill: _theme['arena.sand.hatch']),
+      );
+    }
+
+    // 4. Lane dashes between lane centre lines.
     for (var lane = 1; lane < _maxLanes; lane++) {
       ops.add(
         PreparedPath(
-          _polyline(layout.loop(lane * content.laneWidthMeters)),
+          _polyline(layout.loop(_bandInner + lane * _laneWidth)),
           stroke: Stroke(
             _theme['arena.sand.line'],
             0.8 * _u,
@@ -243,8 +281,8 @@ final class RacePreparer {
     for (var column = 0; column < 2; column++) {
       for (var row = 0; row < rows; row++) {
         final s0 = (column - 1) * cell;
-        final l0 = row * cell;
-        final l1 = math.min(_bandWidth, l0 + cell);
+        final l0 = _bandInner + row * cell;
+        final l1 = math.min(_bandOuter, l0 + cell);
         ops.add(
           PreparedPath(
             [
@@ -270,7 +308,7 @@ final class RacePreparer {
         if (section.kind != SectionKind.obstacle) continue;
         final pose = layout.poseAt(
           starts[i] + section.lengthMeters / 2,
-          _bandWidth / 2,
+          _bandInner + _bandWidth / 2,
         );
         ops.add(_glyph(obstacle, pose.position, pose.heading, _symbolSize));
       }
@@ -345,6 +383,33 @@ final class RacePreparer {
     }
   }
 
+  /// A crew changing lanes: a dashed line from it to where it is heading,
+  /// a few metres on, in its target lane.
+  void _addLaneChange(List<PreparedOp> ops, CrewPresentation crew) {
+    final target = crew.targetLane;
+    if (target == null || _isOut(crew.state)) return;
+    final ahead = math.max(4.0, crew.speedMps * 0.6);
+    final from = layout.poseAt(crew.progressMeters, crew.lateralMeters);
+    final to = layout.poseAt(crew.progressMeters + ahead, target * _laneWidth);
+    ops.add(
+      PreparedPath(
+        [MoveTo(from.position), LineTo(to.position)],
+        stroke: Stroke(
+          _theme['arena.label.secondary'],
+          1.2 * _u,
+          dash: [3 * _u, 3 * _u],
+        ),
+      ),
+    );
+    ops.add(
+      PreparedCircle(
+        to.position,
+        2.2 * _u,
+        fill: _theme['arena.label.secondary'],
+      ),
+    );
+  }
+
   void _addLabel(List<PreparedOp> ops, CrewPresentation crew) {
     final at = layout.poseAt(crew.progressMeters, crew.lateralMeters + 26 * _u);
     final place = crew.place;
@@ -389,9 +454,13 @@ final class RacePreparer {
 
   /// Segment across the whole band at [progress].
   List<PathCommand> _across(double progress) => [
-    MoveTo(layout.poseAt(progress, 0).position),
-    LineTo(layout.poseAt(progress, _bandWidth).position),
+    MoveTo(layout.poseAt(progress, _bandInner).position),
+    LineTo(layout.poseAt(progress, _bandOuter).position),
   ];
+
+  /// A point at [progress], [fraction] of the way across the band (0 = kerb).
+  Point _at(double progress, double fraction) =>
+      layout.poseAt(progress, _bandInner + _bandWidth * fraction).position;
 
   static List<PathCommand> _polyline(List<Point> points) => List.unmodifiable([
     MoveTo(points.first),

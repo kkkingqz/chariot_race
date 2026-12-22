@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:race_presentation_protocol/race_presentation_protocol.dart';
 import 'package:race_vector_prepare/race_vector_prepare.dart';
 
+import 'debug/debug_panel.dart';
 import 'painter/prepared_frame_painter.dart';
 import 'painter/view_camera.dart';
 import 'player/player_controller.dart';
@@ -105,6 +106,8 @@ class _ViewerScreenState extends State<ViewerScreen>
   late final Ticker _ticker;
   Duration _lastElapsed = Duration.zero;
   ViewCamera? _camera;
+  bool _showDebug = false;
+  bool get _debugScope => _recording.begin?.scope == Scope.debug;
   Size _viewport = Size.zero;
   bool get _dark => widget.darkMode.value;
 
@@ -183,6 +186,11 @@ class _ViewerScreenState extends State<ViewerScreen>
     glyphs: widget.glyphs,
   );
 
+  void _toggleDebug() {
+    if (!_debugScope) return;
+    setState(() => _showDebug = !_showDebug);
+  }
+
   void _changed() => setState(_syncTicker);
 
   void _onTick(Duration elapsed) {
@@ -246,6 +254,7 @@ class _ViewerScreenState extends State<ViewerScreen>
             player?.step(-1),
         const SingleActivator(LogicalKeyboardKey.keyF): () =>
             setState(() => _camera = null),
+        const SingleActivator(LogicalKeyboardKey.keyD): _toggleDebug,
       },
       child: Focus(
         autofocus: true,
@@ -261,6 +270,17 @@ class _ViewerScreenState extends State<ViewerScreen>
                   icon: const Icon(Icons.folder_open),
                   onPressed: _open,
                 ),
+              if (_debugScope)
+                IconButton(
+                  key: const Key('debug'),
+                  tooltip: _showDebug
+                      ? 'Скрыть отладочные значения (D)'
+                      : 'Показать отладочные значения (D)',
+                  isSelected: _showDebug,
+                  icon: const Icon(Icons.bug_report_outlined),
+                  selectedIcon: const Icon(Icons.bug_report),
+                  onPressed: _toggleDebug,
+                ),
               IconButton(
                 tooltip: 'Вписать в окно (F)',
                 icon: const Icon(Icons.fit_screen),
@@ -273,7 +293,19 @@ class _ViewerScreenState extends State<ViewerScreen>
               ),
             ],
           ),
-          body: player == null ? _problem() : _viewer(player),
+          body: player == null
+              ? _problem()
+              : Stack(
+                  children: [
+                    Positioned.fill(child: _viewer(player)),
+                    if (_showDebug && _debugScope)
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: DebugPanel(snapshot: player.snapshot),
+                      ),
+                  ],
+                ),
           bottomNavigationBar: player == null ? null : _controls(player),
         ),
       ),

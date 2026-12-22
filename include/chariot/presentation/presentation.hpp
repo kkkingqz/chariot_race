@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace chariot::presentation {
@@ -43,16 +44,28 @@ struct PresentationBegin {
     std::vector<CrewBegin> crews;  // Ordered by crewId.
 };
 
+// One hidden value for the debug overlay (scope debug only).
+struct DebugValue {
+    std::string key;
+    std::variant<double, std::string, bool> value;
+};
+
 struct CrewPresentation {
     StableId crewId;
-    std::uint32_t lap{1};             // 1-based.
+    std::uint32_t lap{1};             // 1-based, at most track.laps.
     StableId sectionId;
-    double progressMeters{};          // Along the reference line since start, laps included.
-    double lateralMeters{};           // Signed, outward positive; provisional in v1.
+    double progressMeters{};          // Along lane 0 since the start line, laps included; negative on the start grid behind it.
+    double lateralMeters{};           // Signed, outward positive: lane x lane spacing (drawing only).
     double speedMps{};
     CrewState state{CrewState::racing};
     std::optional<std::uint32_t> place;  // Only when official.
     std::vector<StableId> badges;        // Semantic marks, e.g. "injury".
+    // Lane model (ADR-0007), optional: the lane it is in (the one it left while
+    // changing), the lane it changes to and how far the change has got (0..1).
+    std::optional<std::uint32_t> lane;
+    std::optional<std::uint32_t> targetLane;
+    std::optional<double> laneChange;
+    std::vector<DebugValue> debug;       // Only with scope debug; keys unique.
 };
 
 // Durable: enough to redraw the whole frame.
@@ -140,5 +153,10 @@ struct FrameIssue {
 [[nodiscard]] std::vector<FrameIssue> validateSnapshot(const PresentationBegin& begin, const PresentationSnapshot& frame);
 [[nodiscard]] std::vector<FrameIssue> validateEffect(const PresentationBegin& begin, const PresentationEffect& frame);
 [[nodiscard]] std::vector<FrameIssue> validateEnd(const PresentationEnd& frame);
+
+// Drawing spacing of the lanes: the spacing of the first turn that gives one,
+// otherwise the protocol's nominal 1.5 m. Only for lateralMeters; the race
+// itself never uses lane width (ADR-0007).
+[[nodiscard]] double lateralSpacing(const race::TrackDefinition& track) noexcept;
 
 } // namespace chariot::presentation

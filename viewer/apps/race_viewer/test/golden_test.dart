@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:race_prepared_frame/race_prepared_frame.dart';
 import 'package:race_vector_prepare/race_vector_prepare.dart';
 import 'package:race_viewer/painter/prepared_frame_painter.dart';
 import 'package:race_viewer/painter/view_camera.dart';
@@ -92,5 +93,68 @@ void main() {
       find.byType(RepaintBoundary).first,
       matchesGoldenFile('goldens/arena_light_zoom_pass.png'),
     );
+  });
+
+  group('real race (race-cli present, stage V6)', () {
+    final race = loadRace();
+
+    Future<void> paint(
+      WidgetTester tester,
+      String name,
+      PreparedFrame frame,
+      ViewCamera camera,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        Center(
+          child: RepaintBoundary(
+            child: CustomPaint(
+              size: size,
+              painter: PreparedFramePainter(frame, camera),
+            ),
+          ),
+        ),
+      );
+      await expectLater(
+        find.byType(RepaintBoundary).first,
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }
+
+    testWidgets('start grid behind the line', (tester) async {
+      final frame = RacePreparer(
+        race.begin!,
+        VectorContent(glyphs: glyphs),
+      ).prepare(race.snapshots.first);
+      await paint(
+        tester,
+        'race_light_grid',
+        frame,
+        ViewCamera.fit(frame.bounds, size),
+      );
+    });
+
+    testWidgets('lane change, zoomed in', (tester) async {
+      final preparer = RacePreparer(race.begin!, VectorContent(glyphs: glyphs));
+      final snapshot = race.snapshots.firstWhere(
+        (s) => s.crews.any((c) => c.targetLane != null),
+      );
+      final crew = snapshot.crews.firstWhere((c) => c.targetLane != null);
+      final frame = preparer.prepare(
+        snapshot,
+        effects: race.effects.where((e) => e.tick <= snapshot.tick),
+      );
+      final at = preparer.layout
+          .poseAt(crew.progressMeters, crew.lateralMeters)
+          .position;
+      const zoom = 14.0;
+      final camera = ViewCamera(
+        origin: Offset(at.x, at.y) - size.center(Offset.zero) / zoom,
+        zoom: zoom,
+      );
+      await paint(tester, 'race_light_lane_change', frame, camera);
+    });
   });
 }

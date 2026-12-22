@@ -8,8 +8,14 @@ import 'package:race_vector_prepare/race_vector_prepare.dart';
 const designSymbols = '../../design/symbols';
 const goldenStream = '../../../fixtures/presentation/scripted_demo.jsonl';
 
+/// A real race written by `race-cli present` (stage V6, debug scope).
+const raceStream = '../../../fixtures/presentation/oval_race.jsonl';
+
 PresentationRecording loadDemo() =>
     PresentationRecording.fromLines(File(goldenStream).readAsLinesSync());
+
+PresentationRecording loadRace() =>
+    PresentationRecording.fromBytes(File(raceStream).readAsBytesSync());
 
 GlyphCatalog loadArenaFromDesign() => GlyphCatalog.fromSvg({
   for (final folder in GlyphIds.folders)

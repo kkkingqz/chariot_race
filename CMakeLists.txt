@@ -79,7 +79,7 @@ endif()
 
 if(RACE_BUILD_PRESENTATION)
     # Presentation boundary: depends on race_core public headers; core never depends on it.
-    add_library(race_presentation STATIC src/presentation/presentation.cpp)
+    add_library(race_presentation STATIC src/presentation/presentation.cpp src/presentation/session_projection.cpp)
     add_library(chariot::race_presentation ALIAS race_presentation)
     target_link_libraries(race_presentation PUBLIC chariot::race_core)
     set_target_properties(race_presentation PROPERTIES CXX_EXTENSIONS OFF)
@@ -116,6 +116,12 @@ if(BUILD_TESTING)
         target_include_directories(race-presentation-tests PRIVATE fixtures)
         race_warnings(race-presentation-tests)
         add_test(NAME presentation-contract COMMAND race-presentation-tests)
+
+        add_executable(race-projection-tests tests/projection_test.cpp)
+        target_link_libraries(race-projection-tests PRIVATE chariot::race_present_jsonl chariot::race_policies)
+        target_include_directories(race-projection-tests PRIVATE fixtures)
+        race_warnings(race-projection-tests)
+        add_test(NAME presentation-session COMMAND race-projection-tests)
     endif()
 
     add_executable(race-session-tests tests/session_test.cpp)
@@ -245,6 +251,27 @@ if(BUILD_TESTING)
                     -DRACE_CLI=$<TARGET_FILE:race-cli>
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_demo_closed_reader.cmake)
         endif()
+        # Stage V6: a real race shown as race-presentation/1.
+        set(PRESENT_ARGS present;${FX}/lanes/oval_v4.json;--rules;${FX}/rules/baseline.json;--policy;utility;--scope;debug;--every;5)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME cli-present-race-golden COMMAND ${CMAKE_COMMAND}
+                     "-DCMD=$<TARGET_FILE:race-cli>;${PRESENT_ARGS};--out;${CMAKE_CURRENT_BINARY_DIR}/oval_race.jsonl"
+                     -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/oval_race.jsonl
+                     -DGOLDEN=${FX}/presentation/oval_race.jsonl
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_race_golden.cmake)
+        endif()
+        add_test(NAME cli-present-race COMMAND race-cli present ${FX}/lanes/oval_v2.json --rules ${FX}/rules/baseline.json
+                 --script ${FX}/lanes/oval_script.json --out ${CMAKE_CURRENT_BINARY_DIR}/oval_v2_race.jsonl)
+        add_test(NAME cli-present-player-refused COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;present;${FX}/lanes/oval_v4_player.json;--policy;utility"
+                 -DEXPECTED=1 -P ${EXPECT})
+        foreach(case "every;--every;0" "scope;--scope;secret" "pace;--pace;fast"
+                     "commands;--commands;${FX}/lanes/oval_v4_player_journal.jsonl")
+            list(POP_FRONT case name)
+            add_test(NAME cli-present-bad-${name} COMMAND ${CMAKE_COMMAND}
+                     "-DCMD=$<TARGET_FILE:race-cli>;present;${FX}/lanes/oval_v4.json;${case}"
+                     -DEXPECTED=2 -P ${EXPECT})
+        endforeach()
         if(EXISTS /dev/full)
             # A failed write to a file is a failure, unlike a reader that left.
             add_test(NAME cli-present-demo-full-disk

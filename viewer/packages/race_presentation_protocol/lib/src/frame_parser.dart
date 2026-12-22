@@ -113,13 +113,32 @@ PresentationBegin _parseBegin(_Fields frame) {
     if (!sectionIds.add(sectionId)) {
       section.fail('sectionId', 'duplicate section');
     }
+    double? positive(String key) {
+      if (!section.present(key)) return null;
+      final value = section.number(key);
+      return value > 0 ? value : section.fail(key, 'must be positive');
+    }
+
     return TrackSection(
       sectionId: sectionId,
       kind: section.enumValue('kind', _sectionKinds),
       lengthMeters: length,
       laneCount: laneCount,
+      innerRadiusMeters: positive('innerRadiusMeters'),
+      laneSpacingMeters: positive('laneSpacingMeters'),
     );
   });
+  final trackLanes = track.present('laneCount')
+      ? track.integer('laneCount')
+      : null;
+  if (trackLanes != null && (trackLanes < 1 || trackLanes > 32)) {
+    track.fail('laneCount', 'must be 1..32');
+  }
+  for (var i = 0; i < sections.length; i++) {
+    if (trackLanes != null && sections[i].laneCount > trackLanes) {
+      track.fail('sections[$i].laneCount', 'must not exceed track.laneCount');
+    }
+  }
   if (sections.isEmpty) track.fail('sections', 'needs at least one section');
   final laps = track.integer('laps');
   if (laps < 1) track.fail('laps', 'must be positive');
@@ -134,7 +153,8 @@ PresentationBegin _parseBegin(_Fields frame) {
     ),
   );
   if (crews.isEmpty) frame.fail('crews', 'needs at least one crew');
-  final startLanes = sections.isEmpty ? 0 : sections.first.laneCount;
+  final startLanes =
+      trackLanes ?? (sections.isEmpty ? 0 : sections.first.laneCount);
   for (var i = 0; i < crews.length; i++) {
     final horses = crews[i].horseIds;
     if (horses.isEmpty || horses.length > 4) {
@@ -146,7 +166,7 @@ PresentationBegin _parseBegin(_Fields frame) {
     if (crews[i].startLane >= startLanes) {
       frame.fail(
         'crews[$i].startLane',
-        'must be less than laneCount of the first section',
+        'must be less than the lanes of the track',
       );
     }
     if (i > 0 && compareUtf8(crews[i - 1].crewId, crews[i].crewId) >= 0) {
@@ -170,6 +190,7 @@ PresentationBegin _parseBegin(_Fields frame) {
       trackId: track.id('trackId'),
       laps: laps,
       sections: sections,
+      laneCount: trackLanes,
     ),
     crews: crews,
   );
@@ -183,13 +204,39 @@ PresentationSnapshot _parseSnapshot(_Fields frame) {
     if (badges.toSet().length != badges.length) {
       crew.fail('badges', 'duplicate badge');
     }
+    // Negative on the start grid behind the line.
     final progress = crew.number('progressMeters');
-    if (progress < 0) crew.fail('progressMeters', 'must be non-negative');
     final speed = crew.number('speedMps');
     if (speed < 0) crew.fail('speedMps', 'must be non-negative');
     final place = crew.present('place') ? crew.integer('place') : null;
     if (place != null && place < 1) crew.fail('place', 'places start at 1');
     final debug = crew.present('debug') ? crew.object('debug').map : null;
+    if (debug != null) {
+      for (final entry in debug.entries) {
+        if (entry.value is! num &&
+            entry.value is! String &&
+            entry.value is! bool) {
+          crew.fail(
+            'debug.${entry.key}',
+            'must be a number, string or boolean',
+          );
+        }
+      }
+    }
+    final lane = crew.present('lane') ? crew.integer('lane') : null;
+    final targetLane = crew.present('targetLane')
+        ? crew.integer('targetLane')
+        : null;
+    if (targetLane != null && lane == null) {
+      crew.fail('targetLane', 'needs lane');
+    }
+    final laneChange = crew.present('laneChange')
+        ? crew.number('laneChange')
+        : null;
+    if (laneChange != null &&
+        (targetLane == null || laneChange < 0 || laneChange > 1)) {
+      crew.fail('laneChange', 'needs targetLane and must be 0..1');
+    }
     return CrewPresentation(
       crewId: crew.id('crewId'),
       lap: lap,
@@ -200,6 +247,9 @@ PresentationSnapshot _parseSnapshot(_Fields frame) {
       state: crew.enumValue('state', _crewStates),
       badges: badges,
       place: place,
+      lane: lane,
+      targetLane: targetLane,
+      laneChange: laneChange,
       debug: debug,
     );
   });

@@ -24,8 +24,8 @@ Runs alongside P1–P6 instead of waiting for P6. Flutter is only the graphics b
 | V2 Dart protocol + prepare (done 2026-12-20) | viewer/packages: decoder, schematic track layout, tokens, glyph catalog, PreparedFrame | Dart reads the same fixture as the C++ golden test |
 | V3 Glyphs and tokens (done 2026-12-20, style C «Арена», viewer/design) | Chariot, driver, obstacle, turning post, start/finish, badges in the wspinger symbol spec; colour tokens; preview check | Symbols pass the check script |
 | V4 Flutter viewer (done 2026-12-20, Linux) | CustomPainter over PreparedFrame only, camera, play/pause/step, file source | Golden render tests; no physics in UI |
-| V5 Live mode (done 2026-12-20 for the scripted demo; RaceSession part waits for P1) | Viewer runs race-cli and reads stdout; after P1 snapshots come from RaceSession, events become effects | Same outcome with NullPresenter and JsonlPresenter |
-| V6 Growth | Track geometry from TrackModel (P2), lateral and contacts, debug overlay | Replacement backend can replay the same recording |
+| V5 Live mode (done 2026-12-20; RaceSession snapshots since V6) | Viewer runs race-cli and reads stdout; snapshots come from RaceSession, events become effects | Same outcome with NullPresenter and JsonlPresenter |
+| V6 Growth (done locally 2026-12-22 on top of S0–P6) | Track geometry from TrackModel (P2), lateral and contacts, debug overlay; `race-cli present`, SessionProjection | Replacement backend can replay the same recording |
 
 Do not assume all P0 open questions solved by scaffolding. Detailed action catalog, physical parameters, injury math, numeric profile, tie/swept ordering and canonical digest need specs/tests as introduced. No generic Formula/Trigger framework in P0. Use named pure C++ calculations and local staged reactions until actual reusable requirement is demonstrated.
 

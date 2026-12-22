@@ -2,7 +2,10 @@ import 'package:flutter/services.dart';
 import 'package:race_vector_prepare/race_vector_prepare.dart';
 
 const symbolsPrefix = 'assets/symbols/';
-const demoAsset = 'assets/demo/scripted_demo.jsonl';
+
+/// The bundled demo: a real race written by `race-cli present` in debug
+/// scope (fixtures/presentation/oval_race.jsonl).
+const demoAsset = 'assets/demo/oval_race.jsonl';
 
 /// Loads the Arena symbol set bundled with the app into a glyph catalog.
 Future<GlyphCatalog> loadArenaGlyphs(AssetBundle bundle) async {

@@ -10,6 +10,7 @@ Synthetic inputs, not balanced racing content.
 - `catalog/injuries.json` — the built-in starter injury catalogue as a file (placeholder numbers).
 - `lanes/oval_script.json` — scripted pace for the demo oval (P1 reference policy).
 - `rules/baseline.json` — the baseline ruleset; equals the defaults in rules.hpp (test hypotheses, not history).
+- `presentation/oval_race.jsonl` — настоящий заезд `lanes/oval_v4.json` (utility, baseline), записанный `race-cli present … --scope debug --every 5`; golden-файл CTest `cli-present-race-golden` (Linux) и встроенное демо просмотрщика. Обновлять той же командой после намеренного изменения заезда или проекции.
 - `presentation/scripted_demo.hpp` + `presentation/scripted_demo.jsonl` — a hand-scripted race-presentation/1 stream (speeds and lateral moves written by hand; no rules, decisions or physics) and its golden output, refreshed with `race-cli present-demo --out fixtures/presentation/scripted_demo.jsonl` after an intended change.
 
 New fixtures should state the intended scenario and assumptions.

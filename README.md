@@ -35,11 +35,12 @@ ctest --test-dir build --output-on-failure
 ./build/race-cli validate-demo
 ./build/race-cli run fixtures/lanes/oval_v2.json --rules fixtures/rules/baseline.json \
     --script fixtures/lanes/oval_script.json --events events.jsonl
+./build/race-cli present fixtures/lanes/oval_v4.json --policy utility --scope debug --out race.jsonl
 ./build/race-cli present-demo --out demo.jsonl
 ./build/race-cli present-demo --pace 1     # в темпе заезда, для живого просмотра
 ```
 
-`present-demo` пишет поток визуализации [race-presentation/1](docs/contracts/PRESENTATION.md) по заранее написанному сценарию (это не симуляция заезда). С `--pace N` кадры выходят в темпе заезда, ускоренного в N раз; так их читает [просмотрщик](viewer/README.md) в живом режиме.
+`present` прогоняет настоящий заезд и пишет его как поток визуализации [race-presentation/1](docs/contracts/PRESENTATION.md) (`--scope debug` добавляет скрытые значения, `--every N` — снимок раз в N тиков); `present-demo` пишет тот же формат по заранее написанному сценарию (это не симуляция заезда). У обеих команд с `--pace N` кадры выходят в темпе заезда, ускоренного в N раз; так их читает [просмотрщик](viewer/README.md) в живом режиме.
 
 Для multi-config генераторов (например Visual Studio) добавить `--config Debug` к build, `-C Debug` к ctest. Путь бинарника обычно `build/Debug/race-cli.exe`.
 

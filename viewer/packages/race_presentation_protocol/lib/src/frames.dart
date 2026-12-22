@@ -39,12 +39,23 @@ final class TrackSection {
     required this.kind,
     required this.lengthMeters,
     required this.laneCount,
+    this.innerRadiusMeters,
+    this.laneSpacingMeters,
   });
 
   final String sectionId;
   final SectionKind kind;
+
+  /// Along lane 0, the innermost lane.
   final double lengthMeters;
+
+  /// Lanes open here, innermost first.
   final int laneCount;
+
+  /// Turn geometry of the lane model (ADR-0007), when the race gives it:
+  /// radius of lane 0 and distance between lane centre lines.
+  final double? innerRadiusMeters;
+  final double? laneSpacingMeters;
 }
 
 final class TrackDefinition {
@@ -52,11 +63,29 @@ final class TrackDefinition {
     required this.trackId,
     required this.laps,
     required this.sections,
+    this.laneCount,
   });
 
   final String trackId;
   final int laps;
   final List<TrackSection> sections;
+
+  /// Lanes of the track, when given; otherwise the widest section counts.
+  final int? laneCount;
+
+  /// Lanes to draw: [laneCount], or the most lanes any section opens.
+  int get lanes =>
+      laneCount ??
+      sections.fold(0, (most, s) => s.laneCount > most ? s.laneCount : most);
+
+  /// Spacing of lane centre lines for drawing: the first turn's, else 1.5 m.
+  double get laneSpacingMeters {
+    for (final s in sections) {
+      final spacing = s.laneSpacingMeters;
+      if (s.kind == SectionKind.turn && spacing != null) return spacing;
+    }
+    return 1.5;
+  }
 
   /// Length of one lap along the reference line.
   double get lapLengthMeters =>
@@ -113,16 +142,28 @@ final class CrewPresentation {
     required this.state,
     required this.badges,
     this.place,
+    this.lane,
+    this.targetLane,
+    this.laneChange,
     this.debug,
   });
 
   final String crewId;
   final int lap;
   final String sectionId;
+
+  /// Along lane 0 since the start line, laps included; negative on the
+  /// start grid behind the line.
   final double progressMeters;
 
-  /// Signed, outward positive. Provisional in v1 (see the contract).
+  /// Signed, outward positive: lane times lane spacing, for drawing.
   final double lateralMeters;
+
+  /// Lane model, when the race has one: the lane it is in (the one it left
+  /// while changing), the lane it changes to and how far the change got.
+  final int? lane;
+  final int? targetLane;
+  final double? laneChange;
   final double speedMps;
   final CrewState state;
   final int? place;
@@ -142,6 +183,9 @@ final class CrewPresentation {
         state: state,
         badges: badges,
         place: place,
+        lane: lane,
+        targetLane: targetLane,
+        laneChange: laneChange,
         debug: debug,
       );
 }

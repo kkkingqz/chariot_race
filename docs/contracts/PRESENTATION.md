@@ -3,7 +3,9 @@
 ## Status and scope
 Контракт сменяемой границы визуализации по [ADR-0005](../architecture/adr/0005-presentation-boundary.md). Потребитель первого бэкенда — Flutter-просмотрщик ([ADR-0006](../architecture/adr/0006-flutter-viewer-host.md)). Машиночитаемая схема кадров — [race_presentation_v1.schema.json](schemas/race_presentation_v1.schema.json).
 
-Реализовано (этап V1): C++-цель `race_presentation` (типы кадров, `IRacePresenter`, `NullPresenter`, `makeBegin`, проверки кадров) и адаптер `race_present_jsonl` (писатель потока), команда `race-cli present-demo`. Демо-поток `fixtures/presentation/scripted_demo.jsonl` — заранее написанный сценарий, а не симуляция. Читатель потока реализован в Dart-пакете `viewer/packages/race_presentation_protocol` (этап V2): декодер строк, разбор кадров и правила таблицы ниже. Читателя на C++ нет. RaceSession ещё нет, поэтому настоящих снимков заезда тоже нет.
+Реализовано (этап V1): C++-цель `race_presentation` (типы кадров, `IRacePresenter`, `NullPresenter`, `makeBegin`, проверки кадров) и адаптер `race_present_jsonl` (писатель потока), команда `race-cli present-demo`. Демо-поток `fixtures/presentation/scripted_demo.jsonl` — заранее написанный сценарий, а не симуляция. Читатель потока реализован в Dart-пакете `viewer/packages/race_presentation_protocol` (этап V2): декодер строк, разбор кадров и правила таблицы ниже. Читателя на C++ нет.
+
+Этап V6: `SessionProjection` (`include/chariot/presentation/session_projection.hpp`) строит кадры из настоящего `RaceSession` — `RaceView` и `RaceEvent` — по модели дорожек [ADR-0007](../architecture/adr/0007-lane-model.md); `race-cli present <input.json> …` прогоняет заезд по тику и пишет поток (`--scope debug` добавляет скрытые значения, `--every N` — снимок раз в N тиков, `--pace` — темп). Показ не меняет заезд: проверено тестом (тот же digest, что без показа). Пример — [oval_race.jsonl](../../fixtures/presentation/oval_race.jsonl).
 
 Темп выдачи кадров — забота хоста, а не протокола: `race-cli present-demo --pace N` пишет те же байты, что и без `--pace`, только с паузами между снимками (этап V5). Читатель не должен опираться на время прихода строк; время кадра — это его `tick`.
 
@@ -48,8 +50,9 @@ public:
 ```json
 {"kind":"begin","protocol":"race-presentation","schemaVersion":1,"raceId":"race.demo","scope":"public","tickDurationUs":100000,"track":{"trackId":"track.demo_oval","laps":2,"sections":[{"sectionId":"s1","kind":"straight","lengthMeters":180,"laneCount":4},{"sectionId":"s2","kind":"turn","lengthMeters":90,"laneCount":4}]},"crews":[{"crewId":"crew.a","driverId":"driver.a","horseIds":["horse.a1"],"startLane":0,"controlMode":"automatic"}]}
 ```
-- `track` повторяет понятия `TrackDefinition` из входа: порядок секций — порядок прохождения, круг замыкается после последней секции.
-- `crews` упорядочены по `crewId`, сравнение — по байтам UTF-8. Число лошадей задаёт категорию (1/2/4); ID лошадей в экипаже не повторяются. `startLane` считается с 0 и меньше `laneCount` первой секции.
+- `track` повторяет понятия `TrackDefinition` из входа: порядок секций — порядок прохождения, круг замыкается после последней секции. `lengthMeters` — длина по дорожке 0 (самой внутренней).
+- Необязательные поля модели дорожек (V6): `track.laneCount` — дорожек на трассе (секция открывает не больше); у поворота `innerRadiusMeters` (радиус дорожки 0) и `laneSpacingMeters` (шаг между средними линиями дорожек). Это геометрия для рисования и длины дорожек, а не ширина для столкновений.
+- `crews` упорядочены по `crewId`, сравнение — по байтам UTF-8. Число лошадей задаёт категорию (1/2/4); ID лошадей в экипаже не повторяются. `startLane` считается с 0 и меньше числа дорожек трассы (`track.laneCount`, без него — `laneCount` первой секции).
 - `scope`: `public` (по умолчанию) или `debug`. В `public` поле `debug` в снимках отсутствует.
 
 ### snapshot
@@ -60,11 +63,12 @@ Durable состояние на конец логического тика. Хо
 - `revision` строго растёт. Снимок с той же или меньшей ревизией читатель **отбрасывает** без ошибки.
 - `tick` — логический тик ядра; у снимков он не убывает (два снимка могут прийти на одном тике с разными ревизиями). Снимок с тиком меньше прежнего — ошибка `invalid_order`. `status` — состояние сессии: `ready`, `running`, `waiting_for_input`, `completed`, `faulted`, `aborted`.
 - В `crews` есть каждый экипаж из `begin`, по одному разу, в порядке `crewId`.
-- `lap` начинается с 1 и не больше `track.laps` (у финишировавшего экипажа он равен `laps`). `sectionId` — текущая секция. `progressMeters` — пройденное вдоль эталонной линии расстояние с начала заезда с учётом кругов.
-- `lateralMeters` — знаковое смещение от эталонной линии, положительное наружу. **В v1 предварительно**: эталонная линия и знак уточняются ADR по модели геометрии (STATUS, «Do next» 2); до него бэкенд считает эталонной линией внутренний край дорожки 0.
+- `lap` начинается с 1 и не больше `track.laps` (у финишировавшего экипажа он равен `laps`). `sectionId` — текущая секция. `progressMeters` — пройденное вдоль дорожки 0 расстояние от линии старта с учётом кругов; на стартовой решётке позади линии оно отрицательное, а `lap` равен 1.
+- `lateralMeters` — знаковое смещение от эталонной линии, положительное наружу. Эталонная линия — средняя линия дорожки 0 ([ADR-0007](../architecture/adr/0007-lane-model.md)): дорожка i лежит на `i × шаг`, во время перестроения смещение идёт между дорожками. Только для рисования; ядро ширину не считает.
+- Необязательные `lane`, `targetLane`, `laneChange` (V6): дорожка, в которой экипаж (при перестроении — та, из которой он уходит), дорожка, в которую он перестраивается, и доля пройденного перестроения 0..1. `targetLane` требует `lane`, `laneChange` требует `targetLane`; обе дорожки меньше `track.laneCount`.
 - `state`: `racing`, `finished`, `dnf`, `withdrawn`, `incapacitated`. Необязательное `place` — место в классификации, только когда оно официально.
-- `badges` — семантические метки для значков: `injury`, `refused`, `contact`, `exhausted`, `component_damage`. Неизвестную метку бэкенд показывает нейтрально или пропускает.
-- Необязательное `debug` — объект со скрытыми значениями, только при `scope = "debug"`; обычный показ его не использует.
+- `badges` — семантические метки для значков: `injury`, `refused`, `contact`, `exhausted`, `component_damage`. Неизвестную метку бэкенд показывает нейтрально или пропускает. `race-cli present` ставит `contact` и `refused` на 1 секунду заездного времени после события, `injury` — если у кого-то в экипаже есть травма, `exhausted` — когда силы ведущего кончились, `component_damage` — когда состояние рамы, хода или упряжи ниже 0,5.
+- Необязательное `debug` — объект со скрытыми значениями (число, строка или `true/false`), только при `scope = "debug"`; обычный показ его не использует. Ключи от `race-cli present`: `sectionFraction`, `blocked`, `controlLost`, `wreck`, `panic`, `driftLane`, `topSpeedMps`, `accelerationMps2`, `handling`, `coordination`, `controlFocus`, `action`, `signal`, `driverExhausted`, состояния снаряжения `frameCondition`/`runningGearCondition`/`harnessCondition`, у ведущего и лошадей `driver.stamina`, `horseN.stamina` (доля от максимума), `.fear`, `.willToWin`. Набор не закреплён и растёт.
 - Снимка достаточно для полной перерисовки: бэкенд не должен восстанавливать состояние из эффектов.
 
 ### effect
@@ -73,7 +77,7 @@ Durable состояние на конец логического тика. Хо
 {"kind":"effect","sequence":3,"effectId":"contact","tick":12,"subjects":["crew.a","crew.b"],"sectionId":"s1"}
 ```
 - `sequence` строго растёт. Эффект с той же или меньшей `sequence` отбрасывается.
-- `effectId` — семантический ID: `started`, `section_entered`, `pass_completed`, `contact`, `horse_refused`, `injury_sustained`, `component_failure`, `crew_withdrawn`, `finish_crossed`, `completed`. Набор растёт вместе с событиями ядра (RACE_API.md, Events); неизвестный ID бэкенд пропускает. Порядок `subjects` значим, где событие его задаёт: у `pass_completed` сначала обгоняющий, потом обогнанный; у `contact` и `completed` порядок не важен.
+- `effectId` — семантический ID: `started`, `section_entered`, `pass_completed`, `contact`, `horse_refused`, `injury_sustained`, `component_failure`, `crew_withdrawn`, `finish_crossed`, `completed`; с V6 ещё `lane_change_started`, `lane_change_completed`, `lane_change_failed`, `control_lost`, `control_regained`, `crew_wrecked`, `aggression`, `dodged` (у двух последних и у `contact` второй участник — второй субъект). `pass_completed` из настоящего заезда выводится из порядка экипажей между снимками: у ядра такого события нет. Набор растёт вместе с событиями ядра (RACE_API.md, Events); неизвестный ID бэкенд пропускает. Порядок `subjects` значим, где событие его задаёт: у `pass_completed` сначала обгоняющий, потом обогнанный; у `contact` и `completed` порядок не важен.
 - `subjects` — ID экипажей; эффект с неизвестным экипажем отбрасывается. Необязательное `sectionId`.
 - Эффект можно потерять без вреда. Он не повторяется после перемотки или перезапуска показа.
 
@@ -108,4 +112,4 @@ Durable состояние на конец логического тика. Хо
 - Сделано (V2): тот же golden-файл читается пакетом `race_presentation_protocol` (110 снимков, 5 эффектов, конец `completed`); каждое правило таблицы читателя покрыто тестом в `viewer/packages/race_presentation_protocol/test/`. `race_vector_prepare` готовит из каждого снимка демо кадр с конечной геометрией внутри границ.
 - Сделано (V4): приложение `race_viewer` показывает тот же поток; golden-картинки кадров в `viewer/apps/race_viewer/test/goldens/`.
 - Сделано (V5): `LiveRecording` читает поток по кускам и даёт те же кадры, что чтение файла целиком (`viewer/packages/race_presentation_protocol/test/live_test.dart`). CTest `cli-present-demo-paced-golden` проверяет, что `--pace` не меняет содержимое потока, `cli-present-demo-bad-pace` — отказ на неверное значение, `cli-present-demo-closed-reader` (не Windows) — что закрытый читатель даёт `write_failed` и код 0.
-- План (после P1): заезд с `NullPresenter` и с `JsonlPresenter` даёт одинаковый итог.
+- Сделано (V6): `tests/projection_test.cpp` — заезд, показанный по тику через `SessionProjection` и писатель, даёт тот же digest и число тиков, что без показа; каждый кадр настоящего заезда проходит проверки писателя; есть геометрия поворотов, отрицательный прогресс на решётке, перестроения, отладочные значения только в `debug`. CTest `cli-present-race-golden` (Linux: заезд воспроизводим только в одном профиле сборки, ADR-0009) сравнивает `race-cli present` с [oval_race.jsonl](../../fixtures/presentation/oval_race.jsonl); файл проходит JSON Schema и читается Dart-пакетом.

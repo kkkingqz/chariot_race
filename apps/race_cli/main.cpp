@@ -1,3 +1,4 @@
+#include "chariot/presentation/session_projection.hpp"
 #include "chariot/presentation_jsonl/jsonl_presenter.hpp"
 #include "chariot/race/session.hpp"
 #include "chariot/race/validate.hpp"
@@ -95,6 +96,10 @@ void help() {
               << "  race-cli replay <replay.json>          re-run a record and check its digest\n"
               << "  race-cli batch <input.json> --seeds 1..100 [--rules] [--policy] [--catalog] [--injuries] [--out]\n"
               << "  race-cli run-demo [--out outcome.json] [--events events.jsonl]\n"
+              << "  race-cli present <input.json> [--rules] [--policy] [--script] [--catalog] [--injuries]\n"
+              << "               [--out stream.jsonl] [--pace speed] [--every ticks] [--scope public|debug]\n"
+              << "      runs the race and writes it as race-presentation/1 (stdout unless --out),\n"
+              << "      a snapshot every --every ticks (default 1); --scope debug adds hidden values\n"
               << "  race-cli present-demo [--out file.jsonl] [--pace speed]\n"
               << "      the scripted race-presentation/1 stream (hand-written, not simulated);\n"
               << "      --pace plays it in wall-clock time (1 = real time, 0 = at once)\n"
@@ -437,6 +442,77 @@ int runReplayRecord(const std::string& path) {
     return 0;
 }
 
+// Options of `present` that `run` does not take.
+struct PresentOptions {
+    double pace{};
+    std::uint64_t every{1};
+    chariot::presentation::Scope scope{chariot::presentation::Scope::public_view};
+};
+
+// Runs the race tick by tick and shows it as race-presentation/1 (stage V6).
+// Showing never changes the race: the session is advanced exactly as `run`
+// advances it; a reader that leaves only stops the showing.
+int presentRace(RaceInput input, Ruleset rules, const RunOptions& options, const PresentOptions& present) {
+    for (const auto& crew : input.crews) {
+        if (crew.controlMode == ControlMode::player_driver) {
+            std::cerr << "present does not answer player decisions (" << crew.crewId
+                      << " is player_driver); use play, or run --commands\n";
+            return 1;
+        }
+    }
+    auto ports = buildPorts(options, input);
+    if (!ports) return 1;
+    auto created = RaceSession::create(std::move(input), std::move(rules), std::move(*ports));
+    if (!created.session) return printIssues(created.issues);
+    auto& session = *created.session;
+
+    std::ofstream file;
+    if (options.out) {
+        file.open(*options.out, std::ios::binary | std::ios::trunc);
+        if (!file) {
+            std::cerr << "present: cannot open " << *options.out << '\n';
+            return 1;
+        }
+    }
+    std::ostream& out = options.out ? static_cast<std::ostream&>(file) : std::cout;
+    const bool readerMayLeave = !options.out && stdoutIsPipe();
+    chariot::presentation_jsonl::JsonlPresenter jsonl(out);
+    race_cli::PacedPresenter paced(jsonl, present.pace, [&jsonl] { return jsonl.error().has_value(); });
+    chariot::presentation::SessionProjection projection(session.input(), present.scope);
+
+    paced.begin(projection.begin());
+    std::uint64_t seen = 0;
+    std::uint64_t sinceShown = 0;
+    auto show = [&] {
+        const auto view = session.view();
+        auto events = session.events(seen);
+        if (!events.empty()) seen = events.back().sequence;
+        paced.present(projection.snapshot(view));
+        for (const auto& effect : projection.effects(events, view)) paced.effect(effect);
+        sinceShown = 0;
+    };
+    show();
+    while (running(session)) {
+        if (session.status() == SessionStatus::waiting_for_input) {
+            std::cerr << "present: the race waits for a player decision\n";
+            return 1;
+        }
+        session.advance(1);
+        if (++sinceShown >= present.every || !running(session)) show();
+    }
+    paced.end(chariot::presentation::SessionProjection::end(session.status()));
+    if (const auto& error = jsonl.error()) {
+        std::cerr << "present: " << chariot::presentation_jsonl::toString(error->code) << ": " << error->message << '\n';
+        const bool readerLeft = error->code == chariot::presentation_jsonl::StreamErrorCode::writeFailed;
+        if (!(readerLeft && readerMayLeave)) return 1;
+    }
+    if (session.status() != SessionStatus::completed) {
+        std::cerr << "race did not complete: status " << toString(session.status()) << '\n';
+        return 1;
+    }
+    return 0;
+}
+
 std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args, std::size_t from, bool allowInputs,
                                        Mode mode = Mode::run, bool series = false) {
     const bool interactive = mode == Mode::play;
@@ -534,6 +610,44 @@ int main(int argc, char* argv[]) {
         }
         if (series) return runSeries(std::move(*input), std::move(rules), *options);
         return runRace(std::move(*input), std::move(rules), *options, mode);
+    }
+    if (args.size() >= 2 && args[0] == "present") {
+        // --pace, --every and --scope belong to present; the rest are run's inputs.
+        PresentOptions present;
+        std::vector<std::string_view> rest{args[0], args[1]};
+        for (std::size_t i = 2; i < args.size(); i += 2) {
+            if (i + 1 >= args.size()) { help(); return 2; }
+            const auto value = args[i + 1];
+            if (args[i] == "--pace") {
+                if (!parsePace(value, present.pace)) { help(); return 2; }
+            } else if (args[i] == "--every") {
+                const auto every = parseUnsigned(value);
+                if (!every || *every == 0) { help(); return 2; }
+                present.every = *every;
+            } else if (args[i] == "--scope") {
+                if (value == "public") present.scope = chariot::presentation::Scope::public_view;
+                else if (value == "debug") present.scope = chariot::presentation::Scope::debug;
+                else { help(); return 2; }
+            } else {
+                rest.push_back(args[i]);
+                rest.push_back(value);
+            }
+        }
+        const auto options = parseOptions(rest, 2, true);
+        if (!options || options->commands || options->record || options->checkpoint || options->trace ||
+            options->journal || options->events) {
+            help();
+            return 2;
+        }
+        auto input = load<RaceInput>(std::string(args[1]), json::parseRaceInput);
+        if (!input) return 1;
+        Ruleset rules;
+        if (options->rules) {
+            auto loaded = load<Ruleset>(*options->rules, json::parseRuleset);
+            if (!loaded) return 1;
+            rules = std::move(*loaded);
+        }
+        return presentRace(std::move(*input), std::move(rules), *options, present);
     }
     if (!args.empty() && args[0] == "present-demo") {
         std::optional<std::string> outPath;

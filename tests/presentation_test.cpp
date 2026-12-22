@@ -40,7 +40,7 @@ PresentationSnapshot validSnapshot(const PresentationBegin& begin, std::uint64_t
     PresentationSnapshot frame{revision, revision, SessionStatus::running, {}};
     for (const auto& crew : begin.crews)
         frame.crews.push_back({crew.crewId, 1, begin.track.sections.front().sectionId, 1.5, 0.75, 12.0,
-                               CrewState::racing, std::nullopt, {}});
+                               CrewState::racing, std::nullopt, {}, std::nullopt, std::nullopt, std::nullopt, {}});
     return frame;
 }
 
@@ -240,7 +240,7 @@ void scriptedDemo() {
     check(!written.empty() && written.back() == R"({"kind":"end","reason":"completed"})", "demo ends with end");
     check(count(text, R"("effectId":"pass_completed")") == 1, "demo has one pass");
     check(count(text, R"("effectId":"finish_crossed")") == 2, "demo has two finishes");
-    check(text.find(R"({"crewId":"crew.2","lap":2,"sectionId":"turn.b","progressMeters":640,"lateralMeters":0.75,"speedMps":0,"state":"finished","place":1)") != std::string::npos,
+    check(text.find(R"({"crewId":"crew.2","lap":2,"sectionId":"turn.b","progressMeters":640,"lateralMeters":0,"speedMps":0,"state":"finished","place":1)") != std::string::npos,
           "crew.2 wins after moving inward");
 
     std::ostringstream again;

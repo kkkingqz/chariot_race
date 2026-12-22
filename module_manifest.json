@@ -186,22 +186,25 @@
         "race-presentation/1 stream"
       ],
       "implementation": "race_present_jsonl"
-    }
-  ],
-  "plannedOperations": [
+    },
     {
-      "id": "race.present",
-      "kind": "port",
+      "id": "presentation.project_session",
+      "kind": "function",
       "reads": [
+        "RaceInput",
         "RaceView",
         "RaceEvent"
       ],
       "writes": [
-        "PresentationFrame"
+        "PresentationBegin",
+        "PresentationSnapshot",
+        "PresentationEffect"
       ],
+      "implementation": "race_presentation",
       "contract": "docs/contracts/PRESENTATION.md"
     }
   ],
+  "plannedOperations": [],
   "ownership": {
     "ownedAtRuntimePlanned": [
       "RaceSession.actorStamina",
@@ -281,7 +284,7 @@
     }
   },
   "presentation": {
-    "status": "V5-live-mode",
+    "status": "V6-race-model",
     "protocol": "race-presentation",
     "schemaVersion": 1,
     "decisions": [
@@ -306,7 +309,9 @@
         ],
         "extraSystemHeaders": [
           "algorithm",
-          "optional"
+          "map",
+          "optional",
+          "variant"
         ]
       },
       {
@@ -323,7 +328,8 @@
         "extraSystemHeaders": [
           "cstdio",
           "optional",
-          "ostream"
+          "ostream",
+          "variant"
         ]
       }
     ],
@@ -378,7 +384,8 @@
         ]
       },
       "design": "viewer/design (Arena style C: symbols, tokens, tools)"
-    }
+    },
+    "raceFixture": "fixtures/presentation/oval_race.jsonl"
   },
   "evidence": {
     "implementedContract": "include/chariot/race/contracts.hpp",
@@ -399,6 +406,8 @@
     "presentationContract": "docs/contracts/PRESENTATION.md",
     "presentationSchema": "docs/contracts/schemas/race_presentation_v1.schema.json",
     "presentationTests": "tests/presentation_test.cpp",
-    "presentationGolden": "fixtures/presentation/scripted_demo.jsonl"
+    "presentationGolden": "fixtures/presentation/scripted_demo.jsonl",
+    "presentationSessionTests": "tests/projection_test.cpp",
+    "presentationRaceGolden": "fixtures/presentation/oval_race.jsonl"
   }
 }

@@ -31,6 +31,14 @@ final class SchematicTrackLayout {
         .fold(0.0, (sum, s) => sum + s.lengthMeters);
     final noTurns = realTurns <= 0;
     final turnTotal = noTurns ? track.lapLengthMeters : realTurns;
+    // With the lane model every turn gives the radius of lane 0, so its arc
+    // turns by length / radius, as in the race. Without it the turns share a
+    // full turn by length.
+    final radii =
+        !noTurns &&
+        track.sections
+            .where((s) => s.kind == SectionKind.turn)
+            .every((s) => (s.innerRadiusMeters ?? 0) > 0);
     final segments = <_Segment>[];
     var position = const Point(0, 0);
     var heading = 0.0;
@@ -40,7 +48,9 @@ final class SchematicTrackLayout {
       final _Segment segment;
       if (noTurns || section.kind == SectionKind.turn) {
         // Left turn on screen: heading decreases (y down).
-        final sweep = -2 * math.pi * length / turnTotal;
+        final sweep = radii && section.kind == SectionKind.turn
+            ? -length / section.innerRadiusMeters!
+            : -2 * math.pi * length / turnTotal;
         segment = _Arc(
           start,
           length,

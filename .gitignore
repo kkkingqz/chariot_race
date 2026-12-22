@@ -18,3 +18,4 @@ __pycache__/
 
 # Dart/Flutter viewer
 .dart_tool/
+viewer/apps/race_viewer/test/failures/

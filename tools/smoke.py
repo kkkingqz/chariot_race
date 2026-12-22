@@ -42,6 +42,8 @@ def main():
         run(CXX + FLAGS + json_flags + ["-c", ROOT / "adapters/race_json/src/race_json.cpp", "-o", adapter])
         presentation = out / "presentation.o"
         run(CXX + FLAGS + ["-c", ROOT / "src/presentation/presentation.cpp", "-o", presentation])
+        projection = out / "session_projection.o"
+        run(CXX + FLAGS + ["-c", ROOT / "src/presentation/session_projection.cpp", "-o", projection])
         jsonl = out / "jsonl_presenter.o"
         jsonl_flags = ["-I", ROOT / "adapters/presentation_jsonl/include"]
         run(CXX + FLAGS + jsonl_flags + ["-c", ROOT / "adapters/presentation_jsonl/src/jsonl_presenter.cpp", "-o", jsonl])
@@ -56,9 +58,11 @@ def main():
             adapter, *policy_objects, *objects, "-o", out / "json"])
         run(CXX + FLAGS + fixtures + jsonl_flags + [ROOT / "tests/presentation_test.cpp", jsonl, presentation, *objects,
             "-o", out / "presentation"])
+        run(CXX + FLAGS + fixtures + jsonl_flags + [ROOT / "tests/projection_test.cpp", jsonl, presentation, projection,
+            *policy_objects, *objects, "-o", out / "projection"])
         run(CXX + FLAGS + fixtures + json_flags + jsonl_flags + [ROOT / "apps/race_cli/main.cpp", adapter, jsonl,
-            presentation, *policy_objects, *objects, "-o", out / "race-cli"])
-        for test in ("contracts", "session", "decisions", "incidents", "integration", "json", "presentation"):
+            presentation, projection, *policy_objects, *objects, "-o", out / "race-cli"])
+        for test in ("contracts", "session", "decisions", "incidents", "integration", "json", "presentation", "projection"):
             run([out / test])
         cli = out / "race-cli"
         run([cli, "--help"])
