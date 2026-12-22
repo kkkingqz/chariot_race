@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -81,5 +82,28 @@ void main() {
     );
     await tester.pump();
     expect(find.textContaining('кодом 3'), findsOneWidget);
+  });
+
+  testWidgets('the exit code of a host stays with its own stream', (
+    tester,
+  ) async {
+    final exit = Completer<int>();
+    final demo = loadDemo();
+    await tester.pumpWidget(
+      RaceViewerApp(
+        recording: PresentationRecording.fromLines(const []),
+        sourceName: 'host',
+        hostExit: exit.future,
+        glyphs: glyphs,
+        openStream: () async =>
+            ('demo.jsonl', File(goldenStream).readAsBytesSync()),
+      ),
+    );
+    await tester.tap(find.byTooltip('Открыть поток (.jsonl)'));
+    await tester.pumpAndSettle();
+    exit.complete(3);
+    await tester.pump();
+    expect(find.textContaining('код 3'), findsNothing);
+    expect(demo.snapshots, isNotEmpty);
   });
 }

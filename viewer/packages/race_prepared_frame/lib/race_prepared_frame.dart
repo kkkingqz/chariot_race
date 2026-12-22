@@ -146,7 +146,6 @@ final class PreparedText extends PreparedOp {
     required this.size,
     required this.color,
     this.anchor = TextAnchor.center,
-    this.bold = false,
     this.plate,
   });
 
@@ -155,7 +154,6 @@ final class PreparedText extends PreparedOp {
   final double size;
   final Argb color;
   final TextAnchor anchor;
-  final bool bold;
 
   /// Background plate behind the text, or null.
   final Argb? plate;

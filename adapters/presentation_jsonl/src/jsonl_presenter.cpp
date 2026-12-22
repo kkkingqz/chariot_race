@@ -76,29 +76,25 @@ std::string quote(std::string_view text) {
 std::string formatDecimal(double value) {
     // Callers validate finiteness first; keep the output well formed anyway.
     if (!std::isfinite(value)) return "0";
-    // Digits are built by hand so the C locale of the host process (a decimal
-    // comma, for example) can never reach the stream.
-    const double thousandths = std::round(value * 1000.0);
-    if (std::fabs(thousandths) >= 9.0e15) {
-        // Past exact integers: whole metres are all that is meaningful.
-        // "%.0f" prints digits only; no locale adds separators to it.
-        char buffer[400];
-        std::snprintf(buffer, sizeof buffer, "%.0f", value);
-        return buffer;
+    // printf rounds the exact binary value correctly. The C locale of the host
+    // process may put another decimal separator there (a comma, or a
+    // multi-byte one), so the text is rebuilt from its digits; "%f" never
+    // adds digit grouping.
+    char buffer[400];
+    std::snprintf(buffer, sizeof buffer, "%.3f", value);
+    const std::string printed = buffer;
+    std::string whole, fraction;
+    bool negative = false, inFraction = false;
+    for (const char c : printed) {
+        if (c == '-' && whole.empty() && !inFraction) negative = true;
+        else if (c >= '0' && c <= '9') (inFraction ? fraction : whole) += c;
+        else if (!whole.empty()) inFraction = true;  // The separator, whatever it is.
     }
-    const long long scaled = std::llround(thousandths);
-    if (scaled == 0) return "0";
-    const unsigned long long magnitude = scaled < 0 ? 0ULL - static_cast<unsigned long long>(scaled)
-                                                    : static_cast<unsigned long long>(scaled);
-    std::string text = scaled < 0 ? "-" : "";
-    text += std::to_string(magnitude / 1000);
-    unsigned long long fraction = magnitude % 1000;
-    if (fraction != 0) {
-        std::string digits = std::to_string(fraction);
-        digits.insert(0, 3 - digits.size(), '0');
-        while (digits.back() == '0') digits.pop_back();
-        text += '.' + digits;
-    }
+    while (!fraction.empty() && fraction.back() == '0') fraction.pop_back();
+    if (whole.empty()) whole = "0";
+    std::string text = whole;
+    if (!fraction.empty()) text += '.' + fraction;
+    if (negative && text != "0") text.insert(0, 1, '-');
     return text;
 }
 
@@ -216,6 +212,8 @@ void JsonlPresenter::effect(const PresentationEffect& frame) {
 void JsonlPresenter::end(const PresentationEnd& frame) {
     if (error_) return;
     if (phase_ != Phase::open) return fail(StreamErrorCode::invalidOrder, "end must follow begin exactly once");
+    if (const auto issues = validateEnd(frame); !issues.empty())
+        return fail(StreamErrorCode::invalidFrame, "end: " + issuesText(issues));
     phase_ = Phase::closed;
     writeLine(toJson(frame));
 }

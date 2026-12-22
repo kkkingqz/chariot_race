@@ -10,6 +10,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check repository structure
         run: python tools/check_structure.py
+      - name: Comma-decimal locale for the writer's locale check
+        if: runner.os == 'Linux'
+        run: sudo locale-gen ru_RU.UTF-8 || true
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
       - name: Build

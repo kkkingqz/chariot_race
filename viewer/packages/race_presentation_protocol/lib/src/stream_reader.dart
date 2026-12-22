@@ -320,21 +320,39 @@ final class RecordingBuilder {
   }
 
   /// The source closed. A last line without `\n` is read when it is a whole
-  /// frame; a cut one only marks the recording truncated.
+  /// frame. One that does not parse is taken as cut by the closing source and
+  /// only marks the recording truncated; after `end`, though, anything but
+  /// blanks is an order error, as it would be with a newline.
   void finish() {
     if (_finished) return;
     if (error == null && _decoder.bufferedBytes > 0) {
       final rest = _decoder.takeRest();
+      String? text;
       try {
-        _line(utf8.decode(rest));
+        text = utf8.decode(rest);
       } on FormatException {
-        // Cut inside a UTF-8 sequence: the line was not finished.
+        text = null; // Cut inside a UTF-8 sequence.
+      }
+      try {
+        if (text != null) {
+          _line(text);
+        } else if (end != null) {
+          throw _afterEnd;
+        }
       } on ProtocolException catch (failure) {
-        if (failure.code != ProtocolErrorCode.malformedFrame) fail(failure);
+        if (failure.code != ProtocolErrorCode.malformedFrame || end != null) {
+          fail(failure);
+        }
       }
     }
     _finished = true;
   }
+
+  static const _afterEnd = ProtocolException(
+    ProtocolErrorCode.invalidOrder,
+    'kind',
+    'data after end',
+  );
 
   void fail(ProtocolException failure) {
     error ??= failure;
@@ -342,8 +360,10 @@ final class RecordingBuilder {
   }
 
   void _line(String line) {
-    // Blank lines after end (a trailing newline or two) carry nothing.
-    if (end != null && line.trim().isEmpty) return;
+    // Blank lines carry nothing and are skipped anywhere (contract,
+    // Transport); any other line after end is an order error.
+    if (line.trim().isEmpty) return;
+    if (end != null) throw _afterEnd;
     switch (_reader.readLine(line)) {
       case FrameAccepted(frame: final PresentationSnapshot frame):
         snapshots.add(frame);

@@ -115,9 +115,14 @@ class _ViewerScreenState extends State<ViewerScreen>
     _load(_recording, _sourceName, problem: _sourceProblem);
     final hostExit = widget.hostExit;
     if (hostExit != null) {
+      final started = _recording;
       unawaited(
         hostExit.then((code) {
-          if (mounted) setState(() => _hostExitCode = code);
+          // The code belongs to the host's stream; a file opened since then
+          // is another source.
+          if (mounted && identical(_recording, started)) {
+            setState(() => _hostExitCode = code);
+          }
         }),
       );
     }
@@ -134,6 +139,7 @@ class _ViewerScreenState extends State<ViewerScreen>
     _recording = recording;
     _sourceName = name;
     _sourceProblem = problem;
+    _hostExitCode = null;
     _camera = null;
     if (recording is LiveRecording) recording.addListener(_recordingGrew);
     _ensurePlayer();

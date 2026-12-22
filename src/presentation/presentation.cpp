@@ -269,6 +269,13 @@ std::vector<FrameIssue> validateSnapshot(const PresentationBegin& begin, const P
     return issues;
 }
 
+std::vector<FrameIssue> validateEnd(const PresentationEnd& frame) {
+    std::vector<FrameIssue> issues;
+    if (toString(frame.reason) == "unknown")
+        add(issues, FrameIssueCode::invalidEnum, "reason", "unknown end reason");
+    return issues;
+}
+
 std::vector<FrameIssue> validateEffect(const PresentationBegin& begin, const PresentationEffect& frame) {
     std::vector<FrameIssue> issues;
     checkInteger(issues, frame.sequence, "sequence");

@@ -14,6 +14,8 @@
 
 #if !defined(_WIN32)
 #include <csignal>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -43,6 +45,18 @@ int presentDemo(std::ostream& out, double pace, bool readerMayLeave) {
         return readerLeft && readerMayLeave ? 0 : 1;
     }
     return 0;
+}
+
+// Only a reader on a pipe (or socket) can "leave"; stdout redirected to a
+// file or a device fails for real. Windows keeps the lenient reading.
+bool stdoutIsPipe() {
+#if defined(_WIN32)
+    return true;
+#else
+    struct stat info {};
+    if (fstat(STDOUT_FILENO, &info) != 0) return true;
+    return S_ISFIFO(info.st_mode) || S_ISSOCK(info.st_mode);
+#endif
 }
 
 bool parsePace(std::string_view text, double& pace) {
@@ -89,7 +103,7 @@ int main(int argc, char* argv[]) {
             }
             if (option == "--out") outPath = argv[i + 1];
         }
-        if (!outPath) return presentDemo(std::cout, pace, true);
+        if (!outPath) return presentDemo(std::cout, pace, stdoutIsPipe());
         // Binary mode keeps LF line ends on every platform.
         std::ofstream file(outPath, std::ios::binary | std::ios::trunc);
         if (!file) {

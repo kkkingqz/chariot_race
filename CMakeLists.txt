@@ -98,8 +98,10 @@ if(BUILD_TESTING)
         endif()
         if(EXISTS /dev/full)
             # A failed write to a file is a failure, unlike a reader that left.
-            add_test(NAME cli-present-demo-full-disk COMMAND race-cli present-demo --out /dev/full)
-            set_tests_properties(cli-present-demo-full-disk PROPERTIES WILL_FAIL TRUE)
+            add_test(NAME cli-present-demo-full-disk
+                COMMAND ${CMAKE_COMMAND}
+                    -DRACE_CLI=$<TARGET_FILE:race-cli>
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_demo_write_failed.cmake)
         endif()
     endif()
 endif()

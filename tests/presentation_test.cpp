@@ -132,15 +132,20 @@ void serialisation() {
     check(formatDecimal(-1.25) == "-1.25", "negative decimal");
     check(formatDecimal(-0.0004) == "0", "negative zero collapses");
     check(formatDecimal(0.05) == "0.05", "leading zeros of the fraction kept");
-    check(formatDecimal(-2.0625) == "-2.063", "exact halves round away from zero");
+    check(formatDecimal(418.6685) == "418.668", "rounded from the exact binary value");
     check(formatDecimal(1e17) == "100000000000000000", "huge values print whole");
     // A host may switch the C locale to one with a decimal comma.
-    for (const char* name : {"de_DE.UTF-8", "ru_RU.UTF-8", "de_DE", "German"}) {
+    bool localeTried = false;
+    for (const char* name : {"de_DE.UTF-8", "ru_RU.UTF-8", "fr_FR.UTF-8", "de_DE", "German"}) {
         if (std::setlocale(LC_NUMERIC, name) == nullptr) continue;
         check(formatDecimal(1.5) == "1.5", std::string("decimal point under locale ") + name);
+        check(formatDecimal(-1234.5678) == "-1234.568", std::string("negative value under locale ") + name);
         std::setlocale(LC_NUMERIC, "C");
+        localeTried = true;
         break;
     }
+    if (!localeTried)
+        std::cout << "note: no comma-decimal locale installed; locale check skipped\n";
     check(quote("a\"b\\c\n\x01") == "\"a\\\"b\\\\c\\n\\u0001\"", "string escaping");
     check(quote("Колесница") == "\"Колесница\"", "UTF-8 passes through");
 

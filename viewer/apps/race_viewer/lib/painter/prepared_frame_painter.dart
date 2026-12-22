@@ -113,7 +113,9 @@ class PreparedFramePainter extends CustomPainter {
           color: _color(text.color),
           fontSize: fontSize,
           fontFamily: fontFamily,
-          fontWeight: text.bold ? FontWeight.w500 : FontWeight.w500,
+          // The app bundles one face, Inter Medium; official places stand
+          // out by colour (arena.label), not by weight.
+          fontWeight: FontWeight.w500,
           height: 1.2,
         ),
       ),

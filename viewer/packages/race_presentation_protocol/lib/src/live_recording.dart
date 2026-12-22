@@ -67,7 +67,9 @@ final class LiveRecording implements RecordingView {
   }
 
   void _addChunk(List<int> chunk) {
-    if (!live) return;
+    // Bytes after end still go to the builder, so a live stream and a file
+    // with the same bytes end the same way whatever the chunking.
+    if (!_builder.open) return;
     _builder.addBytes(chunk);
     if (_builder.error != null) unawaited(_subscription?.cancel());
     _notify();

@@ -139,5 +139,6 @@ struct FrameIssue {
 [[nodiscard]] std::vector<FrameIssue> validateBegin(const PresentationBegin& frame);
 [[nodiscard]] std::vector<FrameIssue> validateSnapshot(const PresentationBegin& begin, const PresentationSnapshot& frame);
 [[nodiscard]] std::vector<FrameIssue> validateEffect(const PresentationBegin& begin, const PresentationEffect& frame);
+[[nodiscard]] std::vector<FrameIssue> validateEnd(const PresentationEnd& frame);
 
 } // namespace chariot::presentation

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -72,6 +73,58 @@ void main() {
         utf8.encode('$beginLine\nnot json\n${snapshotLine(1)}\n'),
       );
       expect(recording.error?.code, ProtocolErrorCode.malformedFrame);
+    });
+  });
+
+  group('same result for files and live streams', () {
+    final demo = demoFile.readAsBytesSync();
+    final extra = utf8.encode('${snapshotLine(9999)}\n');
+
+    Future<LiveRecording> live(List<List<int>> chunks) async {
+      final source = StreamController<List<int>>();
+      final recording = LiveRecording.listen(source.stream);
+      for (final chunk in chunks) {
+        source.add(chunk);
+        await Future<void>.delayed(Duration.zero);
+      }
+      await source.close();
+      await Future<void>.delayed(Duration.zero);
+      return recording;
+    }
+
+    test('a frame after end is an order error however it is chunked', () async {
+      final file = PresentationRecording.fromBytes([...demo, ...extra]);
+      expect(file.error?.code, ProtocolErrorCode.invalidOrder);
+      final split = await live([demo, extra]);
+      expect(split.error?.code, ProtocolErrorCode.invalidOrder);
+      final whole = await live([
+        [...demo, ...extra],
+      ]);
+      expect(whole.error?.code, ProtocolErrorCode.invalidOrder);
+    });
+
+    test('blank lines are skipped anywhere', () {
+      final text = '$beginLine\n\n${snapshotLine(1)}\r\n \n';
+      final recording = PresentationRecording.fromBytes(utf8.encode(text));
+      expect(recording.error, isNull);
+      expect(recording.snapshots, hasLength(1));
+      expect(recording.truncated, isTrue);
+    });
+
+    test('a cut line after end, without a newline, is an order error', () {
+      final recording = PresentationRecording.fromBytes([
+        ...demo,
+        ...utf8.encode('{"kind":"snap'),
+      ]);
+      expect(recording.error?.code, ProtocolErrorCode.invalidOrder);
+    });
+
+    test('an unparsable last line without a newline counts as cut', () {
+      final recording = PresentationRecording.fromBytes(
+        utf8.encode('$beginLine\n${snapshotLine(1)}\n{"kind":"snap'),
+      );
+      expect(recording.error, isNull);
+      expect(recording.truncated, isTrue);
     });
   });
 

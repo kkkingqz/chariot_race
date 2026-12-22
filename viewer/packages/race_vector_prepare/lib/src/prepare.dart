@@ -354,7 +354,6 @@ final class RacePreparer {
         position: at.position,
         size: content.labelSizeMeters,
         color: _theme[place == null ? 'arena.label.secondary' : 'arena.label'],
-        bold: place != null,
         plate: _theme['arena.label.plate'],
       ),
     );

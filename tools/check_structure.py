@@ -98,11 +98,15 @@ if painter:
     # inside the painter directory, so a path through app files cannot
     # bring the protocol or Prepare back in.
     painter_root = (ROOT / painter["root"]).resolve()
-    directive = re.compile(r"""^\s*(?:import|export|part)\s+['"]([^'"]+)['"]""", re.MULTILINE)
+    # A whole directive up to ";", so conditional imports
+    # (import 'a.dart' if (dart.library.io) 'b.dart';) give every URI.
+    directive = re.compile(r"""^\s*(?:import|export|part)\b[^;]*;""", re.MULTILINE)
+    uri = re.compile(r"""['"]([^'"]+)['"]""")
     for source in sorted(painter_root.rglob("*.dart")):
         text = source.read_text(encoding="utf-8")
         where = source.relative_to(ROOT.resolve())
-        for target in directive.findall(text):
+        targets = [target for statement in directive.findall(text) for target in uri.findall(statement)]
+        for target in targets:
             if any(target.startswith(banned) for banned in painter["forbiddenImports"]):
                 errors.append(f"{where}: painter imports {target} (ADR-0005 p.5)")
             elif ":" in target:
