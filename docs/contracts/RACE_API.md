@@ -59,6 +59,12 @@ Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, valid
 - The driver spends Stamina on the reins (more with more horses and speed), on manoeuvres (lane change attempts, aggression, dodges) and on fighting a slide; it never recovers during a race. At zero the ExhaustionPenalty formula cuts top speed, acceleration, handling and coordination; checks see `driverExhausted`; the view shows it.
 - Skills: about 15 for drivers and horses, some shared; the proposal is in SKILLS_PROPOSAL.md for the formula stage.
 
+## Owner answers 2026-12-22 (P4/P5 questions, ADR-0016)
+- Horses may decide on their own when the driver has no decision: the HorseInitiative check (stub: fear 60 or excitement 80, once per 2 s) lets a horse pick a horse action; CrewDynamics recombines it with the driver's last wanted speed; event `horse_initiative` (reason: action ID, actorId: the horse). Horses never start a lane change on their own.
+- The player chooses only the driver's actions (unchanged).
+- Owner signals last until cancelled: another signal or `none` replaces them; `withdraw` acts once.
+- Without the driver (incapacitated or dead) and with every horse fit, the crew becomes riderless (`crew_riderless`): no decisions, the RiderlessRun formula sets its speed, then it leaves the track (`crew_left_track`, reason riderless) with no debris, status incapacitated, DNF injury or death, no place; at the finish line it leaves instead of finishing. View: `riderless`. Event schema 4.
+
 ## Schema 2 input (lane model, ADR-0007)
 Adds `track.laneCount` (1..32), per-section open `laneCount` (≤ track lanes), turn `innerRadiusMeters` and `laneSpacingMeters` (positive, turns only), and `crews[].startRow` (0..63). Start slots (row, lane) are unique; lane must be open in the first section; rows must fit on the lap (checked at create with the ruleset's crew length). Schema 1 stays valid.
 

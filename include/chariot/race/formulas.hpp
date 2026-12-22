@@ -154,6 +154,21 @@ struct DodgeSpeedInput {
     double handling{1.0};
 };
 
+// RiderlessRun (owner, 2026-12-22): the driver is out (incapacitated or dead)
+// but the horses can still run. They run on for a short while without control
+// along their lane and then leave the track (no debris). Says how fast they run
+// and when they leave.
+struct RiderlessRunInput {
+    double speedAtLossMps{};          // Speed when the driver went out.
+    double crewTopSpeedMps{};
+    double horseFear{};               // Mean fear of the horses, 0..100.
+    double elapsedSeconds{};          // Since the driver went out.
+};
+struct RiderlessRun {
+    double targetSpeedMps{};
+    bool leaveTrack{};
+};
+
 // ComponentWear: the condition a component has after a contact.
 struct ComponentWearInput {
     const ComponentProfile* component{};
@@ -268,6 +283,7 @@ public:
     [[nodiscard]] virtual RaceStates strikeImpact(const StrikeImpactInput& input) const = 0;
     [[nodiscard]] virtual ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& input) const = 0;
     [[nodiscard]] virtual double dodgeSpeed(const DodgeSpeedInput& input) const = 0;
+    [[nodiscard]] virtual RiderlessRun riderlessRun(const RiderlessRunInput& input) const = 0;
 };
 
 // Reads a named parameter of a component, or its baseline default.
@@ -358,6 +374,13 @@ struct FormulaSettings {
     double dodgeKeep{0.92};
     double dodgeKeepPerSeverityMps{0.005};  // Less kept for a harder avoided contact...
     double dodgeMinKeep{0.7};               // ...down to this.
+    // RiderlessRun: the horses settle from the speed at the loss toward this
+    // share of the crew's top speed over riderlessSettleSeconds, and leave the track after
+    // riderlessSeconds plus riderlessSecondsPerFear per point of mean fear.
+    double riderlessKeep{0.75};
+    double riderlessSettleSeconds{2.0};
+    double riderlessSeconds{5.0};
+    double riderlessSecondsPerFear{0.04};
 };
 
 // Baseline formulas:
@@ -417,6 +440,7 @@ public:
     [[nodiscard]] RaceStates strikeImpact(const StrikeImpactInput& input) const override;
     [[nodiscard]] ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& input) const override;
     [[nodiscard]] double dodgeSpeed(const DodgeSpeedInput& input) const override;
+    [[nodiscard]] RiderlessRun riderlessRun(const RiderlessRunInput& input) const override;
 
 private:
     FormulaSettings settings_;

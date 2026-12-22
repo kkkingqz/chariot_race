@@ -30,7 +30,7 @@
 namespace chariot::race {
 
 inline constexpr std::uint32_t outcome_schema_version = 2;  // 2: injuries, deaths, components (P5).
-inline constexpr std::uint32_t event_schema_version = 3;    // 2: decisions (P4); 3: aggression and harm (P5).
+inline constexpr std::uint32_t event_schema_version = 4;    // 2: decisions (P4); 3: aggression and harm (P5); 4: horse initiative, riderless crews.
 
 enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, completed, faulted, aborted };
 enum class CrewStatus : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
@@ -42,7 +42,7 @@ enum class EventType : std::uint8_t {
     contact, control_lost, control_regained, crew_wrecked,
     decision_taken, horse_refused, horse_panicked,
     aggression, component_failed, injury_sustained, actor_incapacitated, actor_died, crew_withdrawn,
-    dodged
+    dodged, horse_initiative, crew_riderless, crew_left_track
 };
 
 struct RaceEvent {
@@ -61,7 +61,9 @@ struct RaceEvent {
     // press_avoided, strike_avoided. component_failed: frame, running_gear,
     // harness. injury_sustained: the injury ID. crew_wrecked (P5): also
     // component, injury. crew_withdrawn: owner. dodged: the crew that got out
-    // of the way of a slide (otherCrewId: the sliding crew).
+    // of the way of a slide (otherCrewId: the sliding crew). horse_initiative:
+    // the horse's own action ID (actorId: the horse). crew_riderless: injury or
+    // death (actorId: the driver). crew_left_track: riderless.
     std::string reason;
     StableId otherCrewId;           // contact: the other crew (or the wreck's crew).
     std::uint64_t incidentId{};     // contact and its consequences share one incident.
@@ -115,6 +117,7 @@ struct CrewView {
     bool panic{};                   // The team bolted (CrewDynamics) until the next decision.
     double controlFocus{};
     bool driverExhausted{};         // The driver's Stamina is spent: ExhaustionPenalty applies.
+    bool riderless{};               // The driver is out; the horses run on, then leave the track.
 };
 
 struct RaceView {
@@ -386,6 +389,12 @@ private:
         std::uint32_t tickManoeuvres{};        // Driver efforts this tick (driver Stamina).
         bool driverExhausted{};
         double unfocusedHandling{1.0};         // CrewCapability handling before control focus.
+        double driverTargetSpeed{};            // The driver's last wanted speed (horses' own decisions reuse it).
+        // Owner, 2026-12-22: the driver is out, the horses run on (RiderlessRun formula).
+        bool riderless{};
+        std::int64_t riderlessSinceUs{};
+        double riderlessSpeedAtLoss{};
+        DnfReason riderlessDnf{DnfReason::injury};
     };
 
     RaceSession(RaceInput input, Ruleset rules, SessionPorts ports);
@@ -394,6 +403,13 @@ private:
     // Stage 2: false when a player crew's decision has no answer yet.
     bool decide(std::int64_t t0Us);
     void updateRaceStates();
+    [[nodiscard]] DecisionContext contextFor(std::size_t crew, const std::optional<double>& obstacle) const;
+    // Horses of crews whose driver did not decide this tick (HorseInitiative check).
+    void horseInitiatives(std::int64_t t0Us, const std::vector<bool>& decided);
+    void becomeRiderless(Crew& crew, bool died, std::int64_t atUs);
+    void runRiderless(std::int64_t atUs);
+    // Takes a riderless crew off the track (no debris); events go to facts when given.
+    void leaveTrack(Crew& crew, std::int64_t atUs, std::vector<RaceEvent>* facts = nullptr);
     [[nodiscard]] std::uint64_t pendingDigest() const;
     void journalAdd(PlayerCommand command);
     struct Neighbours {
@@ -471,6 +487,11 @@ private:
         double handlingFactor{1.0};
         bool incapacitated{};
         bool dead{};
+        // Horses: the last reaction (CrewDynamics input), own decisions taken
+        // (the key of their draws) and when the horse last decided.
+        HorseReaction reaction;
+        std::uint64_t ownDecisions{};
+        std::optional<std::int64_t> lastDecisionUs;
     };
     std::vector<Actor> actors_;  // Sorted by characterId.
     CrewCapabilityInput capabilityInput_;  // Reused buffer, not state.

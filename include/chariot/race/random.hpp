@@ -16,6 +16,7 @@ enum class RngDomain : std::uint32_t {
     contact = 3,      // Outcome of a contact (P2).
     horse = 4,        // Horse refusal, panic (P4).
     injury = 5,       // Injury resolution (P5).
+    horseInitiative = 6,  // A horse's own decision between the driver's (owner, 2026-12-22).
 };
 
 // FNV-1a 64 of the bytes; stable across platforms.
