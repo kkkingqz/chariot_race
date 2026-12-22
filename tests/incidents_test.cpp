@@ -66,13 +66,30 @@ struct Setup {
     StubCheckSettings checks;
     FormulaSettings formulas;
     std::shared_ptr<const InjuryCatalog> injuries;
+    std::shared_ptr<const IRaceChecks> checksOverride;  // Used instead of a stub built from `checks`.
     bool trace{};
+};
+
+// Records every RaceStoppage the session asks, then answers as the stub does.
+class StoppageSpy : public StubRaceChecks {
+public:
+    using StubRaceChecks::StubRaceChecks;
+    RaceStoppageAnswer raceStoppage(const RaceStoppageCheck& check) const override {
+        asked.push_back({check.frame.tick, check.frame.timeUs, check.stillUs});
+        return StubRaceChecks::raceStoppage(check);
+    }
+    struct Asked {
+        std::uint64_t tick{};
+        std::int64_t timeUs{};
+        std::int64_t stillUs{};
+    };
+    mutable std::vector<Asked> asked;
 };
 
 std::unique_ptr<RaceSession> make(RaceInput input, std::shared_ptr<const ICrewPolicy> policy, Setup s = {}) {
     SessionPorts p;
     p.policy = std::move(policy);
-    p.checks = std::make_shared<StubRaceChecks>(s.checks);
+    p.checks = s.checksOverride ? s.checksOverride : std::make_shared<StubRaceChecks>(s.checks);
     p.formulas = std::make_shared<BaselineFormulas>(s.formulas);
     p.injuries = s.injuries;
     p.options.trace = s.trace;
@@ -641,11 +658,30 @@ void raceStoppedByCrash() {
                                     [](const ClassificationEntry& c) { return c.crewId == "crew.3"; });
     check(third->status == CrewStatus::dnf && third->dnfReason == DnfReason::raceStopped && !third->place,
           "the crew held behind the debris is DNF race_stopped");
-    const auto stopTick = stopped[0].tick;
-    bool stoodStill = true;
-    for (const auto& e : race->events())
-        if (e.crewId == "crew.3" && e.type == EventType::section_entered && e.tick + 50 > stopTick) stoodStill = false;
-    check(stoodStill && stopped[0].timeUs >= 5'000'000, "stopped only after everyone stood still for the stub's 5 s");
+    // The stop comes exactly when the stub's 5 s of standing still have run:
+    // the session asks every tick from the moment everyone came to rest, the
+    // still time grows by one tick each time, and the last ask is the stop.
+    auto spy = std::make_shared<StoppageSpy>(s.checks);
+    Setup spied = s;
+    spied.checksOverride = spy;
+    auto watched = make(input, std::make_shared<Aggressor>("press"), spied);
+    runAll(*watched, 1);
+    check(watched->digest() == race->digest(), "the spy does not change the race");
+    const auto& asked = spy->asked;
+    bool steady = !asked.empty() && asked.front().stillUs == 0;
+    for (std::size_t i = 1; i < asked.size(); ++i)
+        steady = steady && asked[i].tick == asked[i - 1].tick + 1 &&
+                 asked[i].stillUs - asked[i - 1].stillUs == asked[i].timeUs - asked[i - 1].timeUs;
+    check(steady, "still time counts from the first tick everyone stood and grows every tick");
+    check(!asked.empty() && asked.back().stillUs >= 5'000'000 &&
+              (asked.size() < 2 || asked[asked.size() - 2].stillUs < 5'000'000) &&
+              asked.back().timeUs == stopped[0].timeUs,
+          "the race stops on the first ask with 5 s of standing still");
+    // Chunk size does not change where the race stops.
+    auto chunked = make(input, std::make_shared<Aggressor>("press"), s);
+    runAll(*chunked, 7);
+    check(chunked->digest() == race->digest() && chunked->outcome() && chunked->outcome()->result == RaceResult::stoppedByCrash,
+          "advancing in chunks of 7 stops the race at the same point");
     // A calm race with the same crews ends as finished.
     auto calm = make(input, std::make_shared<Aggressor>("hold_pace"));
     runAll(*calm);

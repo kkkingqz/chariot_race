@@ -65,7 +65,7 @@ final class LiveRecording implements RecordingView {
   @override
   int get trimmed => _builder.trimmed;
   @override
-  String toJsonl() => _builder.streamLines().map((line) => '$line\n').join();
+  List<String> streamLines() => _builder.streamLines();
 
   void addListener(void Function() listener) => _listeners.add(listener);
   void removeListener(void Function() listener) => _listeners.remove(listener);

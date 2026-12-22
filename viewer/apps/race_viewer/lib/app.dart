@@ -15,11 +15,11 @@ import 'player/player_controller.dart';
 /// Reads the bytes of a stream chosen by the user, or null if cancelled.
 typedef OpenStream = Future<(String name, List<int> bytes)?> Function();
 
-/// Saves the frames kept as a stream file; returns where it went, or null
-/// when the user cancelled.
+/// Saves the frames kept as a stream file, one line after another; returns
+/// where it went, or null when the user cancelled.
 typedef SaveStream = Future<String?> Function(
   String suggestedName,
-  String jsonl,
+  List<String> lines,
 );
 
 class RaceViewerApp extends StatelessWidget {
@@ -257,7 +257,7 @@ class _ViewerScreenState extends State<ViewerScreen>
     );
     String? where;
     try {
-      where = await save('$raceId.jsonl', _recording.toJsonl());
+      where = await save('$raceId.jsonl', _recording.streamLines());
     } on Exception catch (error) {
       _tell('Не сохранено: $error');
       return;

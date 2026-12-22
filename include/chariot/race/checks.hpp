@@ -338,13 +338,18 @@ struct FatalOutcomeAnswer {
 // ---- The race as a whole (owner, 2026-12-22) ---------------------------------
 
 // RaceStoppage: every crew still racing has stood still (speed 0, in control,
-// not changing lanes) since `stillUs` ago and there is debris on the track:
-// does the race end here, "not finished because of a crash"? Crews that
-// finished keep their places; the others are DNF race_stopped.
+// not changing lanes) since `stillUs` ago: does the race end here, "not
+// finished because of a crash"? The session does not work out whether the
+// debris really blocks every lane; it only reports how many wrecks lie on the
+// track and how many of the still crews are riderless (they leave the track on
+// their own timer). The stub stops once there is any wreck and everyone stood
+// long enough. Crews that finished keep their places; the others are DNF
+// race_stopped (a riderless crew keeps its driver's injury or death).
 struct RaceStoppageCheck {
     CheckFrame frame;
     std::int64_t stillUs{};
     std::uint32_t racingCrews{};
+    std::uint32_t riderlessCrews{};
     std::uint32_t wrecks{};
 };
 struct RaceStoppageAnswer {

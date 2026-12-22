@@ -217,7 +217,7 @@ final class PresentationRecording implements RecordingView {
       error = builder.error,
       truncated = builder.truncated,
       trimmed = builder.trimmed,
-      _lines = builder.streamLines();
+      _lines = List.unmodifiable(builder.streamLines());
 
   /// Reads a whole file's bytes the same way a live stream is read: through
   /// [FrameLineDecoder] (1 MiB frame limit, `\r\n`, a leading UTF-8 BOM) and
@@ -265,7 +265,7 @@ final class PresentationRecording implements RecordingView {
   final int trimmed;
   final List<String> _lines;
   @override
-  String toJsonl() => _lines.map((line) => '$line\n').join();
+  List<String> streamLines() => _lines;
   bool get ok => error == null && begin != null;
 }
 
@@ -282,9 +282,10 @@ final class RecordingBuilder {
 
   final int? memoryLimitBytes;
 
-  /// Estimated memory per byte of stream kept: the line itself and the frame
-  /// parsed from it.
-  static const memoryPerStreamByte = 3;
+  /// Estimated memory per character of stream kept: the line itself and the
+  /// frame parsed from it. Measured on the demo race stream in an AOT build
+  /// (2026-12-22): about 4.8 bytes of resident memory per stream byte.
+  static const memoryPerStreamByte = 5;
 
   final _decoder = FrameLineDecoder();
   final _reader = PresentationStreamReader();
@@ -297,7 +298,8 @@ final class RecordingBuilder {
   /// Snapshots and effects let go to stay under [memoryLimitBytes].
   int trimmed = 0;
 
-  /// Bytes of the snapshot and effect lines kept.
+  /// Characters (with one newline each) of the snapshot and effect lines
+  /// kept; the same as their bytes for the ASCII text the host writes.
   int keptBytes = 0;
   int get estimatedMemoryBytes => keptBytes * memoryPerStreamByte;
   String? _beginLine;
@@ -424,7 +426,7 @@ final class RecordingBuilder {
   }
 
   void _keep(bool snapshot, String line) {
-    final bytes = utf8.encode(line).length + 1;
+    final bytes = line.length + 1;
     _kept.add((snapshot, line, bytes));
     keptBytes += bytes;
     final limit = memoryLimitBytes;
@@ -442,12 +444,24 @@ final class RecordingBuilder {
         effectsGone++;
       }
     }
+    // Still over: only the newest snapshot is left in front, so let go of the
+    // effects that came after it (a stream sending effects alone).
+    if (estimatedMemoryBytes > target && _kept.isNotEmpty && _kept.first.$1) {
+      final newest = _kept.removeFirst();
+      while (_kept.isNotEmpty &&
+          !_kept.first.$1 &&
+          estimatedMemoryBytes > target) {
+        keptBytes -= _kept.removeFirst().$3;
+        effectsGone++;
+      }
+      _kept.addFirst(newest);
+    }
     snapshots.removeRange(0, snapshotsGone);
     effects.removeRange(0, effectsGone);
     trimmed += snapshotsGone + effectsGone;
   }
 
-  /// The frames kept as stream lines (see [RecordingView.toJsonl]).
+  /// The frames kept as stream lines (see [RecordingView.streamLines]).
   List<String> streamLines() => [
     ?_beginLine,
     for (final (_, line, _) in _kept) line,

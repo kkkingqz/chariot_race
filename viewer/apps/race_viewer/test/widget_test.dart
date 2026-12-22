@@ -52,9 +52,9 @@ void main() {
         recording: demo,
         sourceName: 'demo',
         glyphs: glyphs,
-        saveStream: (name, jsonl) async {
+        saveStream: (name, lines) async {
           savedName = name;
-          savedText = jsonl;
+          savedText = lines.map((line) => '$line\n').join();
           return '/tmp/$name';
         },
       ),

@@ -183,6 +183,39 @@ void json5() {
     std::string duplicate = base;
     duplicate.insert(1, "rulesetId: 'x',");
     refused(duplicate, "a duplicate key is still refused when one is unquoted");
+    // A number must not run into the next token (review of ADR-0017).
+    auto braking = [&](std::string value) {
+        std::string text = base;
+        text.replace(text.find("\"brakingMps2\": 5.0"), 18, "\"brakingMps2\": " + value);
+        return text;
+    };
+    refused(braking("2+3"), "2+3 refused, not read as 23");
+    refused(braking("1e0+3"), "1e0+3 refused, not read as 1e03");
+    refused(braking("0x4.5"), "0x4.5 refused, not read as 40.5");
+    refused(braking("5.0.1"), "5.0.1 refused");
+    refused(braking("5x"), "a letter after a number refused");
+    check(same(braking("+5.")), "+5. reads as 5.0");
+    check(same(braking(".5e1")), ".5e1 reads as 5.0");
+    check(same(braking("5.0 /* tail */")), "a comment right after a number");
+    // A trailing comma needs a value before it.
+    std::string emptyArray = base;
+    emptyArray.replace(emptyArray.find("[5.0, 5.5, 6.0]"), 15, "[,]");
+    refused(emptyArray, "[,] refused");
+    std::string emptyObject = base;
+    emptyObject.insert(emptyObject.find('{') + 1, ",");
+    refused(emptyObject, "{, ...} refused");
+    // Escaped control characters and Unicode spaces.
+    std::string tabbed = base;
+    tabbed.replace(tabbed.find("\"baseline\""), 10, "\"base\\\tline\"");
+    const auto tab = rules(tabbed);
+    check(tab.ok() && tab.value->rulesetId == "base\tline", "a backslash before a raw tab keeps the tab");
+    std::string ideographic = base;
+    ideographic.insert(1, "\xE3\x80\x80\xE2\x80\x83");
+    check(same(ideographic), "U+3000 and U+2003 are whitespace");
+    std::string separator = base;
+    separator.replace(separator.find("\"baseline\""), 10, "\"base\xE2\x80\xA8line\"");
+    const auto sep = rules(separator);
+    check(sep.ok() && sep.value->rulesetId == "base\xE2\x80\xA8line", "a raw U+2028 is allowed in a string");
 }
 
 int main() {

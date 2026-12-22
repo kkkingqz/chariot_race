@@ -23,7 +23,24 @@ abstract interface class RecordingView {
   /// limit of a live recording (owner, 2026-12-22); 0 for a file.
   int get trimmed;
 
-  /// The frames kept, as a race-presentation/1 stream (JSONL): begin, the
-  /// snapshots and effects in arrival order, end if it came. For "save to disk".
-  String toJsonl();
+  /// The frames kept, as the lines of a race-presentation/1 stream (JSONL,
+  /// without the newlines): begin, the snapshots and effects in arrival
+  /// order, end if it came. For "save to disk". The list is a copy taken now,
+  /// so a live recording may go on growing while it is written out; it holds
+  /// the same strings, not copies of them.
+  List<String> streamLines();
+}
+
+/// The whole stream as one string. Meant for tests and small streams: to
+/// save a large one, write [RecordingView.streamLines] line by line.
+extension RecordingViewText on RecordingView {
+  String toJsonl() {
+    final out = StringBuffer();
+    for (final line in streamLines()) {
+      out
+        ..write(line)
+        ..write('\n');
+    }
+    return out.toString();
+  }
 }

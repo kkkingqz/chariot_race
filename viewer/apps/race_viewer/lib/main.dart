@@ -138,13 +138,25 @@ Future<(String, List<int>)?> _openStream() async {
   return (file.name, await file.readAsBytes());
 }
 
-Future<String?> _saveStream(String suggestedName, String jsonl) async {
+Future<String?> _saveStream(String suggestedName, List<String> lines) async {
   const group = XTypeGroup(label: 'race-presentation', extensions: ['jsonl']);
   final location = await getSaveLocation(
     suggestedName: suggestedName,
     acceptedTypeGroups: [group],
   );
   if (location == null) return null;
-  await File(location.path).writeAsString(jsonl, flush: true);
+  // Line by line, flushed every few thousand lines: the whole stream (up to
+  // the live memory limit) is never copied into one string, and the window
+  // keeps drawing while the file is written.
+  final sink = File(location.path).openWrite();
+  try {
+    for (var i = 0; i < lines.length; i++) {
+      sink.writeln(lines[i]);
+      if (i % 2000 == 1999) await sink.flush();
+    }
+    await sink.flush();
+  } finally {
+    await sink.close();
+  }
   return location.path;
 }

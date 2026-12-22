@@ -167,6 +167,32 @@ void main() {
     },
   );
 
+  test('effects after the newest snapshot are let go too', () {
+    final lines = const LineSplitter().convert(utf8.decode(demoBytes));
+    final begin = lines.firstWhere((l) => l.contains('"kind":"begin"'));
+    final snapshot = lines.firstWhere((l) => l.contains('"kind":"snapshot"'));
+    final builder = RecordingBuilder(memoryLimitBytes: 20 * 1024);
+    expect(builder.addLine(begin), isTrue);
+    expect(builder.addLine(snapshot), isTrue);
+    for (var i = 1; i <= 2000; i++) {
+      expect(
+        builder.addLine(
+          '{"kind":"effect","sequence":$i,"effectId":"started","tick":0,'
+          '"subjects":[]}',
+        ),
+        isTrue,
+      );
+    }
+    expect(builder.error, isNull);
+    expect(builder.snapshots, hasLength(1));
+    expect(builder.effects.last.sequence, 2000);
+    expect(builder.trimmed, greaterThan(0));
+    expect(builder.estimatedMemoryBytes, lessThanOrEqualTo(20 * 1024));
+    final again = PresentationRecording.fromLines(builder.streamLines());
+    expect(again.error, isNull);
+    expect(again.effects.length, builder.effects.length);
+  });
+
   test(
     'a limit smaller than one frame still keeps the newest snapshot',
     () async {

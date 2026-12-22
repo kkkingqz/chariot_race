@@ -113,7 +113,9 @@ const char* nameOf(std::initializer_list<std::pair<const char*, Enum>> table, En
 // numbers, a leading or trailing decimal point and a plus sign. The text is
 // rewritten to strict JSON before parsing, so every other rule (strict fields,
 // duplicate keys, ranges) stays the same. Infinity and NaN are refused: no
-// field of these files may be non-finite.
+// field of these files may be non-finite. Errors that the JSON parser reports
+// after the rewrite count the rewritten text: lines match the input except
+// after a line continuation inside a string, and columns may shift.
 class Json5 {
 public:
     explicit Json5(std::string_view text) : in_(text) {}
@@ -126,10 +128,12 @@ public:
             } else if (c == '"' || c == '\'') {
                 if (!string(error)) return std::nullopt;
             } else if (c == ',') {
-                // A trailing comma before } or ] is dropped.
+                // A trailing comma before } or ] is dropped, but only after a
+                // value: [,] and {,} stay invalid.
                 std::size_t j = i_ + 1;
                 if (!skipBlank(j, error)) return std::nullopt;
-                if (j >= in_.size() || (in_[j] != '}' && in_[j] != ']')) out_ += ',';
+                const bool closes = j < in_.size() && (in_[j] == '}' || in_[j] == ']');
+                if (!closes || !afterValue()) out_ += ',';
                 ++i_;
             } else if (c == '+' || c == '-' || c == '.' || (c >= '0' && c <= '9')) {
                 if (!number(error)) return std::nullopt;
@@ -154,13 +158,44 @@ private:
     static bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
     // Bytes of a JSON5 whitespace character that JSON does not know, or 0:
-    // vertical tab, form feed, NBSP, BOM, line and paragraph separators.
+    // vertical tab, form feed, NBSP, BOM, line and paragraph separators and
+    // the other Unicode space separators (Zs).
     std::size_t unicodeSpace(std::size_t at) const {
         auto starts = [&](std::string_view s) { return in_.substr(at, s.size()) == s; };
         if (in_[at] == '\v' || in_[at] == '\f') return 1;
         if (starts("\xC2\xA0")) return 2;
-        if (starts("\xEF\xBB\xBF") || starts("\xE2\x80\xA8") || starts("\xE2\x80\xA9")) return 3;
+        if (starts("\xEF\xBB\xBF") || starts("\xE2\x80\xA8") || starts("\xE2\x80\xA9") ||
+            starts("\xE1\x9A\x80") || starts("\xE2\x80\xAF") || starts("\xE2\x81\x9F") ||
+            starts("\xE3\x80\x80"))
+            return 3;
+        if (at + 2 < in_.size() && starts("\xE2\x80") && static_cast<unsigned char>(in_[at + 2]) >= 0x80 &&
+            static_cast<unsigned char>(in_[at + 2]) <= 0x8A)
+            return 3;  // U+2000..U+200A
         return 0;
+    }
+    // True when the last character written (blanks aside) ends a value.
+    bool afterValue() const {
+        for (auto it = out_.rbegin(); it != out_.rend(); ++it) {
+            const char c = *it;
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue;
+            return c != '[' && c != '{' && c != ',' && c != ':';
+        }
+        return false;
+    }
+    // A number must not run into the next token: "2+3", "1e0+3" and "0x4.5"
+    // would otherwise reach the JSON parser as one number.
+    bool numberEnds(std::string& error) const {
+        if (i_ >= in_.size()) return true;
+        const char c = in_[i_];
+        if (isIdentifierPart(c) || c == '.' || c == '+' || c == '-')
+            return fail(error, std::string("unexpected '") + c + "' after a number");
+        return true;
+    }
+    static void escapeControl(std::string& out, char c) {
+        static const char* hex = "0123456789abcdef";
+        out += "\\u00";
+        out += hex[(c >> 4) & 0xf];
+        out += hex[c & 0xf];
     }
     std::size_t lineAt(std::size_t at) const {
         return 1 + static_cast<std::size_t>(std::count(in_.begin(), in_.begin() + static_cast<std::ptrdiff_t>(at), '\n'));
@@ -212,18 +247,16 @@ private:
                 out_ += '"';
                 return true;
             }
-            if (c == '\n' || c == '\r' || in_.substr(i_, 3) == "\xE2\x80\xA8" || in_.substr(i_, 3) == "\xE2\x80\xA9")
+            if (c == '\n' || c == '\r')
                 return fail(error, "line break inside a string (use \\n or a backslash at the line end)");
+            // Raw U+2028 and U+2029 are allowed in JSON5 (and JSON) strings.
             if (c == '"') {
                 out_ += "\\\"";
                 ++i_;
                 continue;
             }
             if (static_cast<unsigned char>(c) < 0x20) {
-                static const char* hex = "0123456789abcdef";
-                out_ += "\\u00";
-                out_ += hex[(c >> 4) & 0xf];
-                out_ += hex[c & 0xf];
+                escapeControl(out_, c);
                 ++i_;
                 continue;
             }
@@ -268,7 +301,8 @@ private:
                         i_ += 2;  // Line continuation over U+2028 or U+2029.
                         break;
                     }
-                    out_ += e;  // Any other character stands for itself.
+                    if (static_cast<unsigned char>(e) < 0x20) escapeControl(out_, e);
+                    else out_ += e;  // Any other character stands for itself.
             }
         }
     }
@@ -310,7 +344,7 @@ private:
             }
             out_ += sign + std::to_string(value);
             i_ = j;
-            return true;
+            return numberEnds(error);
         }
         if (!isDigit(in_[i_]) && in_[i_] != '.') return fail(error, "a sign without a number");
         std::string number = sign;
@@ -329,7 +363,7 @@ private:
             while (i_ < in_.size() && isDigit(in_[i_])) number += in_[i_++];
         }
         out_ += number;
-        return true;
+        return numberEnds(error);
     }
 
     std::string_view in_;

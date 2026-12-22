@@ -2092,12 +2092,13 @@ void RaceSession::injure(std::size_t crewIndex, std::size_t actorIndex, const Ha
 }
 
 bool RaceSession::maybeStopRace(std::int64_t atUs) {
-    std::uint32_t racing = 0, wrecks = 0;
+    std::uint32_t racing = 0, riderless = 0, wrecks = 0;
     bool still = true;
     for (const auto& crew : crews_) {
         if (crew.wreck) ++wrecks;
         if (crew.status != CrewStatus::racing) continue;
         ++racing;
+        if (crew.riderless) ++riderless;
         still = still && crew.speed == 0.0 && crew.controlLostUntilUs < 0 && !crew.toLane;
     }
     if (!still || racing == 0) {
@@ -2109,6 +2110,7 @@ bool RaceSession::maybeStopRace(std::int64_t atUs) {
     check.frame = frame(atUs, 0);
     check.stillUs = atUs - *stillSinceUs_;
     check.racingCrews = racing;
+    check.riderlessCrews = riderless;
     check.wrecks = wrecks;
     if (!checks_->raceStoppage(check).stop) return false;
     for (auto& crew : crews_) {

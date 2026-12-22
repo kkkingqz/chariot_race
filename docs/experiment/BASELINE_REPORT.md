@@ -111,4 +111,6 @@ After the fixes: ctest 39/39 with GCC (Debug), Clang (Release, warnings as error
 - main 9e68e8d: the visualization branch (V0–V6 on top of S0–P6 and ADR-0016) with the race branch merged; its first CI run failed on Windows (MSVC C4459, a test counter named `checks`); the counters are renamed and CI runs on Linux only (owner); an AppImage workflow builds the Linux x64 image on every push to main.
 - RaceStoppage check and outcome `result`; JSON5 input; bounded live recording with Save to disk.
 - Evidence: ctest 54/54 (GCC, warnings as errors); incidents 287 and JSON adapter 84 checks; protocol package 58 Dart tests; `dart analyze` clean; branch CI (native build, AppImage) green before the merge.
+- `run-demo` digest 114356fb6bb51e9f (the digest covers the race result and the still time; the stub settings id covers `raceStoppageStillUs`). Checkpoints and records made earlier report checkpoint_mismatch.
+- Review (no context): 1 high, 2 medium, 9 low; all fixed (ADR-0017, Review). After the fixes: ctest 54/54 (GCC, warnings as errors); incidents 290 and JSON adapter 97 checks; protocol package 59 Dart tests, app 34; `dart analyze` clean. Live memory measured at about 4.8 bytes per stream byte (AOT, demo race stream), so the estimate uses 5.
 
