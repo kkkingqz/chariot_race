@@ -1,0 +1,28 @@
+#!/bin/sh
+# AppImage entry point.
+#   RaceViewer.AppImage                      bundled demo recording
+#   RaceViewer.AppImage race.jsonl           a recorded stream
+#   RaceViewer.AppImage --live [pace]        live race: bundled race-cli on fixtures/lanes/oval_v4.json
+#   RaceViewer.AppImage race-cli <args...>   the bundled race-cli itself, no window
+#   RaceViewer.AppImage --run race-cli ...   any race_viewer arguments; race-cli is on PATH
+set -eu
+HERE=$(dirname "$(readlink -f "$0")")
+APPDIR=${APPDIR:-$HERE}
+PATH="$APPDIR/usr/bin:$PATH"
+export PATH
+DATA="$APPDIR/usr/share/chariot-race"
+case "${1:-}" in
+race-cli)
+    shift
+    exec "$APPDIR/usr/bin/race-cli" "$@"
+    ;;
+--live)
+    pace=${2:-1}
+    # Relative paths keep the window title short; race-cli is found on PATH.
+    cd "$DATA"
+    exec "$APPDIR/usr/lib/race_viewer/race_viewer" --run race-cli present \
+        fixtures/lanes/oval_v4.json --rules fixtures/rules/baseline.json \
+        --policy utility --scope debug --pace "$pace"
+    ;;
+esac
+exec "$APPDIR/usr/lib/race_viewer/race_viewer" "$@"

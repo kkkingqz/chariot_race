@@ -46,6 +46,24 @@ race_viewer --run path/to/race-cli present fixtures/lanes/oval_v4.json --policy 
 
 Повороты рисуются по радиусу дорожки 0 из потока, дорожки — как средние линии с шагом из потока, дорожки, которые секция закрывает, закрашены; у перестраивающегося экипажа пунктир показывает, куда он идёт. Панель отладки показывает по каждому экипажу дорожку, скорость и её предел, силы ведущего, последнее действие и флаги (заблокирован, потерял управление и т. п.).
 
+## AppImage для Linux x64
+
+```sh
+tools/build_appimage.sh                    # out/appimage/RaceViewer-<версия>-x86_64.AppImage и .sha256
+tools/build_appimage.sh --version 0.1.0    # своя метка версии в имени файла
+```
+
+Скрипт собирает `race-cli` (CMake, Release) и просмотрщик (`flutter build linux --release`), кладёт в AppDir бандл, `race-cli` и `fixtures/`, затем упаковывает его `appimagetool` 1.9.0 (скачивается и сверяется по sha256). Кроме сборочных зависимостей выше нужны `curl` и `desktop-file-validate` (пакет `desktop-file-utils`). GTK 3 и glibc берутся из системы, поэтому образ запускается там, где glibc не старше, чем на машине сборки; для широкого охвата собирайте на старом дистрибутиве (например, Ubuntu 22.04).
+
+```sh
+./RaceViewer-*.AppImage                   # встроенная запись
+./RaceViewer-*.AppImage race.jsonl        # свой поток
+./RaceViewer-*.AppImage --live [pace]     # настоящий заезд вживую: встроенный race-cli на oval_v4
+./RaceViewer-*.AppImage race-cli --help   # сам race-cli, без окна
+```
+
+Без FUSE (контейнеры, CI) образ запускается с `APPIMAGE_EXTRACT_AND_RUN=1`.
+
 ## Проверка
 
 ```sh

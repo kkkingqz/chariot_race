@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Chariot Race Viewer
+Comment=Просмотр заезда колесниц: запись или живой поток race-presentation/1
+Exec=race_viewer %f
+Icon=race_viewer
+Terminal=false
+Categories=Game;Simulation;
