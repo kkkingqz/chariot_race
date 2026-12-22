@@ -688,6 +688,31 @@ void raceStoppedByCrash() {
     check(calm->outcome() && calm->outcome()->result == RaceResult::finished, "a race everyone finishes is finished");
 }
 
+// Owner, 2026-12-22: a race in which every crew crashed or went out and
+// nobody finished ends "stopped by a crash" too.
+void everyoneOut() {
+    auto input = sideBySide(2, 2000.0);
+    input.track.laneCount = 2;
+    input.track.sections[0].laneCount = 2;
+    Setup s;
+    s.formulas.injuryRiskPerSeverityMps = 1.0;  // The press puts both crews out.
+    auto race = make(input, std::make_shared<Aggressor>("press"), s);
+    runAll(*race);
+    const auto outcome = race->outcome();
+    check(race->status() == SessionStatus::completed && outcome, "the race completes");
+    if (!outcome) return;
+    const bool nobodyFinished = std::none_of(outcome->classification.begin(), outcome->classification.end(),
+                                             [](const ClassificationEntry& c) { return c.place.has_value(); });
+    check(nobodyFinished, "nobody finished");
+    check(outcome->result == RaceResult::stoppedByCrash, "everyone out: the race is stopped by a crash");
+    const auto stopped = eventsOf(*race, EventType::race_stopped);
+    check(stopped.size() == 1 && stopped[0].reason == "all_out", "race_stopped: all_out");
+    const auto events = race->events();
+    check(!events.empty() && events.back().type == EventType::completed &&
+              events.size() >= 2 && events[events.size() - 2].type == EventType::race_stopped,
+          "race_stopped comes right before completed");
+}
+
 int main() {
     press();
     strike();
@@ -704,6 +729,7 @@ int main() {
     horseInitiative();
     riderless();
     raceStoppedByCrash();
+    everyoneOut();
     std::cout << checkCount << " checks; " << failures << " failures\n";
     return failures == 0 ? 0 : 1;
 }

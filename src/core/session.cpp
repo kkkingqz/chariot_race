@@ -1476,6 +1476,18 @@ bool RaceSession::tick() {
     const bool anyRacing = std::any_of(crews_.begin(), crews_.end(),
                                        [](const Crew& c) { return c.status == CrewStatus::racing; });
     if (!anyRacing || maybeStopRace(t1Us)) {
+        // Owner, 2026-12-22: when every crew crashed or went out and nobody
+        // finished, the race is not finished either: stopped by a crash.
+        const bool anyFinished = std::any_of(crews_.begin(), crews_.end(),
+                                             [](const Crew& c) { return c.status == CrewStatus::finished; });
+        if (!anyRacing && !anyFinished) {
+            result_ = RaceResult::stoppedByCrash;
+            RaceEvent event;
+            event.type = EventType::race_stopped;
+            event.timeUs = t1Us;
+            event.reason = "all_out";
+            emit(event);
+        }
         classify();
         status_ = SessionStatus::completed;
         emit(EventType::completed, t1Us, {}, {}, 0);

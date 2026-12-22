@@ -60,7 +60,7 @@ Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, valid
 - Skills: about 15 for drivers and horses, some shared; the proposal is in SKILLS_PROPOSAL.md for the formula stage.
 
 ## Owner answers 2026-12-22 after the merge (ADR-0017)
-- RaceStoppage check: when every crew still racing stands still and debris lies on the track (stub: for 5 s), the race completes as stopped: the crews still racing are DNF `race_stopped`, event `race_stopped` (reason crash) comes before `completed`, finished crews keep their places, and the outcome has `result: stopped_by_crash` (`finished` otherwise). Outcome schema 3, event schema 5.
+- RaceStoppage check: when every crew still racing stands still and debris lies on the track (stub: for 5 s), the race completes as stopped: the crews still racing are DNF `race_stopped`, event `race_stopped` (reason crash) comes before `completed`, finished crews keep their places, and the outcome has `result: stopped_by_crash` (`finished` otherwise). A race in which every crew crashed or went out and nobody finished is `stopped_by_crash` too, with event `race_stopped` (reason all_out) before `completed` (owner, 2026-12-22). Outcome schema 3, event schema 5.
 - The two-crews-into-one-lane scheme stays as it is (ADR-0010 steps).
 
 ## Owner answers 2026-12-22 (P4/P5 questions, ADR-0016)
