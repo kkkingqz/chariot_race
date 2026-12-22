@@ -177,7 +177,13 @@ int finish(RaceSession& session, const RunOptions& options) {
             return 1;
         }
     } else {
-        std::cout << text;
+        // SIGPIPE is ignored (for the presentation commands), so a reader that
+        // went away shows up here as a failed stream, not as a dead process.
+        std::cout << text << std::flush;
+        if (!std::cout) {
+            std::cerr << "cannot write the outcome to stdout\n";
+            return 1;
+        }
     }
     return 0;
 }
@@ -252,6 +258,10 @@ int runInteractive(RaceSession& session, const RunOptions& options) {
         }
         for (const auto& p : session.pendingDecisions()) std::cout << json::writePendingLine(p) << '\n';
         std::cout.flush();
+        if (!std::cout) {
+            std::cerr << "cannot write the pending decisions to stdout\n";
+            return 1;
+        }
         while (session.status() == SessionStatus::waiting_for_input) {
             std::string line;
             if (!std::getline(std::cin, line)) {
@@ -487,14 +497,16 @@ int presentRace(RaceInput input, Ruleset rules, const RunOptions& options, const
         const auto view = session.view();
         auto events = session.events(seen);
         if (!events.empty()) seen = events.back().sequence;
-        paced.present(projection.snapshot(view));
+        // Effects first: their events set the badges of the snapshot.
         for (const auto& effect : projection.effects(events, view)) paced.effect(effect);
+        paced.present(projection.snapshot(view));
         sinceShown = 0;
     };
     show();
     while (running(session)) {
         if (session.status() == SessionStatus::waiting_for_input) {
             std::cerr << "present: the race waits for a player decision\n";
+            paced.end(chariot::presentation::SessionProjection::end(session.status()));
             return 1;
         }
         session.advance(1);

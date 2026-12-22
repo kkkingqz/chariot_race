@@ -59,6 +59,10 @@ Shown show(race::RaceInput input, Scope scope) {
         const auto view = session->view();
         auto events = session->events(seen);
         if (!events.empty()) seen = events.back().sequence;
+        for (const auto& effect : projection.effects(events, view)) {
+            shown.effects.insert(effect.effectId);
+            writer.effect(effect);
+        }
         const auto frame = projection.snapshot(view);
         for (const auto& crew : frame.crews) {
             if (crew.targetLane) shown.sawLaneChange = true;
@@ -66,10 +70,6 @@ Shown show(race::RaceInput input, Scope scope) {
             if (!crew.debug.empty() && scope != Scope::debug) shown.debugOnlyInDebug = false;
         }
         writer.present(frame);
-        for (const auto& effect : projection.effects(events, view)) {
-            shown.effects.insert(effect.effectId);
-            writer.effect(effect);
-        }
     };
     publish();
     while (session->status() == race::SessionStatus::ready || session->status() == race::SessionStatus::running) {
@@ -152,12 +152,70 @@ void projectionPieces() {
     const auto effects = projection.effects({contact}, view);
     check(effects.size() == 1 && effects[0].effectId == "contact" && effects[0].subjects.size() == 2,
           "contact becomes an effect with both crews");
+    auto has = [](const PresentationSnapshot& f, std::string_view badge) {
+        const auto& b = f.crews[0].badges;
+        return std::find(b.begin(), b.end(), badge) != b.end();
+    };
     const auto after = projection.snapshot(view);
-    check(std::find(after.crews[0].badges.begin(), after.crews[0].badges.end(), "contact") != after.crews[0].badges.end(),
-          "a recent contact shows a badge");
+    check(has(after, "contact"), "a recent contact shows a badge");
     view.timeUs += SessionProjection::badge_window_us + 1;
     const auto later = projection.snapshot(view);
     check(later.crews[0].badges.empty(), "the contact badge goes after its window");
+
+    // A contact long before the next snapshot (race-cli present --every) still
+    // shows its badge once.
+    race::RaceEvent refused;
+    refused.sequence = 2;
+    refused.tick = 4;
+    refused.timeUs = view.timeUs;
+    refused.type = race::EventType::horse_refused;
+    refused.crewId = "crew.1";
+    (void)projection.effects({refused}, view);
+    view.timeUs += 10 * SessionProjection::badge_window_us;
+    check(has(projection.snapshot(view), "refused"), "a refusal shows once even after its window");
+    check(!has(projection.snapshot(view), "refused"), "and is gone the next time");
+
+    // State badges.
+    view.crews[0].actors.resize(2);
+    view.crews[0].actors[1].injuries = {"injury.leg"};
+    view.crews[0].driverExhausted = true;
+    view.crews[0].harnessCondition = SessionProjection::component_damage_below - 0.01;
+    const auto hurt = projection.snapshot(view);
+    check(has(hurt, "injury") && has(hurt, "exhausted") && has(hurt, "component_damage"),
+          "injury, exhaustion and damage show as badges");
+
+    // Sliding out of control is drawn between the lane and the drift lane.
+    view.crews[0].targetLane.reset();
+    view.crews[0].controlLost = true;
+    view.crews[0].driftLane = 2u;
+    check(projection.snapshot(view).crews[0].lateralMeters == 1.5 * 1.5, "a slide is drawn halfway to the drift lane");
+}
+
+void overtakes() {
+    SessionProjection projection(race::fixtures::laneDemoInput());
+    race::RaceView view;
+    view.status = race::SessionStatus::running;
+    race::CrewView a, b;
+    a.crewId = "crew.1";
+    b.crewId = "crew.2";
+    a.progressMeters = 10;
+    b.progressMeters = 9;
+    view.crews = {a, b};
+    auto passes = [&](double pa, double pb) {
+        view.tick += 1;
+        view.crews[0].progressMeters = pa;
+        view.crews[1].progressMeters = pb;
+        std::size_t n = 0;
+        for (const auto& e : projection.effects({}, view))
+            if (e.effectId == "pass_completed") ++n;
+        return n;
+    };
+    check(passes(10, 9) == 0, "the first view only records who leads");
+    check(passes(10, 10.5) == 0, "side by side, a lead of centimetres is no pass");
+    check(passes(10, 11.9) == 0, "under the margin no pass");
+    check(passes(10, 12.1) == 1, "past the margin crew.2 passed crew.1");
+    check(passes(11, 12) == 0, "no pass again while the order holds");
+    check(passes(15, 12) == 1, "crew.1 passes back past the margin");
 }
 
 } // namespace
@@ -166,6 +224,7 @@ int main() {
     showingDoesNotChangeTheRace();
     debugScope();
     projectionPieces();
+    overtakes();
     std::cout << "projection checks: " << checks << ", failures: " << failures << '\n';
     return failures == 0 ? 0 : 1;
 }

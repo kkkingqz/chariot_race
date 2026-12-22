@@ -118,4 +118,79 @@ void main() {
     ).staticOps.whereType<PreparedPath>().where((p) => p.fill != null).length;
     expect(fills(begin(2)), fills(begin(4)) + 1);
   });
+
+  test('radii that do not close the loop fall back to shared turns', () {
+    TrackDefinition oval(double radius) => TrackDefinition(
+      trackId: 't',
+      laps: 1,
+      laneCount: 4,
+      sections: [
+        const TrackSection(
+          sectionId: 'a',
+          kind: SectionKind.straight,
+          lengthMeters: 120,
+          laneCount: 4,
+        ),
+        TrackSection(
+          sectionId: 'b',
+          kind: SectionKind.turn,
+          lengthMeters: 94.25,
+          laneCount: 4,
+          innerRadiusMeters: radius,
+          laneSpacingMeters: 1.5,
+        ),
+        const TrackSection(
+          sectionId: 'c',
+          kind: SectionKind.straight,
+          lengthMeters: 120,
+          laneCount: 4,
+        ),
+        TrackSection(
+          sectionId: 'd',
+          kind: SectionKind.turn,
+          lengthMeters: 94.25,
+          laneCount: 4,
+          innerRadiusMeters: radius,
+          laneSpacingMeters: 1.5,
+        ),
+      ],
+    );
+    for (final radius in [25.0, 30.0, 40.0]) {
+      final layout = SchematicTrackLayout(oval(radius));
+      // The outer lane joins up at the start line: no jump across it.
+      final before = layout.poseAt(layout.lapLength - 0.5, 4.5).position;
+      final after = layout.poseAt(0.5, 4.5).position;
+      expect(distance(before, after), lessThan(1.5), reason: 'radius $radius');
+    }
+  });
+
+  test('race-model effects without a symbol are drawn as rings', () {
+    final snapshot = race.snapshots[20];
+    final crew = snapshot.crews.first.crewId;
+    final preparer = RacePreparer(race.begin!, const VectorContent());
+    PreparedFrame framed(String id) => preparer.prepare(
+      snapshot,
+      effects: [
+        PresentationEffect(
+          sequence: 1,
+          effectId: id,
+          tick: snapshot.tick,
+          subjects: [crew],
+        ),
+      ],
+    );
+    final base = preparer
+        .prepare(snapshot)
+        .ops
+        .whereType<PreparedCircle>()
+        .length;
+    expect(
+      framed('control_lost').ops.whereType<PreparedCircle>().length,
+      base + 1,
+    );
+    expect(
+      framed('no_such_effect').ops.whereType<PreparedCircle>().length,
+      base,
+    );
+  });
 }

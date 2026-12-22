@@ -20,12 +20,20 @@ function(race_warnings target)
             target_compile_options(${target} PRIVATE /WX)
         endif()
     else()
-        # -ffp-contract=off: no fused multiply-add, so the golden streams come
-        # out the same with Clang (which fuses by default) and GCC.
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
         if(RACE_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE -Werror)
         endif()
+    endif()
+endfunction()
+
+# The scripted presentation demo is compiled into these targets; without fused
+# multiply-add its golden stream comes out the same with Clang (which fuses by
+# default) and GCC. Only presentation targets: the race core keeps its own
+# numeric profile (ADR-0009).
+function(race_presentation_numbers target)
+    if(NOT MSVC)
+        target_compile_options(${target} PRIVATE -ffp-contract=off)
     endif()
 endfunction()
 
@@ -84,6 +92,7 @@ if(RACE_BUILD_PRESENTATION)
     target_link_libraries(race_presentation PUBLIC chariot::race_core)
     set_target_properties(race_presentation PROPERTIES CXX_EXTENSIONS OFF)
     race_warnings(race_presentation)
+    race_presentation_numbers(race_presentation)
 
     # Adapter: race-presentation/1 JSON Lines writer.
     add_library(race_present_jsonl STATIC adapters/presentation_jsonl/src/jsonl_presenter.cpp)
@@ -94,6 +103,7 @@ if(RACE_BUILD_PRESENTATION)
     target_link_libraries(race_present_jsonl PUBLIC chariot::race_presentation)
     set_target_properties(race_present_jsonl PROPERTIES CXX_EXTENSIONS OFF)
     race_warnings(race_present_jsonl)
+    race_presentation_numbers(race_present_jsonl)
 endif()
 
 if(RACE_BUILD_CLI)
@@ -102,6 +112,7 @@ if(RACE_BUILD_CLI)
                           chariot::race_present_jsonl)
     target_include_directories(race-cli PRIVATE fixtures)
     race_warnings(race-cli)
+    race_presentation_numbers(race-cli)
 endif()
 
 if(BUILD_TESTING)
@@ -115,12 +126,14 @@ if(BUILD_TESTING)
         target_link_libraries(race-presentation-tests PRIVATE chariot::race_present_jsonl)
         target_include_directories(race-presentation-tests PRIVATE fixtures)
         race_warnings(race-presentation-tests)
+        race_presentation_numbers(race-presentation-tests)
         add_test(NAME presentation-contract COMMAND race-presentation-tests)
 
         add_executable(race-projection-tests tests/projection_test.cpp)
         target_link_libraries(race-projection-tests PRIVATE chariot::race_present_jsonl chariot::race_policies)
         target_include_directories(race-projection-tests PRIVATE fixtures)
         race_warnings(race-projection-tests)
+        race_presentation_numbers(race-projection-tests)
         add_test(NAME presentation-session COMMAND race-projection-tests)
     endif()
 
@@ -262,6 +275,10 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME cli-present-race COMMAND race-cli present ${FX}/lanes/oval_v2.json --rules ${FX}/rules/baseline.json
                  --script ${FX}/lanes/oval_script.json --out ${CMAKE_CURRENT_BINARY_DIR}/oval_v2_race.jsonl)
+        add_test(NAME cli-present-badges-sparse COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;present;${FX}/lanes/oval_v3.json;--rules;${FX}/rules/baseline.json;--policy;utility;--every;25"
+                 -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/oval_v3_sparse.jsonl
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_badges.cmake)
         add_test(NAME cli-present-player-refused COMMAND ${CMAKE_COMMAND}
                  "-DCMD=$<TARGET_FILE:race-cli>;present;${FX}/lanes/oval_v4_player.json;--policy;utility"
                  -DEXPECTED=1 -P ${EXPECT})

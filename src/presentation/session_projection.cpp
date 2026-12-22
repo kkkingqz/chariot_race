@@ -31,33 +31,15 @@ CrewState stateOf(race::CrewStatus status) noexcept {
     return CrewState::dnf;
 }
 
-bool recent(const std::map<StableId, std::int64_t>& last, const StableId& crew, std::int64_t nowUs) {
-    const auto at = last.find(crew);
-    return at != last.end() && nowUs - at->second <= SessionProjection::badge_window_us;
+template<class Marks>
+bool showMark(Marks& marks, const StableId& crew, std::int64_t nowUs) {
+    const auto at = marks.find(crew);
+    if (at == marks.end()) return false;
+    const bool show = nowUs - at->second.atUs <= SessionProjection::badge_window_us || !at->second.shown;
+    if (show) at->second.shown = true;
+    return show;
 }
 
-// Crews in race order: finished by place, then racing crews by progress.
-// Crews out of the race have no place in it and are left out.
-std::vector<StableId> raceOrder(const race::RaceView& view) {
-    std::vector<const race::CrewView*> crews;
-    for (const auto& crew : view.crews)
-        if (crew.status == race::CrewStatus::racing || crew.status == race::CrewStatus::finished) crews.push_back(&crew);
-    std::stable_sort(crews.begin(), crews.end(), [](const race::CrewView* a, const race::CrewView* b) {
-        const bool af = a->status == race::CrewStatus::finished, bf = b->status == race::CrewStatus::finished;
-        if (af != bf) return af;
-        if (af) return a->finishTimeUs.value_or(0) < b->finishTimeUs.value_or(0);
-        return a->progressMeters > b->progressMeters;
-    });
-    std::vector<StableId> order;
-    for (const auto* crew : crews) order.push_back(crew->crewId);
-    return order;
-}
-
-const race::CrewView* find(const race::RaceView& view, const StableId& crew) {
-    for (const auto& c : view.crews)
-        if (c.crewId == crew) return &c;
-    return nullptr;
-}
 
 void addDebug(std::vector<DebugValue>& out, const race::CrewView& crew) {
     auto number = [&](std::string key, double value) {
@@ -78,6 +60,7 @@ void addDebug(std::vector<DebugValue>& out, const race::CrewView& crew) {
     if (!crew.actionId.empty()) out.push_back({"action", crew.actionId});
     if (crew.signal) out.push_back({"signal", *crew.signal});
     flag("driverExhausted", crew.driverExhausted);
+    flag("riderless", crew.riderless);
     number("frameCondition", crew.frameCondition);
     number("runningGearCondition", crew.runningGearCondition);
     number("harnessCondition", crew.harnessCondition);
@@ -111,7 +94,13 @@ PresentationSnapshot SessionProjection::snapshot(const race::RaceView& view) {
         crew.sectionId = c.sectionId;
         crew.progressMeters = c.progressMeters;
         double lane = c.lane;
-        if (c.targetLane) lane += (static_cast<double>(*c.targetLane) - c.lane) * std::clamp(c.laneChangeProgress, 0.0, 1.0);
+        if (c.targetLane) {
+            lane += (static_cast<double>(*c.targetLane) - c.lane) * std::clamp(c.laneChangeProgress, 0.0, 1.0);
+        } else if (c.controlLost && c.driftLane) {
+            // Sliding: the core keeps it on both lanes until it settles; drawn
+            // between them (the core gives no slide progress).
+            lane += (static_cast<double>(*c.driftLane) - c.lane) * 0.5;
+        }
         crew.lateralMeters = lane * spacing_;
         crew.speedMps = std::max(0.0, c.speedMps);
         crew.state = stateOf(c.status);
@@ -120,12 +109,12 @@ PresentationSnapshot SessionProjection::snapshot(const race::RaceView& view) {
         crew.targetLane = c.targetLane;
         if (c.targetLane) crew.laneChange = std::clamp(c.laneChangeProgress, 0.0, 1.0);
         // Badges in a fixed order.
-        if (recent(lastContactUs_, c.crewId, view.timeUs)) crew.badges.push_back("contact");
+        if (showMark(contact_, c.crewId, view.timeUs)) crew.badges.push_back("contact");
         if (std::any_of(c.actors.begin(), c.actors.end(), [](const auto& a) { return !a.injuries.empty(); }))
             crew.badges.push_back("injury");
-        if (recent(lastRefusalUs_, c.crewId, view.timeUs)) crew.badges.push_back("refused");
+        if (showMark(refusal_, c.crewId, view.timeUs)) crew.badges.push_back("refused");
         if (c.driverExhausted) crew.badges.push_back("exhausted");
-        if (std::min({c.frameCondition, c.runningGearCondition, c.harnessCondition}) < 0.5)
+        if (std::min({c.frameCondition, c.runningGearCondition, c.harnessCondition}) < component_damage_below)
             crew.badges.push_back("component_damage");
         if (begin_.scope == Scope::debug) addDebug(crew.debug, c);
         frame.crews.push_back(std::move(crew));
@@ -160,11 +149,11 @@ std::vector<PresentationEffect> SessionProjection::effects(const std::vector<rac
             break;
         }
         case EventType::contact:
-            for (const auto& crew : pair(e)) lastContactUs_[crew] = e.timeUs;
+            for (const auto& crew : pair(e)) contact_[crew] = {e.timeUs, false};
             emit("contact", e.tick, pair(e));
             break;
         case EventType::horse_refused:
-            lastRefusalUs_[e.crewId] = e.timeUs;
+            refusal_[e.crewId] = {e.timeUs, false};
             emit("horse_refused", e.tick, {e.crewId});
             break;
         case EventType::component_failed: emit("component_failure", e.tick, {e.crewId}); break;
@@ -178,6 +167,8 @@ std::vector<PresentationEffect> SessionProjection::effects(const std::vector<rac
         case EventType::crew_wrecked:
         case EventType::aggression:
         case EventType::dodged:
+        case EventType::crew_riderless:
+        case EventType::crew_left_track:
             emit(std::string(race::toString(e.type)), e.tick, pair(e));
             break;
         case EventType::section_entered:
@@ -187,30 +178,36 @@ std::vector<PresentationEffect> SessionProjection::effects(const std::vector<rac
         case EventType::horse_panicked:
         case EventType::actor_incapacitated:
         case EventType::actor_died:
+        case EventType::horse_initiative:
             break;  // Shown by the snapshot (state, lap) or not meant for the eye.
         }
     }
-    // Overtakes: a racing crew that was behind another and is now ahead of it,
-    // both past the start line. Derived for the eye only; the core has no such fact.
-    auto order = raceOrder(view);
-    if (lastOrder_) {
-        auto rank = [](const std::vector<StableId>& list, const StableId& id) -> std::optional<std::size_t> {
-            const auto at = std::find(list.begin(), list.end(), id);
-            if (at == list.end()) return std::nullopt;
-            return static_cast<std::size_t>(at - list.begin());
-        };
-        for (std::size_t i = 0; i < order.size(); ++i) {
-            const auto* passer = find(view, order[i]);
-            if (!passer || passer->status != race::CrewStatus::racing || passer->lap < 0) continue;
-            for (std::size_t j = i + 1; j < order.size(); ++j) {
-                const auto* passed = find(view, order[j]);
-                if (!passed || passed->status != race::CrewStatus::racing || passed->lap < 0) continue;
-                const auto before = rank(*lastOrder_, order[i]), after = rank(*lastOrder_, order[j]);
-                if (before && after && *before > *after) emit("pass_completed", view.tick, {order[i], order[j]});
+    // Overtakes, derived for the eye only (the core has no such fact): for
+    // each pair of racing crews past the start line, the lead changes once the
+    // other crew is pass_margin_m ahead; the crew that took it passed.
+    std::vector<const race::CrewView*> racing;
+    for (const auto& crew : view.crews)
+        if (crew.status == race::CrewStatus::racing && crew.lap >= 0) racing.push_back(&crew);
+    for (std::size_t i = 0; i < racing.size(); ++i) {
+        for (std::size_t j = i + 1; j < racing.size(); ++j) {
+            const auto& a = *racing[i];
+            const auto& b = *racing[j];
+            const double gap = a.progressMeters - b.progressMeters;  // > 0: a ahead.
+            const auto key = std::make_pair(a.crewId, b.crewId);
+            const auto known = leads_.find(key);
+            if (known == leads_.end()) {
+                leads_[key] = gap >= 0;
+                continue;
+            }
+            if (known->second && gap <= -pass_margin_m) {
+                known->second = false;
+                emit("pass_completed", view.tick, {b.crewId, a.crewId});
+            } else if (!known->second && gap >= pass_margin_m) {
+                known->second = true;
+                emit("pass_completed", view.tick, {a.crewId, b.crewId});
             }
         }
     }
-    lastOrder_ = std::move(order);
     return out;
 }
 

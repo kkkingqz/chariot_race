@@ -5,6 +5,7 @@ Does not prove CMake generation, CTest setup or portability. Builds the core,
 the scripted policy, the JSON adapter (vendored header), all tests and the CLI.
 """
 from pathlib import Path
+import json
 import os
 import shlex
 import subprocess
@@ -75,6 +76,11 @@ def main():
              "--out", out / "outcome_p4.json"])
         player = [ROOT / "fixtures/lanes/oval_v4_player.json", "--rules", ROOT / "fixtures/rules/baseline.json",
                   "--policy", "utility", "--commands", ROOT / "fixtures/lanes/oval_v4_player_journal.jsonl"]
+        stream = out / "present.jsonl"
+        run([cli, "present", ROOT / "fixtures/lanes/oval_v4.json", "--policy", "utility", "--scope", "debug",
+             "--every", "5", "--out", stream])
+        for line in stream.read_text(encoding="utf-8").splitlines():
+            json.loads(line)
         run([cli, "run", *player, "--record", out / "record.json"])
         run([cli, "replay", out / "record.json"])
         run([cli, "run", *player, "--stop-at", "300", "--checkpoint", out / "checkpoint.json"])

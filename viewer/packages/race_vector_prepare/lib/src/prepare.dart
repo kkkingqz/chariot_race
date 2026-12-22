@@ -89,7 +89,23 @@ final class RacePreparer {
       ];
       if (points.isEmpty) continue;
       final glyph = content.glyphs[GlyphIds.effect(effect.effectId)];
-      if (glyph == null) continue; // Unknown effects are skipped (contract).
+      if (glyph == null) {
+        // Known effects without a symbol of their own get a ring around each
+        // subject; unknown effects are skipped (contract).
+        final tone = _ringTones[effect.effectId];
+        if (tone != null) {
+          for (final point in points) {
+            ops.add(
+              PreparedCircle(
+                point,
+                16 * _u,
+                stroke: Stroke(_theme[tone], 2 * _u),
+              ),
+            );
+          }
+        }
+        continue;
+      }
       // Contact sits between the crews; others mark each subject.
       final at = effect.effectId == 'contact' && points.length >= 2
           ? [
@@ -315,6 +331,19 @@ final class RacePreparer {
     }
     return ops;
   }
+
+  /// Effects of the race model (V6) that the Arena set has no symbol for,
+  /// drawn as a ring in this token's colour.
+  static const _ringTones = {
+    'control_lost': 'fx.danger',
+    'crew_wrecked': 'fx.danger',
+    'crew_riderless': 'fx.danger',
+    'aggression': 'fx.warning',
+    'lane_change_failed': 'fx.warning',
+    'dodged': 'fx.neutral',
+    'control_regained': 'fx.positive',
+    'crew_left_track': 'fx.neutral',
+  };
 
   static bool _isOut(CrewState state) =>
       state == CrewState.dnf ||

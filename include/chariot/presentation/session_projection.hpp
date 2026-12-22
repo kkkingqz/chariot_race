@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace chariot::presentation {
@@ -21,29 +22,47 @@ public:
 
     [[nodiscard]] const PresentationBegin& begin() const noexcept { return begin_; }
 
-    // The snapshot of [view]. Revisions count up from 1 with each call.
-    [[nodiscard]] PresentationSnapshot snapshot(const race::RaceView& view);
-
     // Effects for [events] (pass each event once, in order) seen with [view],
     // the view after them. Event types without a meaning for the eye are left
-    // out; overtakes are derived from the order of crews between views.
+    // out; overtakes are derived from the race order between views. Call it
+    // before snapshot(view): the events set the badges that snapshot shows.
     [[nodiscard]] std::vector<PresentationEffect> effects(const std::vector<race::RaceEvent>& events,
                                                           const race::RaceView& view);
+
+    // The snapshot of [view]. Revisions count up from 1 with each call.
+    [[nodiscard]] PresentationSnapshot snapshot(const race::RaceView& view);
 
     // How the showing of a session in [status] ends.
     [[nodiscard]] static PresentationEnd end(race::SessionStatus status) noexcept;
 
-    // How long a contact or a refusal keeps its badge on the crew (race time).
+    // BadgeWindow: how long a contact or a refusal keeps its badge on the crew
+    // (race time). A badge is shown at least once even when snapshots are
+    // further apart than the window (race-cli present --every).
     static constexpr std::int64_t badge_window_us = 1'000'000;
+
+    // ComponentDamageBadge: the crew gets the component_damage badge once its
+    // frame, running gear or harness is below this condition (1 = as new).
+    static constexpr double component_damage_below = 0.5;
+
+    // PassMargin: an overtake is shown once the passer leads by this many
+    // metres after trailing by as many. Crews side by side in different lanes
+    // swap the lead by centimetres; without a margin each swap would show.
+    static constexpr double pass_margin_m = 2.0;
 
 private:
     PresentationBegin begin_;
     double spacing_{1.5};
     std::uint64_t revision_{};
     std::uint64_t sequence_{};
-    std::map<StableId, std::int64_t> lastContactUs_;
-    std::map<StableId, std::int64_t> lastRefusalUs_;
-    std::optional<std::vector<StableId>> lastOrder_;
+    struct Mark {
+        std::int64_t atUs{};
+        bool shown{};
+    };
+    std::map<StableId, Mark> contact_;
+    std::map<StableId, Mark> refusal_;
+    // Who leads each pair of racing crews (first ID < second ID): true when
+    // the first leads. Changes only past pass_margin_m.
+    std::map<std::pair<StableId, StableId>, bool> leads_;
 };
 
 } // namespace chariot::presentation

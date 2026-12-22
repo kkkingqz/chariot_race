@@ -15,13 +15,16 @@ final class Pose {
 
 /// Schematic, non-authoritative layout of the track (ADR-0005 consequences):
 /// sections are laid end to end along a closed loop driven anticlockwise on
-/// screen. Turn sections share a full turn in proportion to their length; all
-/// other kinds are straight. A track with no turn section at all is drawn as
-/// a circle, every section bending alike, so the loop still closes. Until the core owns track geometry (TrackModel,
-/// P2) this is only a picture.
+/// screen. When every turn gives the radius of lane 0 (the lane model,
+/// ADR-0007) and the turns add up to a full turn, each turn bends by its
+/// length over that radius, as in the race. Otherwise turn sections share a
+/// full turn in proportion to their length, so the loop always closes; all
+/// other kinds are straight. A track with no turn section at all is drawn as a
+/// circle, every section bending alike. The core owns lane lengths
+/// (TrackModel); this layout is only the picture of them.
 ///
-/// The reference line is the inner edge of lane 0 (contract v1, provisional);
-/// positive lateral offsets point outwards, away from the infield.
+/// The reference line is the centre line of lane 0 (ADR-0007); positive
+/// lateral offsets point outwards, away from the infield.
 final class SchematicTrackLayout {
   SchematicTrackLayout._(this._segments, this.lapLength, this._closure);
 
@@ -34,11 +37,17 @@ final class SchematicTrackLayout {
     // With the lane model every turn gives the radius of lane 0, so its arc
     // turns by length / radius, as in the race. Without it the turns share a
     // full turn by length.
+    final turns = track.sections.where((s) => s.kind == SectionKind.turn);
+    final givenSweep = turns.fold(
+      0.0,
+      (sum, s) => sum + s.lengthMeters / (s.innerRadiusMeters ?? double.nan),
+    );
+    // Real radii only when they close the loop (within a degree); a track
+    // whose turns bend by more or less than 360° would not join up.
     final radii =
         !noTurns &&
-        track.sections
-            .where((s) => s.kind == SectionKind.turn)
-            .every((s) => (s.innerRadiusMeters ?? 0) > 0);
+        turns.every((s) => (s.innerRadiusMeters ?? 0) > 0) &&
+        (givenSweep - 2 * math.pi).abs() < math.pi / 180;
     final segments = <_Segment>[];
     var position = const Point(0, 0);
     var heading = 0.0;
