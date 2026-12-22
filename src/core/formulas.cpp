@@ -103,6 +103,12 @@ std::string BaselineFormulas::formulasId() const {
     put(text, "riderlessSettleSeconds", s.riderlessSettleSeconds);
     put(text, "riderlessSeconds", s.riderlessSeconds);
     put(text, "riderlessSecondsPerFear", s.riderlessSecondsPerFear);
+    put(text, "roughSlowdown", s.roughSlowdown);
+    put(text, "roughShockPerRoughness", s.roughShockPerRoughness);
+    put(text, "roughShockPerOverMps", s.roughShockPerOverMps);
+    put(text, "obstacleApproachMps", s.obstacleApproachMps);
+    put(text, "obstacleImpactShare", s.obstacleImpactShare);
+    put(text, "obstacleClearKeep", s.obstacleClearKeep);
     return "baseline/1 " + hex16(stableHash(text));
 }
 
@@ -342,6 +348,30 @@ RiderlessRun BaselineFormulas::riderlessRun(const RiderlessRunInput& in) const {
     out.targetSpeedMps = std::max(0.0, std::min(in.speedAtLossMps + (pace - in.speedAtLossMps) * settle, in.crewTopSpeedMps));
     out.leaveTrack = in.elapsedSeconds >= s.riderlessSeconds + s.riderlessSecondsPerFear * std::clamp(in.horseFear, 0.0, 100.0);
     return out;
+}
+
+double BaselineFormulas::roughSpeed(const RoughSpeedInput& in) const {
+    if (!(in.roughness > 0.0)) return std::numeric_limits<double>::infinity();
+    const double share = std::max(0.0, 1.0 - settings_.roughSlowdown * std::clamp(in.roughness, 0.0, 1.0));
+    return std::max(0.0, in.baseSpeedMps * share * in.handling);
+}
+
+double BaselineFormulas::roughShock(const RoughShockInput& in) const {
+    const double over = std::isfinite(in.speedLimitMps) ? std::max(0.0, in.speedMps - in.speedLimitMps) : 0.0;
+    const double raw = std::clamp(in.roughness, 0.0, 1.0) * settings_.roughShockPerRoughness + over * settings_.roughShockPerOverMps;
+    return raw / std::max(0.1, in.handling);
+}
+
+double BaselineFormulas::obstacleApproachSpeed(const ObstacleApproachSpeedInput& in) const {
+    return std::max(0.0, settings_.obstacleApproachMps * in.handling);
+}
+
+double BaselineFormulas::obstacleImpact(const ObstacleImpactInput& in) const {
+    return std::max(0.0, in.speedMps * settings_.obstacleImpactShare);
+}
+
+double BaselineFormulas::obstacleClearSpeed(const ObstacleClearSpeedInput& in) const {
+    return std::max(0.0, in.speedMps * settings_.obstacleClearKeep);
 }
 
 } // namespace chariot::race

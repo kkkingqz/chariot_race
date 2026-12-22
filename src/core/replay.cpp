@@ -58,6 +58,17 @@ std::uint64_t fingerprint(const RaceInput& in) {
         f.add(static_cast<std::uint64_t>(s.laneCount));
         f.add(s.innerRadiusMeters);
         f.add(s.laneSpacingMeters);
+        // Schema 5 (ADR-0018); only when set, so older inputs keep their fingerprint.
+        if (s.roughness != 0.0 || !s.obstacles.empty()) {
+            f.add(s.roughness);
+            f.add(static_cast<std::uint64_t>(s.obstacles.size()));
+            for (const auto& o : s.obstacles) {
+                f.add(o.obstacleId);
+                f.add(o.atFraction);
+                f.add(static_cast<std::uint64_t>(o.lanes.size()));
+                for (const auto lane : o.lanes) f.add(static_cast<std::uint64_t>(lane));
+            }
+        }
     }
     f.add(static_cast<std::uint64_t>(in.characters.size()));
     for (const auto& c : in.characters) {

@@ -332,6 +332,25 @@ int main() {
         check(validateInput(*decisions.value).ok(), "schema 4 fixture validates");
         check(decisions.value->relationships.size() == 10 && decisions.value->crews[4].plan.risk == 2, "plans and relationships read");
     }
+    // G1: schema 5 section surfaces (ADR-0018).
+    const auto surfaces = json::parseRaceInput(readFixture("lanes/oval_v5.json"));
+    check(surfaces.ok(), "schema 5 fixture parses");
+    if (surfaces.ok()) {
+        check(json::writeRaceInput(*surfaces.value) == json::writeRaceInput(fixtures::surfacesDemoInput()),
+              "schema 5 fixture file equals typed fixture");
+        check(validateInput(*surfaces.value).ok(), "schema 5 fixture validates");
+        const auto& sections = surfaces.value->track.sections;
+        check(sections[2].roughness == 0.6 && sections[3].obstacles.size() == 1 &&
+                  sections[3].obstacles[0].lanes == std::vector<std::uint32_t>{0, 1} &&
+                  sections[3].obstacles[0].atFraction == 0.5,
+              "roughness and obstacles read");
+    }
+    auto earlyRough = readFixture("lanes/oval_v4.json");
+    earlyRough.replace(earlyRough.find("\"laneCount\": 4\n      },"), 14, "\"laneCount\": 4, \"roughness\": 0.5");
+    check(rejectsAt(json::parseRaceInput(earlyRough), "/track/sections/0/roughness"), "roughness rejected in a schema 4 file");
+    auto badLane = readFixture("lanes/oval_v5.json");
+    badLane.replace(badLane.find("\"lanes\": ["), 10, "\"lanes\": [-1, ");
+    check(rejectsAt(json::parseRaceInput(badLane), "/track/sections/3/obstacles/0/lanes/0"), "negative obstacle lane rejected");
     auto earlyPlan = readFixture("lanes/oval_v3.json");
     earlyPlan.replace(earlyPlan.find("\"controlMode\""), 13, "\"plan\": {\"pace\": 0.9}, \"controlMode\"");
     check(rejectsAt(json::parseRaceInput(earlyPlan), "/crews/0/plan"), "plan rejected in a schema 3 file");

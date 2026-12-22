@@ -191,6 +191,7 @@ std::vector<FrameIssue> validateBegin(const PresentationBegin& frame) {
     if (frame.track.laneCount > 32)
         add(issues, FrameIssueCode::invalidTrack, "track.laneCount", "must be 0 (not given) or 1..32");
     std::set<StableId> sections;
+    std::set<StableId> obstacles;
     for (std::size_t i = 0; i < frame.track.sections.size(); ++i) {
         const auto& section = frame.track.sections[i];
         const auto field = "track.sections[" + std::to_string(i) + "]";
@@ -210,6 +211,25 @@ std::vector<FrameIssue> validateBegin(const PresentationBegin& frame) {
             add(issues, FrameIssueCode::invalidTrack, field + ".innerRadiusMeters", "must be finite and non-negative");
         if (!std::isfinite(section.laneSpacingMeters) || section.laneSpacingMeters < 0)
             add(issues, FrameIssueCode::invalidTrack, field + ".laneSpacingMeters", "must be finite and non-negative");
+        // Section surfaces (ADR-0018).
+        if (!std::isfinite(section.roughness) || section.roughness < 0 || section.roughness > 1)
+            add(issues, FrameIssueCode::invalidTrack, field + ".roughness", "must be 0..1");
+        for (std::size_t k = 0; k < section.obstacles.size(); ++k) {
+            const auto& o = section.obstacles[k];
+            const auto at = field + ".obstacles[" + std::to_string(k) + "]";
+            if (o.obstacleId.empty())
+                add(issues, FrameIssueCode::missingId, at + ".obstacleId", "must not be empty");
+            else if (!obstacles.insert(o.obstacleId).second)
+                add(issues, FrameIssueCode::duplicateId, at + ".obstacleId", "duplicate obstacle");
+            if (!std::isfinite(o.atFraction) || o.atFraction < 0 || o.atFraction > 1)
+                add(issues, FrameIssueCode::invalidTrack, at + ".atFraction", "must be 0..1");
+            if (o.lanes.empty())
+                add(issues, FrameIssueCode::invalidTrack, at + ".lanes", "needs at least one lane");
+            std::set<std::uint32_t> seen;
+            for (const auto lane : o.lanes)
+                if (lane >= section.laneCount || !seen.insert(lane).second)
+                    add(issues, FrameIssueCode::invalidTrack, at + ".lanes", "open lanes of the section, no repeats");
+        }
     }
     if (frame.crews.empty())
         add(issues, FrameIssueCode::crewMismatch, "crews", "needs at least one crew");

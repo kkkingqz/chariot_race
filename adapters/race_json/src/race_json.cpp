@@ -449,7 +449,11 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
                     const auto& node = (*s)[i];
                     TrackSection section;
                     if (!r.object(node, path, {"sectionId", "kind", "lengthMeters", "laneCount",
-                                               "innerRadiusMeters", "laneSpacingMeters"})) continue;
+                                               "innerRadiusMeters", "laneSpacingMeters", "roughness",
+                                               "obstacles"})) continue;
+                    if (in.schemaVersion < input_schema_version_sections)
+                        for (const char* key : {"roughness", "obstacles"})
+                            if (node.contains(key)) r.fail(path + "/" + key, "a schema 5 field");
                     r.string(node, path, "sectionId", section.sectionId);
                     std::string kind;
                     r.string(node, path, "kind", kind);
@@ -458,6 +462,31 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
                     r.unsignedInt(node, path, "laneCount", section.laneCount);
                     r.number(node, path, "innerRadiusMeters", section.innerRadiusMeters, false);
                     r.number(node, path, "laneSpacingMeters", section.laneSpacingMeters, false);
+                    r.number(node, path, "roughness", section.roughness, false);
+                    if (const auto* o = r.field(node, path, "obstacles", false)) {
+                        if (!o->is_array()) r.fail(path + "/obstacles", "expected an array");
+                        else for (std::size_t k = 0; k < o->size(); ++k) {
+                            const auto at = path + "/obstacles/" + std::to_string(k);
+                            const auto& item = (*o)[k];
+                            TrackObstacle obstacle;
+                            if (!r.object(item, at, {"obstacleId", "atFraction", "lanes"})) continue;
+                            r.string(item, at, "obstacleId", obstacle.obstacleId);
+                            r.number(item, at, "atFraction", obstacle.atFraction, false);
+                            if (const auto* lanes = r.field(item, at, "lanes", true)) {
+                                if (!lanes->is_array()) r.fail(at + "/lanes", "expected an array");
+                                else for (std::size_t l = 0; l < lanes->size(); ++l) {
+                                    const auto& lane = (*lanes)[l];
+                                    if (lane.is_number_unsigned() && lane.get<std::uint64_t>() <= 0xffffffffULL)
+                                        obstacle.lanes.push_back(static_cast<std::uint32_t>(lane.get<std::uint64_t>()));
+                                    else if (lane.is_number_integer() && lane.get<std::int64_t>() >= 0 &&
+                                             lane.get<std::int64_t>() <= 0xffffffffLL)
+                                        obstacle.lanes.push_back(static_cast<std::uint32_t>(lane.get<std::int64_t>()));
+                                    else r.fail(at + "/lanes/" + std::to_string(l), "expected a nonnegative integer in range");
+                                }
+                            }
+                            section.obstacles.push_back(std::move(obstacle));
+                        }
+                    }
                     in.track.sections.push_back(std::move(section));
                 }
             }
@@ -702,6 +731,12 @@ std::string writeRaceInput(const RaceInput& in) {
             section["innerRadiusMeters"] = s.innerRadiusMeters;
             section["laneSpacingMeters"] = s.laneSpacingMeters;
         }
+        if (s.roughness != 0.0) section["roughness"] = s.roughness;
+        if (!s.obstacles.empty()) {
+            section["obstacles"] = ordered_json::array();
+            for (const auto& o : s.obstacles)
+                section["obstacles"].push_back({{"obstacleId", o.obstacleId}, {"atFraction", o.atFraction}, {"lanes", o.lanes}});
+        }
         track["sections"].push_back(std::move(section));
     }
     d["track"] = std::move(track);
@@ -822,6 +857,7 @@ std::string writeEventLine(const RaceEvent& e) {
     if (e.incidentId != 0) d["incidentId"] = e.incidentId;
     if (e.type == EventType::contact) d["severityMps"] = e.severityMps;
     if (!e.actorId.empty()) d["actorId"] = e.actorId;
+    if (!e.obstacleId.empty()) d["obstacleId"] = e.obstacleId;
     return dumpSafe(d, -1);
 }
 

@@ -41,7 +41,8 @@ enum class IssueCode {
     invalidRelationship,
     invalidInjury,
     checkpointMismatch,
-    invalidBatch
+    invalidBatch,
+    invalidSurface   // Schema 5: roughness or obstacles (ADR-0018).
 };
 
 struct ValidationIssue {

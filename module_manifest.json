@@ -398,6 +398,7 @@
     "jsonAdapterTests": "tests/json_test.cpp",
     "decisionTests": "tests/decisions_test.cpp",
     "incidentTests": "tests/incidents_test.cpp",
+    "surfaceTests": "tests/surfaces_test.cpp",
     "harmDecision": "docs/architecture/adr/0014-aggression-failures-injuries.md",
     "decisionDecision": "docs/architecture/adr/0013-decisions-and-commands.md",
     "laneModelDecision": "docs/architecture/adr/0007-lane-model.md",

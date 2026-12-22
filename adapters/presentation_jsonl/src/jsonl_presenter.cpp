@@ -117,6 +117,24 @@ std::string toJson(const PresentationBegin& frame) {
         // Turn geometry (ADR-0007), only where the input gives it.
         if (section.innerRadiusMeters > 0) out += ",\"innerRadiusMeters\":" + formatDecimal(section.innerRadiusMeters);
         if (section.laneSpacingMeters > 0) out += ",\"laneSpacingMeters\":" + formatDecimal(section.laneSpacingMeters);
+        // Section surfaces (ADR-0018), only where the input gives them.
+        if (section.roughness > 0) out += ",\"roughness\":" + formatDecimal(section.roughness);
+        if (!section.obstacles.empty()) {
+            out += ",\"obstacles\":[";
+            for (std::size_t k = 0; k < section.obstacles.size(); ++k) {
+                const auto& o = section.obstacles[k];
+                if (k > 0) out += ',';
+                out += "{\"obstacleId\":" + quote(o.obstacleId);
+                out += ",\"atFraction\":" + formatDecimal(o.atFraction);
+                out += ",\"lanes\":[";
+                for (std::size_t l = 0; l < o.lanes.size(); ++l) {
+                    if (l > 0) out += ',';
+                    out += std::to_string(o.lanes[l]);
+                }
+                out += "]}";
+            }
+            out += ']';
+        }
         out += '}';
     }
     out += ']';

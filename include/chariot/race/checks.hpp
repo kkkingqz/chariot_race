@@ -224,7 +224,8 @@ struct SlideContactAnswer {
 struct ControlLossCheck {
     CheckFrame frame;
     CheckCrew crew;
-    CheckCrew other;
+    CheckCrew other;               // Empty (no crewId) when it hit a fixed obstacle.
+    StableId obstacleId;           // ADR-0018: the fixed obstacle it hit, else empty.
     ContactKind kind{ContactKind::side};
     bool crewRanIn{};              // This crew is the one that ran into the other.
     double severityMps{};
@@ -269,6 +270,63 @@ struct ControlRecoveryCheck {
 enum class ControlRecoveryOutcome : std::uint8_t { regain, wreck };
 struct ControlRecoveryAnswer {
     ControlRecoveryOutcome outcome{ControlRecoveryOutcome::regain};
+};
+
+// ---- Section surfaces (ADR-0018) -------------------------------------------
+
+// RoughGround: the crew enters a rough section. Does the jolt cost it control?
+// `shockMps` is the RoughShock formula's answer (how hard the ground hits the
+// crew at its entry speed); a crew that braked to the RoughSpeed limit gets a
+// small shock. A lost crew slides as after a contact (ControlRecovery and
+// RegainLane apply). Asked once per crew and rough section on each lap, at the
+// end of the tick of the entry, for crews in control.
+struct RoughGroundCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    double roughness{};            // Of the section, 0..1.
+    double speedLimitMps{};        // RoughSpeed formula for this crew.
+    double shockMps{};             // RoughShock formula.
+    bool innerLaneOpen{};
+    bool outerLaneOpen{};
+};
+struct RoughGroundAnswer {
+    std::optional<ControlLoss> loss;  // Empty: the crew keeps control.
+};
+
+// TrackObstacleNotice: a fixed obstacle of the track lies ahead, within the
+// lookahead, on a lane this crew is in or could move to. Does the driver see
+// it in time? A crew that saw it slows to the ObstacleApproachSpeed formula's
+// speed and its policy hears about it (it may steer to a clear lane); one that
+// did not runs on at speed. Asked once per crew, obstacle and lap.
+struct TrackObstacleNoticeCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    StableId obstacleId;
+    std::uint32_t lane{};          // Where it lies ahead: the crew's own lane if there, else the innermost.
+    double distanceMeters{};       // From the crew's front to the obstacle.
+};
+struct TrackObstacleNoticeAnswer {
+    bool noticed{true};
+};
+
+// ObstacleCrossing: the crew's front reaches a fixed obstacle on a lane it
+// occupies. Does it get over or round it cleanly (keeping the
+// ObstacleClearSpeed formula's speed), or hit it (a contact of the
+// ObstacleImpact formula's severity, with its usual consequences: speed,
+// injuries, wear, perhaps a loss of control)? Asked at the end of the tick of
+// the crossing, crewId order.
+struct ObstacleCrossingCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    StableId obstacleId;
+    std::uint32_t lane{};          // The lane it crossed the obstacle on.
+    bool noticed{};                // TrackObstacleNotice answered yes for this lap.
+    double speedMps{};             // At the crossing.
+    double approachSpeedMps{};     // ObstacleApproachSpeed formula for this crew.
+};
+enum class ObstacleCrossingOutcome : std::uint8_t { clear, hit };
+struct ObstacleCrossingAnswer {
+    ObstacleCrossingOutcome outcome{ObstacleCrossingOutcome::clear};
 };
 
 // ---- P5: aggression, failures, injuries (ADR-0014) --------------------------
@@ -408,6 +466,9 @@ public:
     [[nodiscard]] virtual FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& check) const = 0;
     [[nodiscard]] virtual HorseInitiativeAnswer horseInitiative(const HorseInitiativeCheck& check) const = 0;
     [[nodiscard]] virtual RaceStoppageAnswer raceStoppage(const RaceStoppageCheck& check) const = 0;
+    [[nodiscard]] virtual RoughGroundAnswer roughGround(const RoughGroundCheck& check) const = 0;
+    [[nodiscard]] virtual TrackObstacleNoticeAnswer trackObstacleNotice(const TrackObstacleNoticeCheck& check) const = 0;
+    [[nodiscard]] virtual ObstacleCrossingAnswer obstacleCrossing(const ObstacleCrossingCheck& check) const = 0;
 };
 
 // Fixed answers of the stub. Defaults keep a race flowing and make each
@@ -433,6 +494,10 @@ struct StubCheckSettings {
     double horseInitiativeExcitement{80.0};  // ...or this excitement...
     std::int64_t horseInitiativeGapUs{2'000'000};  // ...at most once per this long.
     std::int64_t raceStoppageStillUs{5'000'000};   // Stop a race with debris after everyone stood this long.
+    // Section surfaces (ADR-0018).
+    double roughLossFromShockMps{4.0};       // Rough ground costs control at or above this shock.
+    bool trackObstacleNoticed{true};
+    double obstacleClearMarginMps{1.0};      // A noticed obstacle is cleared up to approach speed plus this.
 };
 
 // Stub answers (no randomness, no attributes):
@@ -460,7 +525,12 @@ struct StubCheckSettings {
 // - a horse decides on its own when its fear or excitement reaches a threshold,
 //   at most once per settings.horseInitiativeGapUs;
 // - a race with debris stops once every racing crew stood still for
-//   settings.raceStoppageStillUs.
+//   settings.raceStoppageStillUs;
+// - rough ground costs control from a shock threshold, for settings.controlLossUs,
+//   sliding outward when the outer lane is open, else inward;
+// - a fixed obstacle ahead is noticed (settings);
+// - an obstacle is cleared when it was noticed and the crew is no faster than
+//   its approach speed plus a margin; otherwise the crew hits it.
 // Not final: a test or a partial rule set can override single answers.
 class StubRaceChecks : public IRaceChecks {
 public:
@@ -489,6 +559,9 @@ public:
 
     [[nodiscard]] HorseInitiativeAnswer horseInitiative(const HorseInitiativeCheck& check) const override;
     [[nodiscard]] RaceStoppageAnswer raceStoppage(const RaceStoppageCheck& check) const override;
+    [[nodiscard]] RoughGroundAnswer roughGround(const RoughGroundCheck& check) const override;
+    [[nodiscard]] TrackObstacleNoticeAnswer trackObstacleNotice(const TrackObstacleNoticeCheck& check) const override;
+    [[nodiscard]] ObstacleCrossingAnswer obstacleCrossing(const ObstacleCrossingCheck& check) const override;
 
 private:
     StubCheckSettings settings_;

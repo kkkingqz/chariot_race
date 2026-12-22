@@ -169,6 +169,47 @@ struct RiderlessRun {
     bool leaveTrack{};
 };
 
+// ---- Section surfaces (ADR-0018) -------------------------------------------
+
+// RoughSpeed: the highest speed this crew holds on rough ground of this
+// roughness. Like a corner limit, the crew brakes for it in advance. Infinite
+// for roughness 0.
+struct RoughSpeedInput {
+    double roughness{};            // 0..1.
+    double baseSpeedMps{};         // Ruleset horseTopSpeedMps: the average fresh crew.
+    double handling{1.0};
+};
+
+// RoughShock: how hard the ground hits the crew as it enters a rough section,
+// in m/s like a contact severity, from the roughness and how far above the
+// RoughSpeed limit it came in. The RoughGround check reads it; it also counts
+// as the severity of a loss of control it causes.
+struct RoughShockInput {
+    double roughness{};
+    double speedMps{};
+    double speedLimitMps{};
+    double handling{1.0};
+};
+
+// ObstacleApproachSpeed: the speed at which a crew that noticed a fixed
+// obstacle on its lane means to reach it (it brakes for it in advance).
+struct ObstacleApproachSpeedInput {
+    double handling{1.0};
+    Category category{Category::one};
+};
+
+// ObstacleImpact: the severity, in m/s, of hitting a fixed obstacle.
+struct ObstacleImpactInput {
+    double speedMps{};
+    double approachSpeedMps{};
+};
+
+// ObstacleClearSpeed: the speed a crew keeps after clearing a fixed obstacle.
+struct ObstacleClearSpeedInput {
+    double speedMps{};
+    double handling{1.0};
+};
+
 // ComponentWear: the condition a component has after a contact.
 struct ComponentWearInput {
     const ComponentProfile* component{};
@@ -284,6 +325,11 @@ public:
     [[nodiscard]] virtual ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& input) const = 0;
     [[nodiscard]] virtual double dodgeSpeed(const DodgeSpeedInput& input) const = 0;
     [[nodiscard]] virtual RiderlessRun riderlessRun(const RiderlessRunInput& input) const = 0;
+    [[nodiscard]] virtual double roughSpeed(const RoughSpeedInput& input) const = 0;
+    [[nodiscard]] virtual double roughShock(const RoughShockInput& input) const = 0;
+    [[nodiscard]] virtual double obstacleApproachSpeed(const ObstacleApproachSpeedInput& input) const = 0;
+    [[nodiscard]] virtual double obstacleImpact(const ObstacleImpactInput& input) const = 0;
+    [[nodiscard]] virtual double obstacleClearSpeed(const ObstacleClearSpeedInput& input) const = 0;
 };
 
 // Reads a named parameter of a component, or its baseline default.
@@ -381,6 +427,13 @@ struct FormulaSettings {
     double riderlessSettleSeconds{2.0};
     double riderlessSeconds{5.0};
     double riderlessSecondsPerFear{0.04};
+    // Section surfaces (ADR-0018).
+    double roughSlowdown{0.5};             // RoughSpeed = base * (1 - this * roughness) * handling.
+    double roughShockPerRoughness{2.0};    // RoughShock = (roughness * this...
+    double roughShockPerOverMps{1.0};      // ...+ m/s above the limit * this) / handling.
+    double obstacleApproachMps{7.0};       // ObstacleApproachSpeed = this * handling.
+    double obstacleImpactShare{0.6};       // ObstacleImpact = speed * this.
+    double obstacleClearKeep{0.85};        // ObstacleClearSpeed = speed * this.
 };
 
 // Baseline formulas:
@@ -412,7 +465,11 @@ struct FormulaSettings {
 // - exhaustion: capability factors falling linearly to the exhausted values
 //   as the driver's Stamina share goes from the threshold to zero;
 // - dodge: a share of speed, smaller for a harder avoided contact, better
-//   handling keeps more.
+//   handling keeps more;
+// - rough ground: a speed limit falling linearly with roughness (times
+//   handling); a shock from the roughness plus the speed above that limit;
+// - fixed obstacle: a fixed approach speed (times handling), an impact of a
+//   share of the speed, a share of speed kept after clearing it.
 // Component parameters and defaults: frame massKg 150, handling 1, durability 1;
 // running gear rollingDrag 0, handling 1, durability 1; harness transfer 1,
 // control 1, durability 1.
@@ -441,6 +498,11 @@ public:
     [[nodiscard]] ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& input) const override;
     [[nodiscard]] double dodgeSpeed(const DodgeSpeedInput& input) const override;
     [[nodiscard]] RiderlessRun riderlessRun(const RiderlessRunInput& input) const override;
+    [[nodiscard]] double roughSpeed(const RoughSpeedInput& input) const override;
+    [[nodiscard]] double roughShock(const RoughShockInput& input) const override;
+    [[nodiscard]] double obstacleApproachSpeed(const ObstacleApproachSpeedInput& input) const override;
+    [[nodiscard]] double obstacleImpact(const ObstacleImpactInput& input) const override;
+    [[nodiscard]] double obstacleClearSpeed(const ObstacleClearSpeedInput& input) const override;
 
 private:
     FormulaSettings settings_;

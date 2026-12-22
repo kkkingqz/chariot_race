@@ -155,6 +155,12 @@ if(BUILD_TESTING)
     race_warnings(race-incident-tests)
     add_test(NAME incidents-p5 COMMAND race-incident-tests)
 
+    add_executable(race-surface-tests tests/surfaces_test.cpp)
+    target_link_libraries(race-surface-tests PRIVATE chariot::race_core chariot::race_policies)
+    target_include_directories(race-surface-tests PRIVATE fixtures)
+    race_warnings(race-surface-tests)
+    add_test(NAME surfaces-g1 COMMAND race-surface-tests)
+
     add_executable(race-integration-tests tests/integration_test.cpp)
     target_link_libraries(race-integration-tests PRIVATE chariot::race_core chariot::race_policies chariot::race_world_fake)
     target_include_directories(race-integration-tests PRIVATE fixtures)

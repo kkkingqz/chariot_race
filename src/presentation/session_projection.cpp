@@ -169,6 +169,7 @@ std::vector<PresentationEffect> SessionProjection::effects(const std::vector<rac
         case EventType::dodged:
         case EventType::crew_riderless:
         case EventType::crew_left_track:
+        case EventType::obstacle_cleared:
             emit(std::string(race::toString(e.type)), e.tick, pair(e));
             break;
         case EventType::section_entered:

@@ -110,4 +110,26 @@ inline RaceInput decisionsDemoInput(Category category = Category::one, unsigned 
     return input;
 }
 
+// Schema 5 (section surfaces, ADR-0018): the decisions race on an oval whose
+// back straight is split into rough ground and a log lying across the two
+// inner lanes (fixtures/lanes/oval_v5.json is its JSON twin).
+inline RaceInput surfacesDemoInput(Category category = Category::one, unsigned crewCount = 6) {
+    RaceInput input = decisionsDemoInput(category, crewCount);
+    input.schemaVersion = input_schema_version_sections;
+    input.raceId = "demo.oval.surfaces";
+    input.track.trackId = "demo.oval.surfaces";
+    TrackSection rough{"rough.back", SectionKind::rough, 60.0, 4, 0.0, 0.0};
+    rough.roughness = 0.6;
+    TrackSection log{"obstacle.back", SectionKind::obstacle, 60.0, 4, 0.0, 0.0};
+    log.obstacles.push_back({"log.back", 0.5, {0, 1}});
+    input.track.sections = {
+        {"straight.home", SectionKind::straight, 120.0, 4, 0.0, 0.0},
+        {"turn.north", SectionKind::turn, 94.25, 4, 30.0, 1.5},
+        rough,
+        log,
+        {"turn.south", SectionKind::turn, 94.25, 4, 30.0, 1.5},
+    };
+    return input;
+}
+
 } // namespace chariot::race::fixtures

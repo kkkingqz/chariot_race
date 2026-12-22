@@ -47,7 +47,8 @@ enum class EventType : std::uint8_t {
     contact, control_lost, control_regained, crew_wrecked,
     decision_taken, horse_refused, horse_panicked,
     aggression, component_failed, injury_sustained, actor_incapacitated, actor_died, crew_withdrawn,
-    dodged, horse_initiative, crew_riderless, crew_left_track, race_stopped
+    dodged, horse_initiative, crew_riderless, crew_left_track, race_stopped,
+    obstacle_cleared  // ADR-0018: got over or round a fixed obstacle of the track.
 };
 
 struct RaceEvent {
@@ -69,12 +70,14 @@ struct RaceEvent {
     // of the way of a slide (otherCrewId: the sliding crew). horse_initiative:
     // the horse's own action ID (actorId: the horse). crew_riderless: injury or
     // death (actorId: the driver). crew_left_track: riderless. race_stopped:
-    // crash (race-wide, before completed).
+    // crash (race-wide, before completed). control_lost (ADR-0018): rough when
+    // rough ground cost control, else empty (a contact).
     std::string reason;
     StableId otherCrewId;           // contact: the other crew (or the wreck's crew).
     std::uint64_t incidentId{};     // contact and its consequences share one incident.
     double severityMps{};           // contact: relative speed plus side term.
     StableId actorId;               // decision_taken, aggression: the driver; injury_sustained, actor_*: the actor.
+    StableId obstacleId;            // ADR-0018: contact with reason obstacle against a fixed obstacle (otherCrewId empty), obstacle_cleared.
 };
 
 struct ActorView {
@@ -452,6 +455,29 @@ private:
     [[nodiscard]] double distanceToFinish(const Crew& crew) const;
     void maybeLoseControl(std::size_t crew, std::size_t other, ContactKind kind, bool ranIn, double severity,
                           std::uint64_t incident, std::int64_t atUs);
+    // Applies an answer of ControlLoss or RoughGround: the slide, its timer and
+    // the control_lost event (reason: empty for a contact, "rough").
+    void applyControlLoss(std::size_t crew, const ControlLoss& loss, bool innerOpen, bool outerOpen, double severity,
+                          std::uint64_t incident, std::int64_t atUs, const char* reason);
+    // ---- Section surfaces (ADR-0018) ----
+    struct FixedObstacle {
+        const TrackObstacle* obstacle{};
+        std::size_t section{};
+    };
+    [[nodiscard]] std::vector<FixedObstacle> fixedObstacles() const;
+    // Lap in which the crew next reaches this point of the track (its own lap
+    // when the point is still ahead in it, else the next one).
+    [[nodiscard]] std::int32_t occurrenceLap(const Crew& crew, std::size_t section, double atFraction) const;
+    [[nodiscard]] bool sawObstacle(const Crew& crew, const StableId& obstacleId, std::int32_t lap) const;
+    // Noticed fixed obstacle ahead on a lane within the lookahead: distance
+    // from the crew's front to it.
+    [[nodiscard]] std::optional<double> trackObstacleAheadOn(const Crew& crew, std::uint32_t lane) const;
+    // Debris or a noticed fixed obstacle ahead on the crew's own lane (decisions
+    // and race states read it as a hazard).
+    [[nodiscard]] std::optional<double> hazardAhead(const Crew& crew) const;
+    void noticeObstacles(std::int64_t t0Us);
+    // A crew hits a fixed obstacle: a contact with no other crew.
+    void obstacleContact(std::size_t crew, const StableId& obstacleId, double severity, std::int64_t atUs);
     [[nodiscard]] CheckFrame frame(std::int64_t atUs, std::uint64_t incident) const;
     [[nodiscard]] CheckCrew checkCrew(const Crew& crew) const;
     // Stops a crew as debris on its lanes. status/dnf: how it ends; harm: queue
@@ -516,6 +542,8 @@ private:
     std::map<std::pair<StableId, StableId>, bool> debrisSeen_;
     // NarrowingApproach answers per (crew, lap * sections + section).
     std::map<std::pair<StableId, std::int64_t>, bool> narrowingReact_;
+    // TrackObstacleNotice answers per (crew, obstacle, lap) (ADR-0018).
+    std::map<std::tuple<StableId, StableId, std::int32_t>, bool> obstacleSeen_;
     SessionStatus status_{SessionStatus::ready};
     RaceResult result_{RaceResult::finished};
     std::optional<std::int64_t> stillSinceUs_;  // Every racing crew has stood still since then.

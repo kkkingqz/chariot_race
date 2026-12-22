@@ -65,7 +65,7 @@ int main() {
         in.track.sections[1].innerRadiusMeters = 30.0; in.track.sections[1].laneSpacingMeters = -200.0; });
     rejectedLanes("infinite outer lane", IssueCode::invalidTurnGeometry, [](auto& in){
         in.track.sections[1].laneSpacingMeters = 1e308; });
-    rejected("unsupported schema", IssueCode::unsupportedSchema, [](auto& in){ in.schemaVersion = 5; });
+    rejected("unsupported schema", IssueCode::unsupportedSchema, [](auto& in){ in.schemaVersion = 6; });
     // Schema 3 (actors and equipment, ADR-0012).
     check(validateInput(fixtures::actorsDemoInput()).ok(), "schema 3 actors fixture");
     check(validateInput(fixtures::actorsDemoInput(Category::four, 8)).ok(), "schema 3 four horses");

@@ -53,6 +53,7 @@ def main():
         run(CXX + FLAGS + fixtures + [ROOT / "tests/session_test.cpp", *objects, *policy_objects, "-o", out / "session"])
         run(CXX + FLAGS + fixtures + [ROOT / "tests/decisions_test.cpp", *objects, *policy_objects, "-o", out / "decisions"])
         run(CXX + FLAGS + fixtures + [ROOT / "tests/incidents_test.cpp", *objects, *policy_objects, "-o", out / "incidents"])
+        run(CXX + FLAGS + fixtures + [ROOT / "tests/surfaces_test.cpp", *objects, *policy_objects, "-o", out / "surfaces"])
         run(CXX + FLAGS + fixtures + [ROOT / "tests/integration_test.cpp", world, *objects, *policy_objects,
             "-o", out / "integration"])
         run(CXX + FLAGS + fixtures + json_flags + [f"-DCHARIOT_SOURCE_DIR=\"{ROOT}\"", ROOT / "tests/json_test.cpp",
@@ -63,7 +64,7 @@ def main():
             *policy_objects, *objects, "-o", out / "projection"])
         run(CXX + FLAGS + fixtures + json_flags + jsonl_flags + [ROOT / "apps/race_cli/main.cpp", adapter, jsonl,
             presentation, projection, *policy_objects, *objects, "-o", out / "race-cli"])
-        for test in ("contracts", "session", "decisions", "incidents", "integration", "json", "presentation", "projection"):
+        for test in ("contracts", "session", "decisions", "incidents", "surfaces", "integration", "json", "presentation", "projection"):
             run([out / test])
         cli = out / "race-cli"
         run([cli, "--help"])

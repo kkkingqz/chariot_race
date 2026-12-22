@@ -89,7 +89,7 @@ CrewIntent ScriptedPolicy::decide(const DecisionContext& context) const {
     }
     if (context.changingLane) return intent;
     // Reference reactions, before any script wish: get out of a lane that is
-    // closed or blocked by debris ahead, toward the nearest free lane
+    // closed or blocked by debris or a noticed fixed obstacle ahead, toward the nearest free lane
     // (inward first). Forced when the narrowing is closer than two crew lengths
     // of travel at the current speed.
     const auto& blocked = context.lanesBlockedAhead;

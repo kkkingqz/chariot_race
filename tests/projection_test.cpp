@@ -220,8 +220,22 @@ void overtakes() {
 
 } // namespace
 
+// G1 (ADR-0018): the begin frame carries roughness and fixed obstacles, and a
+// clean crossing of an obstacle becomes an effect.
+void surfacesAreShown() {
+    const auto input = race::fixtures::surfacesDemoInput();
+    const auto shown = show(input, Scope::public_view);
+    check(shown.writerOk, "every frame of a surfaces race passes the writer's checks");
+    check(shown.stream.find(R"("kind":"rough","lengthMeters":60,"laneCount":4,"roughness":0.6})") != std::string::npos,
+          "begin carries the roughness");
+    check(shown.stream.find(R"("obstacles":[{"obstacleId":"log.back","atFraction":0.5,"lanes":[0,1]}])") != std::string::npos,
+          "begin carries the obstacles");
+    check(shown.effects.count("obstacle_cleared") == 1, "a clean crossing becomes an obstacle_cleared effect");
+}
+
 int main() {
     showingDoesNotChangeTheRace();
+    surfacesAreShown();
     debugScope();
     projectionPieces();
     overtakes();

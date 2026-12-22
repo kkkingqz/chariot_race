@@ -843,6 +843,15 @@ public:
     RaceStoppageAnswer raceStoppage(const RaceStoppageCheck& c) const override {
         ++calls["raceStoppage"]; return stub_.raceStoppage(c);
     }
+    RoughGroundAnswer roughGround(const RoughGroundCheck& c) const override {
+        ++calls["roughGround"]; return stub_.roughGround(c);
+    }
+    TrackObstacleNoticeAnswer trackObstacleNotice(const TrackObstacleNoticeCheck& c) const override {
+        ++calls["trackObstacleNotice"]; return stub_.trackObstacleNotice(c);
+    }
+    ObstacleCrossingAnswer obstacleCrossing(const ObstacleCrossingCheck& c) const override {
+        ++calls["obstacleCrossing"]; return stub_.obstacleCrossing(c);
+    }
 
 private:
     StubRaceChecks stub_;

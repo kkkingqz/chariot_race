@@ -11,12 +11,14 @@ namespace chariot::race {
 // Schema 1 = P0 profile. Schema 2 = lane model (ADR-0007): track lanes, turn
 // geometry, start rows. Schema 3 = actors and equipment (ADR-0012): character
 // attributes, skills, traits, component types. Schema 4 = decisions (ADR-0013):
-// race plans and relationships. Drafts until P6; additive only.
+// race plans and relationships. Schema 5 = section surfaces (ADR-0018): rough
+// ground and fixed obstacles. Drafts until P6; additive only.
 inline constexpr std::uint32_t input_schema_version = 1;
 inline constexpr std::uint32_t input_schema_version_lanes = 2;
 inline constexpr std::uint32_t input_schema_version_actors = 3;
 inline constexpr std::uint32_t input_schema_version_decisions = 4;
-inline constexpr std::uint32_t max_supported_input_schema = 4;
+inline constexpr std::uint32_t input_schema_version_sections = 5;
+inline constexpr std::uint32_t max_supported_input_schema = 5;
 using StableId = std::string;
 
 // Minimal P0 input, not the complete RaceInput projection.
@@ -25,6 +27,15 @@ enum class ActorRole : std::uint8_t { driver, horse };
 enum class ControlMode : std::uint8_t { automatic, player_driver, owner_observed };
 enum class SectionKind : std::uint8_t { straight, turn, rough, obstacle, narrow };
 enum class ComponentKind : std::uint8_t { frame, running_gear, harness };
+
+// Schema 5, obstacle sections only (ADR-0018): a fixed obstacle lying across
+// some lanes at one point of its section. The point is a share of the section's
+// length, the same on every lane (lanes differ in length on a turn).
+struct TrackObstacle {
+    StableId obstacleId;               // Unique on the track.
+    double atFraction{0.5};            // 0..1 along the section.
+    std::vector<std::uint32_t> lanes;  // Lanes it lies on: open lanes of its section, no repeats.
+};
 
 struct TrackSection {
     StableId sectionId;
@@ -35,6 +46,11 @@ struct TrackSection {
     // centre lines. Used for lane lengths and corner speed, never as width.
     double innerRadiusMeters{};
     double laneSpacingMeters{};
+    // Schema 5 (ADR-0018). Rough sections only: how rough the ground is, 0..1
+    // (0 = no effect). Read by the RoughSpeed and RoughShock formulas.
+    double roughness{};
+    // Obstacle sections only: the obstacles lying on it (at least one).
+    std::vector<TrackObstacle> obstacles{};
 };
 
 struct TrackDefinition {

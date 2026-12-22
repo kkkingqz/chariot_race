@@ -70,6 +70,7 @@ std::string_view toString(IssueCode code) noexcept {
         case IssueCode::invalidInjury: return "invalid_injury";
         case IssueCode::checkpointMismatch: return "checkpoint_mismatch";
         case IssueCode::invalidBatch: return "invalid_batch";
+        case IssueCode::invalidSurface: return "invalid_surface";
         case IssueCode::invalidAttribute: return "invalid_attribute";
         case IssueCode::invalidComponent: return "invalid_component";
         case IssueCode::unknownComponentType: return "unknown_component_type";
@@ -111,10 +112,11 @@ ValidationResult validateInput(const RaceInput& input) {
     };
 
     if (input.schemaVersion < input_schema_version || input.schemaVersion > max_supported_input_schema)
-        add(IssueCode::unsupportedSchema, "schemaVersion", "supported input schema versions are 1, 2, 3 and 4");
+        add(IssueCode::unsupportedSchema, "schemaVersion", "supported input schema versions are 1, 2, 3, 4 and 5");
     const bool lanes = input.schemaVersion >= input_schema_version_lanes;
     const bool actorsSchema = input.schemaVersion >= input_schema_version_actors;
     const bool decisionsSchema = input.schemaVersion >= input_schema_version_decisions;
+    const bool surfaces = input.schemaVersion >= input_schema_version_sections;
     if (lanes && (input.track.laneCount == 0 || input.track.laneCount > 32))
         add(IssueCode::invalidTrack, "track.laneCount", "track lane count must be 1..32");
     if (!lanes && input.track.laneCount != 0)
@@ -138,6 +140,7 @@ ValidationResult validateInput(const RaceInput& input) {
     if (input.track.sections.empty())
         add(IssueCode::invalidTrack, "track.sections", "at least one section required");
     std::set<StableId> sectionIds;
+    std::set<StableId> obstacleIds;
     double lapLength = 0.0;
     for (std::size_t i = 0; i < input.track.sections.size(); ++i) {
         const auto& section = input.track.sections[i];
@@ -176,6 +179,40 @@ ValidationResult validateInput(const RaceInput& input) {
             }
         } else if (section.innerRadiusMeters != 0.0 || section.laneSpacingMeters != 0.0) {
             add(IssueCode::invalidTurnGeometry, field, "turn geometry is a schema 2 field");
+        }
+        // Schema 5 surfaces (ADR-0018).
+        if (!surfaces) {
+            if (section.roughness != 0.0 || !section.obstacles.empty())
+                add(IssueCode::invalidSurface, field, "roughness and obstacles are schema 5 fields");
+            continue;
+        }
+        if (section.roughness != 0.0) {
+            if (section.kind != SectionKind::rough)
+                add(IssueCode::invalidSurface, field + ".roughness", "only rough sections have a roughness");
+            else if (!std::isfinite(section.roughness) || section.roughness < 0.0 || section.roughness > 1.0)
+                add(IssueCode::invalidSurface, field + ".roughness", "roughness must be 0..1");
+        }
+        if (section.kind == SectionKind::obstacle && section.obstacles.empty())
+            add(IssueCode::invalidSurface, field + ".obstacles", "an obstacle section needs at least one obstacle");
+        if (section.kind != SectionKind::obstacle && !section.obstacles.empty())
+            add(IssueCode::invalidSurface, field + ".obstacles", "only obstacle sections have obstacles");
+        for (std::size_t k = 0; k < section.obstacles.size(); ++k) {
+            const auto& obstacle = section.obstacles[k];
+            const auto at = indexed(field + ".obstacles", k);
+            requireId(obstacle.obstacleId, at + ".obstacleId");
+            if (!obstacle.obstacleId.empty() && !obstacleIds.insert(obstacle.obstacleId).second)
+                add(IssueCode::duplicateId, at + ".obstacleId", "obstacle ID is already used");
+            if (!std::isfinite(obstacle.atFraction) || obstacle.atFraction < 0.0 || obstacle.atFraction > 1.0)
+                add(IssueCode::invalidSurface, at + ".atFraction", "atFraction must be 0..1");
+            if (obstacle.lanes.empty())
+                add(IssueCode::invalidSurface, at + ".lanes", "an obstacle lies on at least one lane");
+            std::set<std::uint32_t> seen;
+            for (const auto lane : obstacle.lanes) {
+                if (lane >= section.laneCount)
+                    add(IssueCode::invalidSurface, at + ".lanes", "an obstacle lies on open lanes of its section");
+                if (!seen.insert(lane).second)
+                    add(IssueCode::invalidSurface, at + ".lanes", "a lane is listed twice");
+            }
         }
     }
     if (!std::isfinite(lapLength * static_cast<double>(input.track.laps)))

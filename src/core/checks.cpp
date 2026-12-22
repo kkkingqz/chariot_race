@@ -57,6 +57,9 @@ std::string StubRaceChecks::checksId() const {
     put(text, "horseInitiativeExcitement", s.horseInitiativeExcitement);
     put(text, "horseInitiativeGapUs", s.horseInitiativeGapUs);
     put(text, "raceStoppageStillUs", s.raceStoppageStillUs);
+    put(text, "roughLossFromShockMps", s.roughLossFromShockMps);
+    put(text, "trackObstacleNoticed", static_cast<std::int64_t>(s.trackObstacleNoticed));
+    put(text, "obstacleClearMarginMps", s.obstacleClearMarginMps);
     return "stub/1 " + hex16(stableHash(text));
 }
 
@@ -154,6 +157,24 @@ RaceStoppageAnswer StubRaceChecks::raceStoppage(const RaceStoppageCheck& check) 
 HorseInitiativeAnswer StubRaceChecks::horseInitiative(const HorseInitiativeCheck& check) const {
     if (check.sinceLastDecisionUs < settings_.horseInitiativeGapUs) return {false};
     return {check.fear >= settings_.horseInitiativeFear || check.excitement >= settings_.horseInitiativeExcitement};
+}
+
+RoughGroundAnswer StubRaceChecks::roughGround(const RoughGroundCheck& check) const {
+    if (!(check.shockMps >= settings_.roughLossFromShockMps)) return {};
+    ControlLoss loss;
+    loss.durationUs = settings_.controlLossUs;
+    if (check.outerLaneOpen) loss.drift = DriftSide::outer;
+    else if (check.innerLaneOpen) loss.drift = DriftSide::inner;
+    return {loss};
+}
+
+TrackObstacleNoticeAnswer StubRaceChecks::trackObstacleNotice(const TrackObstacleNoticeCheck&) const {
+    return {settings_.trackObstacleNoticed};
+}
+
+ObstacleCrossingAnswer StubRaceChecks::obstacleCrossing(const ObstacleCrossingCheck& check) const {
+    const bool clear = check.noticed && check.speedMps <= check.approachSpeedMps + settings_.obstacleClearMarginMps;
+    return {clear ? ObstacleCrossingOutcome::clear : ObstacleCrossingOutcome::hit};
 }
 
 } // namespace chariot::race

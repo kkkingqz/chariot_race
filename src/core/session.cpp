@@ -69,6 +69,7 @@ int eventRank(EventType type) {
         case EventType::crew_riderless: return 2;
         case EventType::crew_left_track: return 2;
         case EventType::race_stopped: return 3;
+        case EventType::obstacle_cleared: return 2;
         case EventType::faulted: return 5;
     }
     return 6;
@@ -148,6 +149,7 @@ std::string_view toString(EventType value) noexcept {
         case EventType::crew_riderless: return "crew_riderless";
         case EventType::crew_left_track: return "crew_left_track";
         case EventType::race_stopped: return "race_stopped";
+        case EventType::obstacle_cleared: return "obstacle_cleared";
     }
     return "unknown";
 }
@@ -425,6 +427,82 @@ void RaceSession::noticeDebris(std::int64_t t0Us) {
     }
 }
 
+// ---- Fixed obstacles of the track (ADR-0018) ----------------------------------
+
+std::vector<RaceSession::FixedObstacle> RaceSession::fixedObstacles() const {
+    std::vector<FixedObstacle> out;
+    for (std::size_t s = 0; s < input_.track.sections.size(); ++s)
+        for (const auto& o : input_.track.sections[s].obstacles) out.push_back({&o, s});
+    return out;
+}
+
+std::int32_t RaceSession::occurrenceLap(const Crew& crew, std::size_t section, double atFraction) const {
+    const bool ahead = section > crew.section || (section == crew.section && atFraction >= crew.fraction);
+    return ahead ? crew.lap : crew.lap + 1;
+}
+
+bool RaceSession::sawObstacle(const Crew& crew, const StableId& obstacleId, std::int32_t lap) const {
+    const auto it = obstacleSeen_.find({crew.crewId, obstacleId, lap});
+    return it != obstacleSeen_.end() && it->second;
+}
+
+std::optional<double> RaceSession::trackObstacleAheadOn(const Crew& crew, std::uint32_t lane) const {
+    std::optional<double> nearest;
+    const double lap = track_.lapLength(lane);
+    const double self = positionOn(crew, lane);
+    for (const auto& f : fixedObstacles()) {
+        const auto& o = *f.obstacle;
+        if (std::find(o.lanes.begin(), o.lanes.end(), lane) == o.lanes.end()) continue;
+        const std::int32_t when = occurrenceLap(crew, f.section, o.atFraction);
+        if (when >= static_cast<std::int32_t>(input_.track.laps) || !sawObstacle(crew, o.obstacleId, when)) continue;
+        const double at = track_.laneSectionStart(f.section, lane) + o.atFraction * track_.laneLength(f.section, lane);
+        const double gap = positiveModulo(at - self, lap);
+        if (gap > lap / 2.0 || gap > rules_.obstacleLookaheadMeters) continue;
+        if (!nearest || gap < *nearest) nearest = gap;
+    }
+    return nearest;
+}
+
+std::optional<double> RaceSession::hazardAhead(const Crew& crew) const {
+    auto debris = obstacleAhead(crew);
+    const auto fixed = trackObstacleAheadOn(crew, crew.lane);
+    if (fixed && (!debris || *fixed < *debris)) debris = fixed;
+    return debris;
+}
+
+// Check point TrackObstacleNotice (ADR-0018): each racing crew is asked once per
+// obstacle and lap when it comes within the lookahead on any lane it lies on
+// (the crew's own lane first, then inward to outward). crewId order.
+void RaceSession::noticeObstacles(std::int64_t t0Us) {
+    const auto obstacles = fixedObstacles();
+    if (obstacles.empty()) return;
+    for (const auto& crew : crews_) {
+        if (crew.status != CrewStatus::racing) continue;
+        for (const auto& f : obstacles) {
+            const auto& o = *f.obstacle;
+            const std::int32_t when = occurrenceLap(crew, f.section, o.atFraction);
+            if (when >= static_cast<std::int32_t>(input_.track.laps) ||
+                obstacleSeen_.count({crew.crewId, o.obstacleId, when}) != 0) continue;
+            for (std::uint32_t k = 0; k <= track_.laneCount(); ++k) {
+                const std::uint32_t lane = k == 0 ? crew.lane : k - 1;
+                if ((k > 0 && lane == crew.lane) || std::find(o.lanes.begin(), o.lanes.end(), lane) == o.lanes.end()) continue;
+                const double lap = track_.lapLength(lane);
+                const double at = track_.laneSectionStart(f.section, lane) + o.atFraction * track_.laneLength(f.section, lane);
+                const double gap = positiveModulo(at - positionOn(crew, lane), lap);
+                if (gap > lap / 2.0 || gap > rules_.obstacleLookaheadMeters) continue;
+                TrackObstacleNoticeCheck check;
+                check.frame = frame(t0Us, 0);
+                check.crew = checkCrew(crew);
+                check.obstacleId = o.obstacleId;
+                check.lane = lane;
+                check.distanceMeters = gap;
+                obstacleSeen_[{crew.crewId, o.obstacleId, when}] = checks_->trackObstacleNotice(check).noticed;
+                break;
+            }
+        }
+    }
+}
+
 bool RaceSession::reactsToNarrowing(const Crew& crew, std::int64_t sectionKey) const {
     const auto it = narrowingReact_.find({crew.crewId, sectionKey});
     return it == narrowingReact_.end() || it->second;
@@ -566,6 +644,40 @@ void RaceSession::contact(std::size_t hitter, std::size_t hit, ContactKind kind,
     maybeLoseControl(hit, hitter, kind, false, severity, incident, atUs);
 }
 
+// A crew hits a fixed obstacle of the track (ADR-0018): the same consequences
+// as a contact (speed, injuries, wear, perhaps a loss of control) with no
+// other crew.
+void RaceSession::obstacleContact(std::size_t index, const StableId& obstacleId, double severity, std::int64_t atUs) {
+    auto& a = crews_[index];
+    const std::uint64_t incident = ++incidents_;
+    RaceEvent event;
+    event.type = EventType::contact;
+    event.timeUs = atUs;
+    event.crewId = a.crewId;
+    event.lap = a.lap;
+    event.reason = contactName(ContactKind::obstacle);
+    event.incidentId = incident;
+    event.severityMps = severity;
+    event.obstacleId = obstacleId;
+    emit(event);
+    a.tickSeverity = std::max(a.tickSeverity, severity);
+    harm_.push_back({index, false, InjuryCause::contact, severity, a.speed, 3.0, incident});
+    wearComponents(a, ContactKind::obstacle, true, severity);
+    a.speed = safeSpeed(formulas_->contactSpeed({ContactKind::obstacle, true, a.speed, severity}), a.speed);
+    if (a.status != CrewStatus::racing || a.controlLostUntilUs >= 0) return;
+    ControlLossCheck check;
+    check.frame = frame(atUs, incident);
+    check.crew = checkCrew(a);
+    check.obstacleId = obstacleId;
+    check.kind = ContactKind::obstacle;
+    check.crewRanIn = true;
+    check.severityMps = severity;
+    check.innerLaneOpen = a.lane > 0 && track_.laneOpen(a.section, a.lane - 1);
+    check.outerLaneOpen = track_.laneOpen(a.section, a.lane + 1);
+    const auto answer = checks_->controlLoss(check);
+    if (answer.loss) applyControlLoss(index, *answer.loss, check.innerLaneOpen, check.outerLaneOpen, severity, incident, atUs, nullptr);
+}
+
 // Check point ControlLoss (ADR-0010): the answer says whether, for how long and
 // to which side; the session only applies it.
 void RaceSession::maybeLoseControl(std::size_t index, std::size_t other, ContactKind kind, bool ranIn,
@@ -583,12 +695,18 @@ void RaceSession::maybeLoseControl(std::size_t index, std::size_t other, Contact
     check.outerLaneOpen = track_.laneOpen(crew.section, crew.lane + 1);
     const auto answer = checks_->controlLoss(check);
     if (!answer.loss) return;
+    applyControlLoss(index, *answer.loss, check.innerLaneOpen, check.outerLaneOpen, severity, incident, atUs, nullptr);
+}
+
+void RaceSession::applyControlLoss(std::size_t index, const ControlLoss& loss, bool innerOpen, bool outerOpen,
+                                   double severity, std::uint64_t incident, std::int64_t atUs, const char* reason) {
+    auto& crew = crews_[index];
     // No longer than the race can still run (guards the time arithmetic).
     const std::int64_t guardUs = static_cast<std::int64_t>(input_.maxTicks) * input_.tickDurationUs;
-    const std::int64_t duration = std::clamp<std::int64_t>(answer.loss->durationUs, 1, std::max<std::int64_t>(1, guardUs));
-    if (crew.toLane) abortChange(crew, "contact", false, atUs);
-    if (answer.loss->drift == DriftSide::inner && check.innerLaneOpen) crew.driftLane = crew.lane - 1;
-    if (answer.loss->drift == DriftSide::outer && check.outerLaneOpen) crew.driftLane = crew.lane + 1;
+    const std::int64_t duration = std::clamp<std::int64_t>(loss.durationUs, 1, std::max<std::int64_t>(1, guardUs));
+    if (crew.toLane) abortChange(crew, reason ? reason : "contact", false, atUs);
+    if (loss.drift == DriftSide::inner && innerOpen) crew.driftLane = crew.lane - 1;
+    if (loss.drift == DriftSide::outer && outerOpen) crew.driftLane = crew.lane + 1;
     if (crew.driftLane) ++crew.manoeuvres;
     crew.controlSpeedAtLoss = crew.speed;
     crew.controlLostUntilUs = atUs + duration;
@@ -602,6 +720,7 @@ void RaceSession::maybeLoseControl(std::size_t index, std::size_t other, Contact
     event.lap = crew.lap;
     event.lane = crew.driftLane;
     event.incidentId = incident;
+    if (reason) event.reason = reason;
     emit(event);
 }
 
@@ -940,6 +1059,16 @@ double RaceSession::targetSpeed(const Crew& crew, bool* heldBack) const {
         };
         double limit = corner(crew.lane);
         if (crew.toLane) limit = std::min(limit, corner(*crew.toLane));
+        // Rough ground (ADR-0018): its own limit, braked for in advance like a corner.
+        const auto& s = track_.section(section);
+        if (s.kind == SectionKind::rough && s.roughness > 0.0) {
+            RoughSpeedInput rough;
+            rough.roughness = s.roughness;
+            rough.baseSpeedMps = rules_.horseTopSpeedMps;
+            rough.handling = crew.capability.handling;
+            const double r = formulas_->roughSpeed(rough);
+            limit = std::min(limit, std::isnan(r) ? 0.0 : std::max(0.0, r));
+        }
         return limit;
     };
     auto closes = [&](std::size_t section) {
@@ -982,6 +1111,21 @@ double RaceSession::targetSpeed(const Crew& crew, bool* heldBack) const {
     };
     brakeFor(crew.lane);
     if (crew.toLane) brakeFor(*crew.toLane);
+    // A fixed obstacle it noticed on a lane it occupies (ADR-0018): reach it no
+    // faster than the ObstacleApproachSpeed formula says.
+    auto approachFor = [&](std::uint32_t lane) {
+        if (const auto gap = trackObstacleAheadOn(crew, lane)) {
+            ObstacleApproachSpeedInput in;
+            in.handling = crew.capability.handling;
+            in.category = crew.category;
+            const double a = formulas_->obstacleApproachSpeed(in);
+            const double approach = std::isnan(a) ? 0.0 : std::max(0.0, a);
+            const double usable = std::max(0.0, *gap - crew.speed * dt);
+            v = std::min(v, std::sqrt(approach * approach + 2.0 * rules_.brakingMps2 * usable));
+        }
+    };
+    approachFor(crew.lane);
+    if (crew.toLane) approachFor(*crew.toLane);
     // A slower racing crew ahead on a lane it occupies: keep the gap, braking
     // in time to its speed (not side by side, not beyond the finish line).
     auto follow = [&](std::uint32_t lane) {
@@ -1094,6 +1238,7 @@ bool RaceSession::tick() {
 
         noticeNarrowings(t0Us);
         noticeDebris(t0Us);
+        noticeObstacles(t0Us);
         midTick_ = true;
     }
 
@@ -1237,6 +1382,11 @@ bool RaceSession::tick() {
     // Stage 6: apply motion, crossings and finish; facts collected then ordered.
     std::vector<RaceEvent> facts;
     std::vector<std::size_t> narrowWrecks;
+    // ADR-0018: fixed obstacles reached and rough sections entered this tick.
+    struct Crossing { std::size_t crew; const TrackObstacle* obstacle; std::uint32_t lane; std::int32_t lap; std::int64_t atUs; };
+    std::vector<Crossing> crossings;
+    struct RoughEntry { std::size_t crew; std::size_t section; std::int64_t atUs; };
+    std::vector<RoughEntry> roughEntries;
     auto fact = [&](EventType type, std::int64_t timeUs, const StableId& crewId,
                     const StableId& sectionId, std::int32_t lap) {
         RaceEvent event;
@@ -1264,11 +1414,26 @@ bool RaceSession::tick() {
         double remaining = plan.distance;
         double covered = 0.0;
         bool stopped = false;  // Finished or wrecked at a narrowing within this tick.
+        // Fixed obstacles of this section between two fractions [from, to) on a
+        // lane the crew occupies (ADR-0018).
+        auto crossObstacles = [&](double from, double to, double length) {
+            for (const auto& o : track_.section(crew.section).obstacles) {
+                if (o.atFraction < from || o.atFraction >= to) continue;
+                std::optional<std::uint32_t> on;
+                for (const auto lane : {std::optional<std::uint32_t>(crew.lane), crew.toLane, crew.driftLane}) {
+                    if (lane && std::find(o.lanes.begin(), o.lanes.end(), *lane) != o.lanes.end()) { on = lane; break; }
+                }
+                if (!on) continue;
+                crossings.push_back({i, &o, *on, crew.lap, crossingUs(covered + (o.atFraction - from) * length)});
+            }
+        };
         while (remaining > 0.0) {
             const double length = effectiveLength(crew, crew.section);
             const double toEnd = (1.0 - crew.fraction) * length;
             if (remaining < toEnd) {
-                crew.fraction = std::min(crew.fraction + remaining / length, std::nextafter(1.0, 0.0));
+                const double to = std::min(crew.fraction + remaining / length, std::nextafter(1.0, 0.0));
+                crossObstacles(crew.fraction, to, length);
+                crew.fraction = to;
                 break;
             }
             const std::size_t next = (crew.section + 1) % track_.sectionCount();
@@ -1282,6 +1447,7 @@ bool RaceSession::tick() {
                 narrowWrecks.push_back(i);
                 break;
             }
+            crossObstacles(crew.fraction, 1.0, length);
             covered += toEnd;
             remaining -= toEnd;
             const auto atUs = crossingUs(covered);
@@ -1308,6 +1474,8 @@ bool RaceSession::tick() {
             }
             crew.decisionDue = true;
             fact(EventType::section_entered, atUs, crew.crewId, track_.section(crew.section).sectionId, crew.lap);
+            if (track_.section(crew.section).kind == SectionKind::rough && track_.section(crew.section).roughness > 0.0)
+                roughEntries.push_back({i, crew.section, atUs});
         }
         // Stamina for the distance actually run (not past the line or the narrowing).
         if (stopped && plan.distance > 0.0)
@@ -1378,6 +1546,71 @@ bool RaceSession::tick() {
     }
     for (const auto i : narrowWrecks) {
         if (crews_[i].status == CrewStatus::racing) wreckCrew(i, "narrow", ++incidents_, t1Us, CrewStatus::dnf, DnfReason::wreck, true, 0.0);
+    }
+    // Section surfaces (ADR-0018), crewId order then time: obstacles reached
+    // (ObstacleCrossing), then rough sections entered (RoughGround).
+    std::stable_sort(crossings.begin(), crossings.end(), [](const Crossing& a, const Crossing& b) {
+        if (a.crew != b.crew) return a.crew < b.crew;
+        return a.atUs < b.atUs;
+    });
+    for (const auto& c : crossings) {
+        auto& crew = crews_[c.crew];
+        if (crew.status != CrewStatus::racing) continue;
+        ObstacleApproachSpeedInput approach;
+        approach.handling = crew.capability.handling;
+        approach.category = crew.category;
+        ObstacleCrossingCheck check;
+        check.frame = frame(c.atUs, 0);
+        check.crew = checkCrew(crew);
+        check.obstacleId = c.obstacle->obstacleId;
+        check.lane = c.lane;
+        check.noticed = sawObstacle(crew, c.obstacle->obstacleId, c.lap);
+        check.speedMps = crew.speed;
+        check.approachSpeedMps = std::max(0.0, formulas_->obstacleApproachSpeed(approach));
+        if (checks_->obstacleCrossing(check).outcome == ObstacleCrossingOutcome::clear) {
+            crew.speed = safeSpeed(formulas_->obstacleClearSpeed({crew.speed, crew.capability.handling}), crew.speed);
+            RaceEvent event;
+            event.type = EventType::obstacle_cleared;
+            event.timeUs = c.atUs;
+            event.crewId = crew.crewId;
+            event.lap = crew.lap;
+            event.lane = c.lane;
+            event.obstacleId = c.obstacle->obstacleId;
+            emit(event);
+        } else {
+            ObstacleImpactInput impact;
+            impact.speedMps = crew.speed;
+            impact.approachSpeedMps = check.approachSpeedMps;
+            const double severity = formulas_->obstacleImpact(impact);
+            obstacleContact(c.crew, c.obstacle->obstacleId, std::isfinite(severity) ? std::max(0.0, severity) : 0.0, c.atUs);
+        }
+    }
+    for (const auto& r : roughEntries) {
+        auto& crew = crews_[r.crew];
+        if (crew.status != CrewStatus::racing || crew.controlLostUntilUs >= 0 || crew.riderless) continue;
+        const auto& section = track_.section(r.section);
+        RoughSpeedInput limitIn;
+        limitIn.roughness = section.roughness;
+        limitIn.baseSpeedMps = rules_.horseTopSpeedMps;
+        limitIn.handling = crew.capability.handling;
+        RoughShockInput shockIn;
+        shockIn.roughness = section.roughness;
+        shockIn.speedMps = crew.speed;
+        shockIn.speedLimitMps = formulas_->roughSpeed(limitIn);
+        shockIn.handling = crew.capability.handling;
+        RoughGroundCheck check;
+        check.frame = frame(r.atUs, 0);
+        check.crew = checkCrew(crew);
+        check.roughness = section.roughness;
+        check.speedLimitMps = shockIn.speedLimitMps;
+        const double shock = formulas_->roughShock(shockIn);
+        check.shockMps = std::isfinite(shock) ? std::max(0.0, shock) : 0.0;
+        check.innerLaneOpen = crew.lane > 0 && track_.laneOpen(crew.section, crew.lane - 1);
+        check.outerLaneOpen = track_.laneOpen(crew.section, crew.lane + 1);
+        const auto answer = checks_->roughGround(check);
+        if (answer.loss)
+            applyControlLoss(r.crew, *answer.loss, check.innerLaneOpen, check.outerLaneOpen, check.shockMps, ++incidents_,
+                             r.atUs, "rough");
     }
     // Loss of control that has run its time: ControlRecovery for each, then
     // RegainLane. Crews regaining in the same tick are judged where they will
@@ -1642,6 +1875,7 @@ DecisionContext RaceSession::contextFor(std::size_t index, const std::optional<d
             if (ahead <= lap / 2.0 && ahead - other.length <= rules_.obstacleLookaheadMeters)
                 context.lanesBlockedAhead[lane] = true;
         }
+        if (trackObstacleAheadOn(crew, lane)) context.lanesBlockedAhead[lane] = true;  // ADR-0018.
     }
     context.topSpeedMps = crew.capability.topSpeedMps;
     context.catalog = catalog_.get();
@@ -1674,7 +1908,7 @@ bool RaceSession::decide(std::int64_t t0Us) {
             crew.decisionDue = true;
             crew.retryAtTick.reset();
         }
-        const auto obstacle = obstacleAhead(crew);
+        const auto obstacle = hazardAhead(crew);
         const bool situation = !crew.retryAtTick && ((crew.blocked && !crew.wasBlocked) ||
                                (!crew.toLane && (obstacle.has_value() || closedAhead(crew))));
         if (!crew.decisionDue && !situation) continue;
@@ -1834,10 +2068,10 @@ void RaceSession::horseInitiatives(std::int64_t t0Us, const std::vector<bool>& d
             check.pain = horse.states.pain;
             check.staminaShare = horse.profile.maxStamina > 0.0 ? horse.profile.stamina / horse.profile.maxStamina : 0.0;
             check.rivalCloseness = std::max(closeness(near.aheadGap), closeness(near.behindGap));
-            check.hazardNear = obstacleAhead(crew).has_value() || closedAhead(crew);
+            check.hazardNear = hazardAhead(crew).has_value() || closedAhead(crew);
             check.sinceLastDecisionUs = horse.lastDecisionUs ? t0Us - *horse.lastDecisionUs : std::numeric_limits<std::int64_t>::max();
             if (!checks_->horseInitiative(check).decides) continue;
-            if (!context) context = contextFor(i, obstacleAhead(crew));
+            if (!context) context = contextFor(i, hazardAhead(crew));
             auto evals = evaluateAll(*catalog_, ActorRole::horse, situationFor(crew, h, *context, false));
             auto stream = makeStream(input_.seed, RngDomain::horseInitiative, horse.characterId, horse.ownDecisions);
             const auto pick = softmaxChoose(evals, options_.horseTemperature, stream.nextUnit());
@@ -2207,7 +2441,7 @@ void RaceSession::updateRaceStates() {
         in.seconds = seconds;
         in.contactSeverityMps = crew.tickSeverity;
         in.outOfControl = crew.controlLostUntilUs >= 0;
-        in.hazardNear = obstacleAhead(crew).has_value() || closedAhead(crew);
+        in.hazardNear = hazardAhead(crew).has_value() || closedAhead(crew);
         in.rivalCloseness = std::max(closeness(near.aheadGap), closeness(near.behindGap));
         in.leading = leadingShare(crew);
         in.lastLap = crew.lap + 1 >= static_cast<std::int32_t>(input_.track.laps);
@@ -2604,6 +2838,7 @@ std::uint64_t RaceSession::digest() const {
         d.add(static_cast<std::uint64_t>(e.incidentId));
         d.add(e.severityMps);
         d.add(e.actorId);
+        if (!e.obstacleId.empty()) d.add(e.obstacleId);  // ADR-0018; absent from older races.
     }
     d.add(static_cast<std::uint64_t>(incidents_));
     for (const auto& [key, counters] : touching_) {
@@ -2621,6 +2856,12 @@ std::uint64_t RaceSession::digest() const {
     for (const auto& [key, seen] : debrisSeen_) {
         d.add(key.first);
         d.add(key.second);
+        d.add(static_cast<std::uint64_t>(seen));
+    }
+    for (const auto& [key, seen] : obstacleSeen_) {  // ADR-0018; empty in older races.
+        d.add(std::get<0>(key));
+        d.add(std::get<1>(key));
+        d.add(static_cast<std::uint64_t>(static_cast<std::int64_t>(std::get<2>(key))));
         d.add(static_cast<std::uint64_t>(seen));
     }
     return d.value();

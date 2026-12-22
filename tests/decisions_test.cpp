@@ -420,6 +420,11 @@ public:
     ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& i) const override { return b_.exhaustionPenalty(i); }
     double dodgeSpeed(const DodgeSpeedInput& i) const override { return b_.dodgeSpeed(i); }
     RiderlessRun riderlessRun(const RiderlessRunInput& i) const override { return b_.riderlessRun(i); }
+    double roughSpeed(const RoughSpeedInput& i) const override { return b_.roughSpeed(i); }
+    double roughShock(const RoughShockInput& i) const override { return b_.roughShock(i); }
+    double obstacleApproachSpeed(const ObstacleApproachSpeedInput& i) const override { return b_.obstacleApproachSpeed(i); }
+    double obstacleImpact(const ObstacleImpactInput& i) const override { return b_.obstacleImpact(i); }
+    double obstacleClearSpeed(const ObstacleClearSpeedInput& i) const override { return b_.obstacleClearSpeed(i); }
 
 private:
     BaselineFormulas b_;
