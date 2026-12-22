@@ -417,6 +417,8 @@ public:
     double injuryRisk(const InjuryRiskInput& i) const override { return b_.injuryRisk(i); }
     double fatalityRisk(const FatalityRiskInput& i) const override { return b_.fatalityRisk(i); }
     RaceStates strikeImpact(const StrikeImpactInput& i) const override { return b_.strikeImpact(i); }
+    ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& i) const override { return b_.exhaustionPenalty(i); }
+    double dodgeSpeed(const DodgeSpeedInput& i) const override { return b_.dodgeSpeed(i); }
 
 private:
     BaselineFormulas b_;

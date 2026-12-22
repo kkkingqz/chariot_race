@@ -47,6 +47,7 @@ struct CheckCrew {
     double speedMps{};
     std::size_t sectionIndex{};
     SectionKind sectionKind{SectionKind::straight};
+    bool driverExhausted{};        // The driver's Stamina is spent (owner, 2026-12-22).
 };
 
 // ---- Lane change ---------------------------------------------------------
@@ -202,7 +203,8 @@ enum class DriftSide : std::uint8_t { inner, outer };
 // SlideContact: a crew out of control slides into a neighbour lane where a
 // racing crew is alongside. Does the slide touch it, or does that crew get out
 // of the way in time (owner, 2026-12-21)? Debris cannot dodge: a slide into a
-// wreck is always a contact.
+// wreck is always a contact. A dodge is not free: the DodgeSpeed formula says
+// what speed the dodging crew keeps (owner, 2026-12-22).
 struct SlideContactCheck {
     CheckFrame frame;
     CheckCrew sliding;

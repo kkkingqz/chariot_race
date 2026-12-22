@@ -118,7 +118,10 @@ struct CornerSpeedInput {
 };
 
 // StaminaUse: how much Stamina an actor spends in one tick, from the actual
-// load of that tick (not from the number of ticks or snapshots).
+// load of that tick (not from the number of ticks or snapshots). A horse's
+// effort is measured against the crew's current (tired) top speed. A driver
+// spends Stamina on holding the reins (more with more horses and more speed)
+// and on manoeuvres; Stamina never recovers during a race (owner, 2026-12-22).
 struct StaminaUseInput {
     const ActorProfile* actor{};
     double startSpeedMps{};
@@ -127,6 +130,28 @@ struct StaminaUseInput {
     double seconds{};
     double crewTopSpeedMps{};      // Effort is measured against it.
     std::uint32_t horsesInCrew{1};
+    std::uint32_t manoeuvres{};    // Driver: lane changes, aggression and dodges started this tick.
+    bool outOfControl{};           // Driver: fighting a slide this tick.
+};
+
+// ExhaustionPenalty: what a spent driver costs the crew. At zero Stamina the
+// owner wants a serious penalty to everything (2026-12-22); the factors
+// multiply the crew's capability, and the check contexts carry the flag.
+struct ExhaustionPenaltyInput {
+    double driverStaminaShare{1.0};   // 0..1.
+};
+struct ExhaustionPenalty {
+    double topSpeedFactor{1.0};
+    double accelerationFactor{1.0};
+    double handlingFactor{1.0};
+    double coordinationFactor{1.0};
+};
+
+// DodgeSpeed: the speed kept by a crew that got out of the way of a slide.
+struct DodgeSpeedInput {
+    double speedMps{};
+    double avoidedSeverityMps{};      // The contact it avoided.
+    double handling{1.0};
 };
 
 // ComponentWear: the condition a component has after a contact.
@@ -238,6 +263,8 @@ public:
     [[nodiscard]] virtual double injuryRisk(const InjuryRiskInput& input) const = 0;
     [[nodiscard]] virtual double fatalityRisk(const FatalityRiskInput& input) const = 0;
     [[nodiscard]] virtual RaceStates strikeImpact(const StrikeImpactInput& input) const = 0;
+    [[nodiscard]] virtual ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& input) const = 0;
+    [[nodiscard]] virtual double dodgeSpeed(const DodgeSpeedInput& input) const = 0;
 };
 
 // Reads a named parameter of a component, or its baseline default.
@@ -270,7 +297,11 @@ struct FormulaSettings {
     // Stamina use per second.
     double horseStaminaPerSecond{0.9};     // At full effort; it grows with effort squared.
     double horseStaminaAccelPerMps{0.4};   // Extra per m/s of speed gained.
-    double driverStaminaPerSecond{0.1};
+    double driverStaminaPerSecond{0.1};    // Holding the reins of one horse at full speed...
+    double driverStaminaPerExtraHorse{0.25};  // ...plus this share per extra horse...
+    double driverStaminaSpeedShare{0.5};   // ...of which this share grows with the speed share.
+    double driverStaminaPerManoeuvre{0.6}; // Per lane change, aggression or dodge.
+    double driverStaminaOutOfControlPerSecond{0.5};
     double enduranceSaving{0.08};          // Per endurance point above 3 (and the reverse below).
     double minEnduranceFactor{0.1};
     double maxEffort{1.5};                 // Effort (speed / crew top speed) counted at most.
@@ -313,6 +344,16 @@ struct FormulaSettings {
     double strikeFear{20.0};               // Race-state pushes when a blow lands (at strength 3).
     double strikePain{10.0};
     double strikeExcitement{10.0};
+    // Exhaustion: penalties below a driver Stamina share, full at zero.
+    double exhaustionBelowShare{0.05};
+    double exhaustedTopSpeed{0.7};
+    double exhaustedAcceleration{0.6};
+    double exhaustedHandling{0.6};
+    double exhaustedCoordination{0.8};
+    // Dodging a slide.
+    double dodgeKeep{0.92};
+    double dodgeKeepPerSeverityMps{0.005};  // Less kept for a harder avoided contact...
+    double dodgeMinKeep{0.7};               // ...down to this.
 };
 
 // Baseline formulas:
@@ -339,7 +380,12 @@ struct FormulaSettings {
 // - injury risk: contact severity, plus a wreck share and speed for a wreck, a
 //   fixed share for a strike (more for a strong striker), less for endurance;
 // - fatality score: a weighted sum of the injury chain;
-// - strike impact: fear, pain and excitement pushed up.
+// - strike impact: fear, pain and excitement pushed up;
+// - driver Stamina: reins (by horses and speed), manoeuvres, fighting a slide;
+// - exhaustion: capability factors falling linearly to the exhausted values
+//   as the driver's Stamina share goes from the threshold to zero;
+// - dodge: a share of speed, smaller for a harder avoided contact, better
+//   handling keeps more.
 // Component parameters and defaults: frame massKg 150, handling 1, durability 1;
 // running gear rollingDrag 0, handling 1, durability 1; harness transfer 1,
 // control 1, durability 1.
@@ -364,6 +410,8 @@ public:
     [[nodiscard]] double injuryRisk(const InjuryRiskInput& input) const override;
     [[nodiscard]] double fatalityRisk(const FatalityRiskInput& input) const override;
     [[nodiscard]] RaceStates strikeImpact(const StrikeImpactInput& input) const override;
+    [[nodiscard]] ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& input) const override;
+    [[nodiscard]] double dodgeSpeed(const DodgeSpeedInput& input) const override;
 
 private:
     FormulaSettings settings_;
