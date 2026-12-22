@@ -334,6 +334,30 @@ struct FatalOutcomeAnswer {
     bool fatal{};
 };
 
+// ---- Horses (owner, 2026-12-22) ---------------------------------------------
+
+// HorseInitiative: the driver has no decision this tick. Does this horse decide
+// something on its own now (bolt, slow down, press on)? Meant to depend on the
+// horse's temperament, fear and excitement, what happens around it and how
+// long ago it last decided. When it does, the horse picks a horse action of the
+// catalogue and the CrewDynamics formula combines it with the driver's last
+// intent. Horses never start a lane change on their own.
+struct HorseInitiativeCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    StableId horseId;
+    double fear{};
+    double excitement{};
+    double pain{};
+    double staminaShare{1.0};
+    double rivalCloseness{};       // 0..1: how close the nearest rival is in its lane.
+    bool hazardNear{};             // Debris or a closing lane ahead.
+    std::int64_t sinceLastDecisionUs{};  // Since this horse last decided (with the driver or on its own).
+};
+struct HorseInitiativeAnswer {
+    bool decides{};
+};
+
 // The port. Implementations must be pure functions of the check (replay relies
 // on it): any chance must come from a keyed stream of the frame's seed and
 // incident (ADR-0009), never from shared state.
@@ -360,6 +384,7 @@ public:
     [[nodiscard]] virtual ComponentFailureAnswer componentFailure(const ComponentFailureCheck& check) const = 0;
     [[nodiscard]] virtual InjuryAnswer injury(const InjuryCheck& check) const = 0;
     [[nodiscard]] virtual FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& check) const = 0;
+    [[nodiscard]] virtual HorseInitiativeAnswer horseInitiative(const HorseInitiativeCheck& check) const = 0;
 };
 
 // Fixed answers of the stub. Defaults keep a race flowing and make each
@@ -381,6 +406,9 @@ struct StubCheckSettings {
     double componentFailsAtCondition{0.15};  // A component breaks at or below this condition.
     double injuryFromRisk{0.0};              // Below this risk no injury (catalogue bands still apply).
     double fatalFromScore{100.0};            // Death at or above this FatalityRisk score.
+    double horseInitiativeFear{60.0};        // A horse decides on its own from this fear...
+    double horseInitiativeExcitement{80.0};  // ...or this excitement...
+    std::int64_t horseInitiativeGapUs{2'000'000};  // ...at most once per this long.
 };
 
 // Stub answers (no randomness, no attributes):
@@ -404,7 +432,9 @@ struct StubCheckSettings {
 // - injury: the most severe injury for the role whose minimum risk the risk
 //   reaches (none below settings.injuryFromRisk);
 // - death from a FatalityRisk score (settings; the default is out of reach of
-//   the baseline formula, so no one dies unless a test or a rule says so).
+//   the baseline formula, so no one dies unless a test or a rule says so);
+// - a horse decides on its own when its fear or excitement reaches a threshold,
+//   at most once per settings.horseInitiativeGapUs.
 // Not final: a test or a partial rule set can override single answers.
 class StubRaceChecks : public IRaceChecks {
 public:
@@ -430,6 +460,8 @@ public:
     [[nodiscard]] ComponentFailureAnswer componentFailure(const ComponentFailureCheck& check) const override;
     [[nodiscard]] InjuryAnswer injury(const InjuryCheck& check) const override;
     [[nodiscard]] FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& check) const override;
+
+    [[nodiscard]] HorseInitiativeAnswer horseInitiative(const HorseInitiativeCheck& check) const override;
 
 private:
     StubCheckSettings settings_;

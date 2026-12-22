@@ -16,5 +16,6 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0013 Decisions, horse reactions and player commands](0013-decisions-and-commands.md)
 - [0014 Aggression, component failures, injuries and DNF rules](0014-aggression-failures-injuries.md)
 - [0015 Replay, checkpoint, batch runs and the fake world](0015-replay-checkpoint-batch-world.md)
+- [0016 Horses' own decisions, riderless crews, signals until cancelled](0016-horse-initiative-riderless-signals.md)
 - [Template](template.md)
 

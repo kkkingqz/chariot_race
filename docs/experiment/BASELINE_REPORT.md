@@ -101,3 +101,8 @@ An independent review session (own clone at 62a6cd0) rebuilt with GCC, Clang Rel
 - the fake world applied injuries to characters outside the snapshot (and threw for unknown ones): injuries and deaths are now checked like actors, deaths from the outcome mark the character dead, and the failure hook is spent by the call it was armed for;
 - low: the replay tick guard saturates; seeds and `--stop-at` are plain decimal numbers (no sign, spaces or trailing text; a range ending at the largest seed ends); the scripted policy ID uses number bits and length-prefixed strings; fingerprints count every list; the batch summary lists every crew in first place (`winners`, empty when nobody finished); resume skips the checkpoint's part of a full journal also for a checkpoint in a pause; tests for the summary values, refusals and the CLI fixture order.
 After the fixes: ctest 39/39 with GCC (Debug), Clang (Release, warnings as errors) and ASan/UBSan; core-only 5/5; integration 70 and JSON adapter 70 checks; smoke and structure guard passed; `run-demo` digest 10d4a7d10cd5b7e8.
+
+## Owner answers to the P4/P5 questions — 2026-12-22
+- Horses decide on their own between the driver's decisions (HorseInitiative check, event `horse_initiative`); without the driver the horses run on (RiderlessRun formula, `crew_riderless`) and leave the track with no debris (`crew_left_track`); owner signals last until cancelled (ADR-0016).
+- `run-demo` digest dd27f7b455105987 (the digest now covers horse reactions and riderless state); incidents 277 checks.
+

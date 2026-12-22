@@ -1,6 +1,7 @@
 // P5 tests (ADR-0014): aggression (cut, press, strike), component failures,
 // injuries from the catalogue, death by a chain of factors, DNF rules and the
-// outcome facts.
+// outcome facts; owner answers of 2026-12-22: horses' own decisions, riderless
+// crews.
 
 #include "chariot/race/actions.hpp"
 #include "chariot/race/session.hpp"
@@ -164,13 +165,14 @@ void cut() {
 }
 
 // The second crew behind changes into the lane of a crew that becomes debris
-// by injury at the end of the tick: one contact, not a second one next tick.
+// by injury (a horse out) at the end of the tick: one contact, not a second one
+// next tick.
 void injuryWreckFootprint() {
     class Policy final : public ICrewPolicy {
     public:
         CrewIntent decide(const DecisionContext& c) const override {
             if (c.crewId == "crew.1" && c.rivalBesideSide)
-                return intentFromAction(*findAction(*c.catalog, "strike", ActorRole::driver), c);
+                return intentFromAction(*findAction(*c.catalog, "press", ActorRole::driver), c);
             CrewIntent intent;
             intent.targetSpeedMps = c.topSpeedMps * (c.crewId == "crew.3" ? 1.0 : 0.9);
             if (c.crewId == "crew.3" && c.tick == 0 && !c.changingLane)
@@ -182,10 +184,15 @@ void injuryWreckFootprint() {
     input.crews[2].startLane = 2;
     input.crews[2].startRow = 1;
     Setup s;
-    s.formulas.injuryRiskStrike = 0.95;  // Concussion: the driver is out.
+    // The press injures every actor of both crews badly: horses are out too, so
+    // the pressed crew stops as debris (without a horse it cannot run on).
+    s.formulas.injuryRiskPerSeverityMps = 1.0;
     auto race = make(input, std::make_shared<Policy>(), s);
     race->advance(12);
-    check(!eventsOf(*race, EventType::actor_incapacitated).empty(), "the strike incapacitates the driver");
+    bool wreckedByInjury = false;
+    for (const auto& e : eventsOf(*race, EventType::crew_wrecked))
+        wreckedByInjury = wreckedByInjury || (e.crewId == "crew.2" && e.reason == "injury");
+    check(wreckedByInjury, "the press wrecks the pressed crew by injury");
     std::size_t pair = 0;
     for (const auto& e : eventsOf(*race, EventType::contact))
         if (e.crewId == "crew.3" && e.otherCrewId == "crew.2") ++pair;
@@ -470,6 +477,100 @@ void dodgeAndDriverStamina() {
 
 } // namespace
 
+// Owner, 2026-12-22: horses may decide on their own between the driver's
+// decisions (HorseInitiative check); never in a tick the driver decided.
+void horseInitiative() {
+    Setup eager;
+    eager.checks.horseInitiativeFear = 0.0;  // Every horse may decide, once a second.
+    eager.checks.horseInitiativeGapUs = 1'000'000;
+    auto s = make(sideBySide(2, 1200.0), std::make_shared<policies::UtilityPolicy>(), eager);
+    runAll(*s, 1);
+    const auto own = eventsOf(*s, EventType::horse_initiative);
+    check(!own.empty(), "horses decide on their own between the driver's decisions");
+    bool apart = true;
+    for (const auto& e : own)
+        for (const auto& d : eventsOf(*s, EventType::decision_taken))
+            if (d.crewId == e.crewId && d.tick == e.tick) apart = false;
+    check(apart, "a horse's own decision never falls in a tick its driver decided");
+    std::map<StableId, std::int64_t> last;
+    bool gaps = true;
+    for (const auto& e : own) {
+        if (const auto it = last.find(e.actorId); it != last.end() && e.timeUs - it->second < 1'000'000) gaps = false;
+        last[e.actorId] = e.timeUs;
+    }
+    check(gaps, "the stub keeps its gap between one horse's own decisions");
+    bool noOwnChange = true;
+    for (const auto& c : eventsOf(*s, EventType::lane_change_started)) {
+        bool driverAsked = false;
+        for (const auto& d : eventsOf(*s, EventType::decision_taken))
+            if (d.crewId == c.crewId && d.tick <= c.tick) driverAsked = true;
+        noOwnChange = noOwnChange && driverAsked;
+    }
+    check(noOwnChange, "horses never start a lane change on their own");
+    auto chunked = make(sideBySide(2, 1200.0), std::make_shared<policies::UtilityPolicy>(), eager);
+    runAll(*chunked, 1000);
+    check(chunked->digest() == s->digest(), "horse initiative replays the same in any chunking");
+    auto calm = make(sideBySide(2, 1200.0), std::make_shared<policies::UtilityPolicy>());
+    runAll(*calm);
+    check(eventsOf(*calm, EventType::horse_initiative).empty(), "calm horses leave the decisions to the driver");
+}
+
+// Owner, 2026-12-22: without the driver the horses run on for a while, then
+// leave the track; no debris, no place.
+void riderless() {
+    Setup hard;
+    hard.formulas.injuryRiskStrike = 0.95;  // Concussion: the driver is out.
+    auto s = make(sideBySide(2, 2000.0), std::make_shared<Aggressor>("strike"), hard);
+    std::uint64_t outAt = 0;
+    for (int i = 0; i < 2000 && outAt == 0; ++i) {
+        s->advance(1);
+        if (!eventsOf(*s, EventType::crew_riderless).empty()) outAt = s->currentTick();
+    }
+    check(outAt > 0, "a driver knocked out leaves the horses riderless");
+    const auto right = crewOf(s->view(), "crew.2");
+    check(right.riderless && right.status == CrewStatus::racing && right.speedMps > 0.0, "riderless horses keep running");
+    s->advance(30);
+    const auto later = crewOf(s->view(), "crew.2");
+    check(later.status == CrewStatus::racing && later.speedMps > right.speedMps &&
+              later.speedMps <= 0.75 * later.topSpeedMps + 1e-9,
+          "they run on toward the RiderlessRun pace, never above it");
+    runAll(*s);
+    const auto left = eventsOf(*s, EventType::crew_left_track);
+    check(left.size() == 1 && left[0].crewId == "crew.2" && left[0].reason == "riderless", "then they leave the track");
+    bool debris = false;
+    for (const auto& e : eventsOf(*s, EventType::crew_wrecked)) debris = debris || e.crewId == "crew.2";
+    check(!debris, "a riderless crew leaves no debris");
+    const auto outcome = s->outcome();
+    const auto entry = std::find_if(outcome->classification.begin(), outcome->classification.end(),
+                                    [](const ClassificationEntry& c) { return c.crewId == "crew.2"; });
+    check(entry->status == CrewStatus::incapacitated && entry->dnfReason == DnfReason::injury && !entry->place,
+          "a riderless crew is DNF injury without place");
+    // With a long run they reach the line: they do not finish, they leave there.
+    hard.formulas.riderlessSeconds = 1e6;
+    auto far = make(sideBySide(2, 400.0), std::make_shared<Aggressor>("strike"), hard);
+    runAll(*far);
+    const auto atLine = eventsOf(*far, EventType::crew_left_track);
+    bool crossed = false;
+    for (const auto& e : eventsOf(*far, EventType::finish_crossed)) crossed = crossed || e.crewId == "crew.2";
+    check(atLine.size() == 1 && !crossed, "riderless horses do not finish, they leave at the line");
+    // A player crew without its driver never waits for an answer.
+    auto input = sideBySide(2, 2000.0);
+    input.crews[1].controlMode = ControlMode::player_driver;
+    auto player = make(input, std::make_shared<Aggressor>("strike"), hard);
+    bool waitedWhileRiderless = false;
+    for (int guard = 0; guard < 100000; ++guard) {
+        if (player->status() == SessionStatus::waiting_for_input) {
+            waitedWhileRiderless = waitedWhileRiderless || crewOf(player->view(), "crew.2").riderless;
+            for (const auto& pd : player->pendingDecisions()) player->submit({0, pd.crewId, CommandKind::action, "hold_pace"});
+            continue;
+        }
+        if (player->status() != SessionStatus::ready && player->status() != SessionStatus::running) break;
+        player->advance(1);
+    }
+    check(!eventsOf(*player, EventType::crew_riderless).empty() && !waitedWhileRiderless,
+          "a riderless player crew is not asked for decisions");
+}
+
 int main() {
     press();
     strike();
@@ -483,6 +584,8 @@ int main() {
     catalogues();
     dodgeAndDriverStamina();
     determinism();
+    horseInitiative();
+    riderless();
     std::cout << checks << " checks; " << failures << " failures\n";
     return failures == 0 ? 0 : 1;
 }

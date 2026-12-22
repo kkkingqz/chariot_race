@@ -837,6 +837,9 @@ public:
     FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& c) const override {
         ++calls["fatalOutcome"]; return stub_.fatalOutcome(c);
     }
+    HorseInitiativeAnswer horseInitiative(const HorseInitiativeCheck& c) const override {
+        ++calls["horseInitiative"]; return stub_.horseInitiative(c);
+    }
 
 private:
     StubRaceChecks stub_;

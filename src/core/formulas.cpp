@@ -99,6 +99,10 @@ std::string BaselineFormulas::formulasId() const {
     put(text, "dodgeKeep", s.dodgeKeep);
     put(text, "dodgeKeepPerSeverityMps", s.dodgeKeepPerSeverityMps);
     put(text, "dodgeMinKeep", s.dodgeMinKeep);
+    put(text, "riderlessKeep", s.riderlessKeep);
+    put(text, "riderlessSettleSeconds", s.riderlessSettleSeconds);
+    put(text, "riderlessSeconds", s.riderlessSeconds);
+    put(text, "riderlessSecondsPerFear", s.riderlessSecondsPerFear);
     return "baseline/1 " + hex16(stableHash(text));
 }
 
@@ -328,6 +332,16 @@ double BaselineFormulas::dodgeSpeed(const DodgeSpeedInput& input) const {
     const double keep = std::clamp(settings_.dodgeKeep - settings_.dodgeKeepPerSeverityMps * input.avoidedSeverityMps / std::max(0.1, input.handling),
                                    settings_.dodgeMinKeep, 1.0);
     return input.speedMps * keep;
+}
+
+RiderlessRun BaselineFormulas::riderlessRun(const RiderlessRunInput& in) const {
+    const auto& s = settings_;
+    const double settle = s.riderlessSettleSeconds > 0.0 ? std::clamp(in.elapsedSeconds / s.riderlessSettleSeconds, 0.0, 1.0) : 1.0;
+    const double pace = s.riderlessKeep * in.crewTopSpeedMps;  // Where the horses settle without a driver.
+    RiderlessRun out;
+    out.targetSpeedMps = std::max(0.0, std::min(in.speedAtLossMps + (pace - in.speedAtLossMps) * settle, in.crewTopSpeedMps));
+    out.leaveTrack = in.elapsedSeconds >= s.riderlessSeconds + s.riderlessSecondsPerFear * std::clamp(in.horseFear, 0.0, 100.0);
+    return out;
 }
 
 } // namespace chariot::race
