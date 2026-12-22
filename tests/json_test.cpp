@@ -1,12 +1,16 @@
 // JSON adapter: fixture files equal the typed fixtures, strict field checks,
 // ruleset and script parsing, canonical outcome and event writers.
 
+#include "chariot/race/replay.hpp"
+#include "chariot/race/session.hpp"
 #include "chariot/race/validate.hpp"
+#include "chariot/race_policies/utility.hpp"
 #include "chariot/race_json/race_json.hpp"
 #include "demo_input.hpp"
 #include "lanes_input.hpp"
 
 #include <fstream>
+#include <memory>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -35,6 +39,78 @@ bool rejectsAt(const json::Parsed<T>& parsed, std::string_view path) {
     for (const auto& issue : parsed.issues)
         if (issue.path == path) return !parsed.value.has_value();
     return false;
+}
+
+// P6 formats: checkpoint, replay record, batch summary, ruleset writer.
+void p6Formats() {
+    auto ports = [] {
+        SessionPorts p;
+        p.policy = std::make_shared<policies::UtilityPolicy>(policies::UtilitySettings{1.0});
+        return p;
+    };
+    auto input = fixtures::decisionsDemoInput();
+    input.crews[0].controlMode = ControlMode::player_driver;
+    auto session = std::move(RaceSession::create(input, {}, ports()).session);
+    std::vector<PlayerCommand> commands;
+    while (session && session->currentTick() < 150) {
+        if (session->status() == SessionStatus::waiting_for_input) {
+            for (const auto& pd : session->pendingDecisions())
+                session->submit({0, pd.crewId, CommandKind::action, "hold_pace"});
+            continue;
+        }
+        if (!session->inTick() && session->currentTick() == 40) session->submit({0, "crew.2", CommandKind::signal, "push"});
+        session->advance(1);
+    }
+    check(session != nullptr, "P6 session created");
+    if (!session) return;
+    const auto cp = session->checkpoint();
+    const auto text = json::writeCheckpoint(cp);
+    const auto parsed = json::parseCheckpoint(text);
+    check(parsed.ok() && json::writeCheckpoint(*parsed.value) == text, "checkpoint round trip is stable");
+    if (parsed.ok()) {
+        auto resumed = RaceSession::resume(input, {}, ports(), *parsed.value);
+        check(resumed.session && resumed.session->digest() == session->digest(), "parsed checkpoint resumes the race");
+    }
+    auto tampered = text;
+    tampered.replace(tampered.find("\"tick\""), 6, "\"tock\"");
+    check(!json::parseCheckpoint(tampered).ok(), "unknown checkpoint field rejected");
+    auto wrongKind = text;
+    wrongKind.replace(wrongKind.find("race-checkpoint"), 15, "race-replay-xx");
+    check(!json::parseCheckpoint(wrongKind).ok(), "wrong checkpoint kind rejected");
+
+    json::ReplayRecord record;
+    record.input = input;
+    record.policy = "utility";
+    record.policyId = session->policy().policyId();
+    record.catalog = session->catalog();
+    record.injuries = session->injuryCatalog();
+    record.commands = cp.journal;
+    record.digest = cp.digest;
+    const auto recordText = json::writeReplayRecord(record);
+    const auto again = json::parseReplayRecord(recordText);
+    check(again.ok() && json::writeReplayRecord(*again.value) == recordText, "replay record round trip is stable");
+    if (again.ok()) {
+        check(fingerprint(again.value->input) == fingerprint(input) &&
+                  fingerprint(again.value->catalog) == fingerprint(record.catalog) &&
+                  fingerprint(again.value->injuries) == fingerprint(record.injuries) && again.value->digest == cp.digest,
+              "replay record keeps fingerprints and digest");
+    }
+    auto badDigest = recordText;
+    const auto at = badDigest.find("\"digest\": \"") + 11;
+    badDigest.replace(at, 1, "g");
+    check(!json::parseReplayRecord(badDigest).ok(), "non-hex digest rejected");
+
+    Ruleset rules;
+    rules.maxSpeedMps = 21.5;
+    const auto rulesText = json::writeRuleset(rules);
+    const auto rulesBack = json::parseRuleset(rulesText);
+    check(rulesBack.ok() && fingerprint(*rulesBack.value) == fingerprint(rules), "ruleset writer round trips");
+
+    BatchRequest request{fixtures::decisionsDemoInput(), {}, {1, 2}, ports};
+    const auto races = runBatch(request);
+    const auto summary = json::writeBatchSummary(summarize(races), races);
+    check(summary.find("\"kind\": \"race-batch\"") != std::string::npos && summary.find("\"races\": 2") != std::string::npos,
+          "batch summary written");
 }
 } // namespace
 
@@ -230,6 +306,7 @@ int main() {
           harmedText.find("\"failed\": \"running_gear\"") != std::string::npos &&
           harmedText.find("\"dead\": true") != std::string::npos, "outcome writes P5 facts");
 
+    p6Formats();
     std::cout << checks - failures << '/' << checks << " JSON adapter checks passed\n";
     return failures == 0 ? 0 : 1;
 }

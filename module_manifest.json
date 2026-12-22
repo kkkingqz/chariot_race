@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "moduleId": "chariot.race",
   "contractVersion": 2,
-  "status": "P5-aggression-and-harm",
+  "status": "P6-inspect-and-integrate",
   "scope": "one race as an isolated nested simulation",
   "implementedOperations": [
     {
@@ -105,18 +105,57 @@
       ],
       "writes": [],
       "implementation": "race_core"
-    }
-  ],
-  "plannedOperations": [
+    },
     {
       "id": "race.checkpoint",
       "kind": "query",
       "reads": [
         "RaceSession"
       ],
-      "writes": []
+      "writes": [
+        "Checkpoint"
+      ],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.resume",
+      "kind": "command",
+      "reads": [
+        "RaceInput",
+        "Ruleset",
+        "Checkpoint"
+      ],
+      "writes": [
+        "RaceSession"
+      ],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.replay_journal",
+      "kind": "command",
+      "reads": [
+        "RaceSession",
+        "PlayerCommand"
+      ],
+      "writes": [
+        "RaceSession"
+      ],
+      "implementation": "race_core"
+    },
+    {
+      "id": "race.batch",
+      "kind": "function",
+      "reads": [
+        "RaceInput",
+        "Ruleset"
+      ],
+      "writes": [
+        "BatchSummary"
+      ],
+      "implementation": "race_core"
     }
   ],
+  "plannedOperations": [],
   "ownership": {
     "ownedAtRuntimePlanned": [
       "RaceSession.actorStamina",
@@ -189,7 +228,8 @@
     ],
     "adapters": {
       "race_policies": "chariot::race_core only",
-      "race_json": "chariot::race_core, race_policies, vendored third_party/nlohmann/json 3.11.3 (MIT)"
+      "race_json": "chariot::race_core, race_policies, vendored third_party/nlohmann/json 3.11.3 (MIT)",
+      "race_world_fake": "chariot::race_core only (test adapter, in memory)"
     }
   },
   "evidence": {
@@ -205,6 +245,8 @@
     "incidentTests": "tests/incidents_test.cpp",
     "harmDecision": "docs/architecture/adr/0014-aggression-failures-injuries.md",
     "decisionDecision": "docs/architecture/adr/0013-decisions-and-commands.md",
-    "laneModelDecision": "docs/architecture/adr/0007-lane-model.md"
+    "laneModelDecision": "docs/architecture/adr/0007-lane-model.md",
+    "integrationTests": "tests/integration_test.cpp",
+    "replayDecision": "docs/architecture/adr/0015-replay-checkpoint-batch-world.md"
   }
 }

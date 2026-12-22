@@ -223,6 +223,27 @@ struct StepResult {
     SessionStatus status{SessionStatus::ready};
 };
 
+// P6 (ADR-0015): everything needed to bring a session back to this moment by
+// re-running it from its input: identity of what it runs (fingerprints of the
+// input, ruleset and catalogues, the policy's ID), where it stands (the next
+// tick, inside it or not), what it was told (the command journal and the
+// signals not yet applied) and the digest to verify against.
+inline constexpr std::uint32_t checkpoint_schema_version = 1;
+struct Checkpoint {
+    std::uint32_t schemaVersion{checkpoint_schema_version};
+    StableId raceId;
+    std::uint64_t inputFingerprint{};
+    std::uint64_t rulesFingerprint{};
+    std::uint64_t catalogFingerprint{};
+    std::uint64_t injuriesFingerprint{};
+    std::string policyId;
+    std::uint64_t tick{};          // currentTick() at the checkpoint.
+    bool inTick{};                 // Stage 1 of that tick has run (a pause, answered or not).
+    std::vector<PlayerCommand> journal;
+    std::vector<PlayerCommand> pendingSignals;  // Accepted, applied at the next tick start.
+    std::uint64_t digest{};
+};
+
 class RaceSession;
 
 // The ports a session asks. Only the policy is required; missing checks and
@@ -271,6 +292,17 @@ public:
     [[nodiscard]] const ActionCatalog& catalog() const noexcept { return *catalog_; }
     // The tick the next advance runs (or resumes).
     [[nodiscard]] std::uint64_t currentTick() const noexcept { return tick_; }
+    // True between stage 1 and the end of the current tick (a pause for input).
+    [[nodiscard]] bool inTick() const noexcept { return midTick_; }
+    // P6 (ADR-0015): a checkpoint of this moment, and a session brought back to
+    // a checkpoint by re-running the input with its journal. Resume refuses a
+    // different input, ruleset, catalogue or policy, and a digest that does not
+    // match (checkpoint_mismatch); same build profile only (ADR-0009).
+    [[nodiscard]] Checkpoint checkpoint() const;
+    [[nodiscard]] static CreateResult resume(RaceInput input, Ruleset rules, SessionPorts ports, const Checkpoint& checkpoint);
+    [[nodiscard]] const ICrewPolicy& policy() const noexcept { return *policy_; }
+    [[nodiscard]] const InjuryCatalog& injuryCatalog() const noexcept { return *injuryCatalog_; }
+    [[nodiscard]] const Ruleset& rules() const noexcept { return rules_; }
 
     [[nodiscard]] SessionStatus status() const noexcept { return status_; }
     [[nodiscard]] FaultReason faultReason() const noexcept { return fault_; }

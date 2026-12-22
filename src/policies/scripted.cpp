@@ -1,5 +1,7 @@
 #include "chariot/race_policies/scripted.hpp"
 
+#include "chariot/race/random.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -38,6 +40,21 @@ std::vector<ValidationIssue> validateScriptedPlan(const ScriptedPlan& plan, cons
         }
     }
     return issues;
+}
+
+std::string ScriptedPolicy::policyId() const {
+    std::string text = std::to_string(plan_.defaultSpeedMps);
+    for (const auto& [crew, script] : plan_.crews) {
+        text += "|" + crew + ":" + std::to_string(script.defaultSpeedMps) + ":" +
+                std::to_string(static_cast<int>(script.laneChangeMode));
+        for (const auto& [section, v] : script.sectionSpeedMps) text += "," + section + "=" + std::to_string(v);
+        for (const auto& [section, lane] : script.sectionLane) text += ";" + section + "=" + std::to_string(lane);
+    }
+    const auto hash = stableHash(text);
+    static const char* hex = "0123456789abcdef";
+    std::string id = "scripted/1 ";
+    for (int i = 15; i >= 0; --i) id += hex[(hash >> (4 * i)) & 0xfu];
+    return id;
 }
 
 CrewIntent ScriptedPolicy::decide(const DecisionContext& context) const {

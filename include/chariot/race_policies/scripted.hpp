@@ -30,6 +30,8 @@ class ScriptedPolicy final : public ICrewPolicy {
 public:
     explicit ScriptedPolicy(ScriptedPlan plan) : plan_(std::move(plan)) {}
     [[nodiscard]] CrewIntent decide(const DecisionContext& context) const override;
+    // "scripted/1 " and a hash of the whole plan.
+    [[nodiscard]] std::string policyId() const override;
     [[nodiscard]] const ScriptedPlan& plan() const noexcept { return plan_; }
 
 private:

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace chariot::race {
@@ -78,6 +79,9 @@ public:
     virtual ~ICrewPolicy() = default;
     // Must be a pure function of the context (replay relies on it).
     [[nodiscard]] virtual CrewIntent decide(const DecisionContext& context) const = 0;
+    // P6: a short identity of the policy and its settings, kept in checkpoints
+    // and replay records so that a resume with another policy is refused.
+    [[nodiscard]] virtual std::string policyId() const { return {}; }
 };
 
 } // namespace chariot::race

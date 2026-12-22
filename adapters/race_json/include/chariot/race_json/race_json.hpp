@@ -6,6 +6,7 @@
 
 #include "chariot/race/actions.hpp"
 #include "chariot/race/contracts.hpp"
+#include "chariot/race/replay.hpp"
 #include "chariot/race/rules.hpp"
 #include "chariot/race/session.hpp"
 #include "chariot/race_policies/scripted.hpp"
@@ -39,6 +40,27 @@ struct Parsed {
 // P5 (ADR-0014): an injury catalogue document (kind "race-injury-catalog",
 // schema 1), checked by validateInjuryCatalog after parsing.
 [[nodiscard]] Parsed<InjuryCatalog> parseInjuryCatalog(std::string_view text);
+
+// P6 (ADR-0015). A checkpoint document (kind "race-checkpoint") and a
+// self-contained replay record (kind "race-replay": input, ruleset, policy
+// name and ID, catalogues, command journal, expected digest). Digests and
+// fingerprints are 16 hex digits.
+[[nodiscard]] Parsed<Checkpoint> parseCheckpoint(std::string_view text);
+[[nodiscard]] std::string writeCheckpoint(const Checkpoint& checkpoint);
+struct ReplayRecord {
+    RaceInput input;
+    Ruleset rules;
+    std::string policy;                    // utility or greedy.
+    std::string policyId;
+    ActionCatalog catalog;
+    InjuryCatalog injuries;
+    std::vector<PlayerCommand> commands;
+    std::uint64_t digest{};
+};
+[[nodiscard]] Parsed<ReplayRecord> parseReplayRecord(std::string_view text);
+[[nodiscard]] std::string writeReplayRecord(const ReplayRecord& record);
+[[nodiscard]] std::string writeBatchSummary(const BatchSummary& summary, const std::vector<BatchRace>& races);
+[[nodiscard]] std::string writeRuleset(const Ruleset& rules);
 [[nodiscard]] Parsed<PlayerCommand> parseCommandLine(std::string_view line);
 // Every nonblank line of a JSONL text; paths carry the line number.
 [[nodiscard]] Parsed<std::vector<PlayerCommand>> parseCommands(std::string_view text);

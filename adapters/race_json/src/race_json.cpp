@@ -855,4 +855,207 @@ std::string writePendingLine(const PendingDecision& p) {
     return dumpSafe(d, -1);
 }
 
+
+namespace {
+std::string hex16(std::uint64_t v) {
+    static const char* digits = "0123456789abcdef";
+    std::string out(16, '0');
+    for (int i = 0; i < 16; ++i) out[static_cast<std::size_t>(i)] = digits[(v >> (60 - 4 * i)) & 0xfu];
+    return out;
+}
+bool fromHex16(const std::string& text, std::uint64_t& out) {
+    if (text.size() != 16) return false;
+    std::uint64_t v = 0;
+    for (const char c : text) {
+        v <<= 4;
+        if (c >= '0' && c <= '9') v |= static_cast<std::uint64_t>(c - '0');
+        else if (c >= 'a' && c <= 'f') v |= static_cast<std::uint64_t>(c - 'a' + 10);
+        else return false;
+    }
+    out = v;
+    return true;
+}
+void hexField(Reader& r, const json& node, const std::string& path, const char* name, std::uint64_t& out) {
+    std::string text;
+    r.string(node, path, name, text);
+    if (node.contains(name) && node[name].is_string() && !fromHex16(text, out))
+        r.fail(path + "/" + name, "expected 16 lowercase hex digits");
+}
+ordered_json commandsJson(const std::vector<PlayerCommand>& commands) {
+    ordered_json a = ordered_json::array();
+    for (const auto& c : commands)
+        a.push_back({{"tick", c.tick}, {"crewId", c.crewId}, {"kind", std::string(toString(c.kind))}, {"value", c.value}});
+    return a;
+}
+void readCommands(Reader& r, const json& node, const std::string& path, const char* name, std::vector<PlayerCommand>& out) {
+    const auto* a = r.field(node, path, name, true);
+    if (!a) return;
+    if (!a->is_array()) {
+        r.fail(path + "/" + name, "expected an array");
+        return;
+    }
+    for (std::size_t i = 0; i < a->size(); ++i) {
+        auto parsed = parseCommandLine((*a)[i].dump());
+        for (const auto& issue : parsed.issues)
+            r.fail(path + "/" + name + "/" + std::to_string(i) + (issue.path == "/" ? "" : issue.path), issue.message);
+        if (parsed.ok()) out.push_back(std::move(*parsed.value));
+    }
+    for (std::size_t i = 1; i < out.size(); ++i)
+        if (out[i].tick < out[i - 1].tick) r.fail(path + "/" + name + "/" + std::to_string(i), "commands must be in tick order");
+}
+template<class T>
+void readNested(Reader& r, const json& node, const char* name, Parsed<T> (*parse)(std::string_view), T& out) {
+    const auto* v = r.field(node, "", name, true);
+    if (!v) return;
+    auto parsed = parse(v->dump());
+    for (const auto& issue : parsed.issues) r.fail("/" + std::string(name) + (issue.path == "/" ? "" : issue.path), issue.message);
+    if (parsed.ok()) out = std::move(*parsed.value);
+}
+} // namespace
+
+std::string writeRuleset(const Ruleset& rules) {
+    ordered_json d;
+    d["rulesetId"] = rules.rulesetId;
+    d["rulesetVersion"] = rules.rulesetVersion;
+    d["maxSpeedMps"] = rules.maxSpeedMps;
+    d["horseTopSpeedMps"] = rules.horseTopSpeedMps;
+    d["accelerationMps2"] = rules.accelerationMps2;
+    d["brakingMps2"] = rules.brakingMps2;
+    d["cornerLateralAccelMps2"] = rules.cornerLateralAccelMps2;
+    d["crewLengthMeters"] = rules.crewLengthMeters;
+    d["startRowGapMeters"] = rules.startRowGapMeters;
+    d["followGapMeters"] = rules.followGapMeters;
+    d["finishTieUs"] = rules.finishTieUs;
+    d["laneChangeDurationUs"] = rules.laneChangeDurationUs;
+    d["decisionRetryUs"] = rules.decisionRetryUs;
+    d["minContactSeverityMps"] = rules.minContactSeverityMps;
+    d["wreckLengthMeters"] = rules.wreckLengthMeters;
+    d["obstacleLookaheadMeters"] = rules.obstacleLookaheadMeters;
+    return dumpSafe(d, 2) + "\n";
+}
+
+std::string writeCheckpoint(const Checkpoint& cp) {
+    ordered_json d;
+    d["kind"] = "race-checkpoint";
+    d["schemaVersion"] = cp.schemaVersion;
+    d["raceId"] = cp.raceId;
+    d["inputFingerprint"] = hex16(cp.inputFingerprint);
+    d["rulesFingerprint"] = hex16(cp.rulesFingerprint);
+    d["catalogFingerprint"] = hex16(cp.catalogFingerprint);
+    d["injuriesFingerprint"] = hex16(cp.injuriesFingerprint);
+    d["policyId"] = cp.policyId;
+    d["tick"] = cp.tick;
+    d["inTick"] = cp.inTick;
+    d["journal"] = commandsJson(cp.journal);
+    d["pendingSignals"] = commandsJson(cp.pendingSignals);
+    d["digest"] = hex16(cp.digest);
+    return dumpSafe(d, 2) + "\n";
+}
+
+Parsed<Checkpoint> parseCheckpoint(std::string_view text) {
+    Parsed<Checkpoint> result;
+    auto doc = parseText(text, result.issues);
+    if (!doc) return result;
+    Reader r;
+    Checkpoint cp;
+    if (r.object(*doc, "", {"kind", "schemaVersion", "raceId", "inputFingerprint", "rulesFingerprint", "catalogFingerprint",
+                            "injuriesFingerprint", "policyId", "tick", "inTick", "journal", "pendingSignals", "digest"})) {
+        const json& d = *doc;
+        std::string kind;
+        r.string(d, "", "kind", kind);
+        if (!kind.empty() && kind != "race-checkpoint") r.fail("/kind", "expected race-checkpoint");
+        r.unsignedInt(d, "", "schemaVersion", cp.schemaVersion);
+        if (d.contains("schemaVersion") && cp.schemaVersion != checkpoint_schema_version)
+            r.fail("/schemaVersion", "supported checkpoint schema is 1");
+        r.string(d, "", "raceId", cp.raceId);
+        hexField(r, d, "", "inputFingerprint", cp.inputFingerprint);
+        hexField(r, d, "", "rulesFingerprint", cp.rulesFingerprint);
+        hexField(r, d, "", "catalogFingerprint", cp.catalogFingerprint);
+        hexField(r, d, "", "injuriesFingerprint", cp.injuriesFingerprint);
+        r.string(d, "", "policyId", cp.policyId);
+        r.unsignedInt(d, "", "tick", cp.tick);
+        r.boolean(d, "", "inTick", cp.inTick);
+        readCommands(r, d, "", "journal", cp.journal);
+        readCommands(r, d, "", "pendingSignals", cp.pendingSignals);
+        hexField(r, d, "", "digest", cp.digest);
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) result.value = std::move(cp);
+    return result;
+}
+
+std::string writeReplayRecord(const ReplayRecord& rec) {
+    ordered_json d;
+    d["kind"] = "race-replay";
+    d["schemaVersion"] = 1;
+    d["policy"] = rec.policy;
+    d["policyId"] = rec.policyId;
+    d["input"] = ordered_json::parse(writeRaceInput(rec.input));
+    d["rules"] = ordered_json::parse(writeRuleset(rec.rules));
+    d["catalog"] = ordered_json::parse(writeActionCatalog(rec.catalog));
+    d["injuries"] = ordered_json::parse(writeInjuryCatalog(rec.injuries));
+    d["commands"] = commandsJson(rec.commands);
+    d["digest"] = hex16(rec.digest);
+    return dumpSafe(d, 2) + "\n";
+}
+
+Parsed<ReplayRecord> parseReplayRecord(std::string_view text) {
+    Parsed<ReplayRecord> result;
+    auto doc = parseText(text, result.issues);
+    if (!doc) return result;
+    Reader r;
+    ReplayRecord rec;
+    if (r.object(*doc, "", {"kind", "schemaVersion", "policy", "policyId", "input", "rules", "catalog", "injuries",
+                            "commands", "digest"})) {
+        const json& d = *doc;
+        std::string kind;
+        r.string(d, "", "kind", kind);
+        if (!kind.empty() && kind != "race-replay") r.fail("/kind", "expected race-replay");
+        std::uint32_t schema = 0;
+        r.unsignedInt(d, "", "schemaVersion", schema);
+        if (d.contains("schemaVersion") && schema != 1) r.fail("/schemaVersion", "supported replay schema is 1");
+        r.string(d, "", "policy", rec.policy);
+        if (!rec.policy.empty() && rec.policy != "utility" && rec.policy != "greedy")
+            r.fail("/policy", "expected utility or greedy");
+        r.string(d, "", "policyId", rec.policyId);
+        readNested(r, d, "input", parseRaceInput, rec.input);
+        readNested(r, d, "rules", parseRuleset, rec.rules);
+        readNested(r, d, "catalog", parseActionCatalog, rec.catalog);
+        readNested(r, d, "injuries", parseInjuryCatalog, rec.injuries);
+        readCommands(r, d, "", "commands", rec.commands);
+        hexField(r, d, "", "digest", rec.digest);
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) result.value = std::move(rec);
+    return result;
+}
+
+std::string writeBatchSummary(const BatchSummary& s, const std::vector<BatchRace>& races) {
+    ordered_json d;
+    d["kind"] = "race-batch";
+    d["schemaVersion"] = 1;
+    d["races"] = s.races;
+    d["completed"] = s.completed;
+    d["faulted"] = s.faulted;
+    d["invalid"] = s.invalid;
+    d["injuries"] = s.injuries;
+    d["deaths"] = s.deaths;
+    d["crews"] = ordered_json::array();
+    for (const auto& c : s.crews) {
+        ordered_json dnf = ordered_json::object();
+        for (const auto& [reason, n] : c.dnf) dnf[reason] = n;
+        d["crews"].push_back({{"crewId", c.crewId}, {"starts", c.starts}, {"wins", c.wins}, {"podiums", c.podiums},
+                              {"finishes", c.finishes}, {"meanPlace", c.meanPlace},
+                              {"meanFinishSeconds", c.meanFinishSeconds}, {"dnf", std::move(dnf)}});
+    }
+    d["seeds"] = ordered_json::array();
+    for (const auto& r : races) {
+        ordered_json entry{{"seed", r.seed}, {"status", std::string(toString(r.status))}, {"digest", hex16(r.digest)}};
+        if (!r.issues.empty()) entry["issue"] = std::string(toString(r.issues.front().code));
+        if (r.outcome && !r.outcome->classification.empty()) entry["winner"] = r.outcome->classification.front().crewId;
+        d["seeds"].push_back(std::move(entry));
+    }
+    return dumpSafe(d, 2) + "\n";
+}
+
 } // namespace chariot::race::json

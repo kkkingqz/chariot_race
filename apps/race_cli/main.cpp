@@ -6,7 +6,9 @@
 #include "demo_input.hpp"
 #include "lanes_input.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -20,7 +22,7 @@ namespace {
 using namespace chariot::race;
 
 void help() {
-    std::cout << "race-cli 0.5.0 - chariot race host (P5: aggression, failures, injuries, DNF)\n"
+    std::cout << "race-cli 0.6.0 - chariot race host (P6: batch, replay, checkpoint)\n"
               << "Usage:\n"
               << "  race-cli --help\n"
               << "  race-cli validate-demo\n"
@@ -36,6 +38,11 @@ void help() {
               << "      decision is one JSON line on stdout; answer with command lines on stdin:\n"
               << "      {\"crewId\": \"crew.1\", \"kind\": \"action\", \"value\": \"accelerate\"}\n"
               << "      or a signal {\"crewId\": ..., \"kind\": \"signal\", \"value\": \"push|hold|careful|none|withdraw\"}.\n"
+              << "  race-cli run ... --stop-at T --checkpoint cp.json   stop before tick T, write a checkpoint\n"
+              << "  race-cli resume <input.json> --checkpoint cp.json [run options]   continue from a checkpoint\n"
+              << "  race-cli run ... --record replay.json   also write a self-contained replay record (utility, greedy)\n"
+              << "  race-cli replay <replay.json>          re-run a record and check its digest\n"
+              << "  race-cli batch <input.json> --seeds 1..100 [--rules] [--policy] [--catalog] [--injuries] [--out]\n"
               << "  race-cli run-demo [--out outcome.json] [--events events.jsonl]\n"
               << "--commands replays a journal: signals at their tick, actions when the crew's\n"
               << "decision is pending at that tick; give the --policy and --catalog of the recorded\n"
@@ -79,6 +86,8 @@ int printIssues(const std::vector<ValidationIssue>& issues) {
 
 struct RunOptions {
     std::optional<std::string> rules, script, out, events, catalog, commands, trace, journal, injuries;
+    std::optional<std::string> record, checkpoint, seeds;
+    std::optional<std::uint64_t> stopAt;
     std::string policy{"scripted"};
 };
 
@@ -126,44 +135,52 @@ bool report(const SubmitResult& result, const PlayerCommand& command) {
     return false;
 }
 
-// Replays a command journal; without one, player crews cannot be answered.
+// Feeds a command journal (replayJournal); without one, player crews cannot
+// be answered. With --stop-at it stops before that tick and writes a checkpoint.
 int runBatch(RaceSession& session, const std::vector<PlayerCommand>& commands, const RunOptions& options) {
-    std::size_t next = 0;
-    while (running(session)) {
-        if (session.status() == SessionStatus::waiting_for_input) {
-            const auto tick = session.currentTick();
-            bool answered = false;
-            for (; next < commands.size() && commands[next].tick == tick; ++next) {
-                // A journal lists a tick's signals before its answers (signals
-                // take effect when the tick starts).
-                if (commands[next].kind == CommandKind::signal) {
-                    std::cerr << "signal for " << commands[next].crewId << " at tick " << tick
-                              << " comes after that tick's answers\n";
-                    return 1;
-                }
-                if (!report(session.submit(commands[next]), commands[next])) return 1;
-                answered = true;
-            }
-            if (!answered || session.status() == SessionStatus::waiting_for_input) {
-                for (const auto& p : session.pendingDecisions())
-                    std::cerr << "no command for " << p.crewId << " at tick " << p.tick << '\n';
-                return 1;
-            }
-            continue;
-        }
-        // Signals of this tick go in before it starts; actions wait for their pause.
-        while (next < commands.size() && commands[next].tick < session.currentTick()) {
-            std::cerr << "command for tick " << commands[next].tick << " came too late\n";
+    std::optional<ReplayStop> stop;
+    if (options.stopAt) stop = ReplayStop{*options.stopAt, false};
+    const auto result = replayJournal(session, commands, stop);
+    if (result.rejectedAt) {
+        report(result.rejection, commands[*result.rejectedAt]);
+        return 1;
+    }
+    if (result.missingAnswer) {
+        std::cerr << "no command for " << *result.missingAnswer << " at tick " << session.currentTick() << '\n';
+        return 1;
+    }
+    if (!result.ok && !stop) {
+        std::cerr << "the commands do not fit this race (a command for a past tick, or a signal after its tick's answers)\n";
+        return 1;
+    }
+    if (stop) {
+        if (session.currentTick() != stop->tick) {
+            std::cerr << "the race ended before tick " << stop->tick << '\n';
             return 1;
         }
-        while (next < commands.size() && commands[next].tick == session.currentTick() &&
-               commands[next].kind == CommandKind::signal) {
-            if (!report(session.submit(commands[next]), commands[next])) return 1;
-            ++next;
+        if (!writeFile(*options.checkpoint, json::writeCheckpoint(session.checkpoint()))) {
+            std::cerr << "cannot write " << *options.checkpoint << '\n';
+            return 1;
         }
-        session.advance(1);
+        std::cout << "checkpoint at tick " << stop->tick << " written to " << *options.checkpoint << '\n';
+        return 0;
     }
-    if (next < commands.size()) std::cerr << "warning: " << commands.size() - next << " commands were not used\n";
+    if (result.unused > 0) std::cerr << "warning: " << result.unused << " commands were not used\n";
+    if (options.record) {
+        json::ReplayRecord record;
+        record.input = session.input();
+        record.rules = session.rules();
+        record.policy = options.policy;
+        record.policyId = session.policy().policyId();
+        record.catalog = session.catalog();
+        record.injuries = session.injuryCatalog();
+        record.commands = session.commandJournal();
+        record.digest = session.digest();
+        if (!writeFile(*options.record, json::writeReplayRecord(record))) {
+            std::cerr << "cannot write " << *options.record << '\n';
+            return 1;
+        }
+    }
     return finish(session, options);
 }
 
@@ -202,41 +219,148 @@ std::shared_ptr<const ICrewPolicy> makePolicy(const std::string& name, policies:
     return nullptr;
 }
 
-int runRace(RaceInput input, Ruleset rules, const RunOptions& options, bool interactive) {
+enum class Mode { run, play, resume };
+
+// The ports a run uses, from the options; empty policy on a load error.
+std::optional<SessionPorts> buildPorts(const RunOptions& options, const RaceInput& input) {
     policies::ScriptedPlan plan;
     if (options.script) {
         auto loaded = load<policies::ScriptedPlan>(*options.script, json::parseScriptedPlan);
-        if (!loaded) return 1;
+        if (!loaded) return std::nullopt;
         plan = std::move(*loaded);
-        if (const auto planIssues = policies::validateScriptedPlan(plan, input); !planIssues.empty())
-            return printIssues(planIssues);
+        if (const auto planIssues = policies::validateScriptedPlan(plan, input); !planIssues.empty()) {
+            printIssues(planIssues);
+            return std::nullopt;
+        }
     }
     SessionPorts ports;
     ports.policy = makePolicy(options.policy, std::move(plan));
     if (options.catalog) {
         auto loaded = load<ActionCatalog>(*options.catalog, json::parseActionCatalog);
-        if (!loaded) return 1;
+        if (!loaded) return std::nullopt;
         ports.catalog = std::make_shared<const ActionCatalog>(std::move(*loaded));
     }
     if (options.injuries) {
         auto loaded = load<InjuryCatalog>(*options.injuries, json::parseInjuryCatalog);
-        if (!loaded) return 1;
+        if (!loaded) return std::nullopt;
         ports.injuries = std::make_shared<const InjuryCatalog>(std::move(*loaded));
     }
     ports.options.trace = options.trace.has_value();
+    return ports;
+}
+
+int runRace(RaceInput input, Ruleset rules, const RunOptions& options, Mode mode) {
+    auto ports = buildPorts(options, input);
+    if (!ports) return 1;
     std::vector<PlayerCommand> commands;
     if (options.commands) {
         auto loaded = load<std::vector<PlayerCommand>>(*options.commands, json::parseCommands);
         if (!loaded) return 1;
         commands = std::move(*loaded);
     }
-    auto created = RaceSession::create(std::move(input), std::move(rules), std::move(ports));
+    CreateResult created;
+    if (mode == Mode::resume) {
+        auto checkpoint = load<Checkpoint>(*options.checkpoint, json::parseCheckpoint);
+        if (!checkpoint) return 1;
+        // A full journal may be given: the part the checkpoint already holds
+        // (its journal, then its pending signals) is dropped from the front.
+        auto same = [](const PlayerCommand& a, const PlayerCommand& b) {
+            return a.tick == b.tick && a.crewId == b.crewId && a.kind == b.kind && a.value == b.value;
+        };
+        std::vector<PlayerCommand> held = checkpoint->journal;
+        held.insert(held.end(), checkpoint->pendingSignals.begin(), checkpoint->pendingSignals.end());
+        if (held.size() <= commands.size() && std::equal(held.begin(), held.end(), commands.begin(), same))
+            commands.erase(commands.begin(), commands.begin() + static_cast<std::ptrdiff_t>(held.size()));
+        created = RaceSession::resume(std::move(input), std::move(rules), std::move(*ports), *checkpoint);
+    } else {
+        created = RaceSession::create(std::move(input), std::move(rules), std::move(*ports));
+    }
     if (!created.session) return printIssues(created.issues);
-    return interactive ? runInteractive(*created.session, options) : runBatch(*created.session, commands, options);
+    return mode == Mode::play ? runInteractive(*created.session, options) : runBatch(*created.session, commands, options);
+}
+
+// "1..100" or "3,5,8".
+std::optional<std::vector<std::uint64_t>> parseSeeds(const std::string& text) {
+    std::vector<std::uint64_t> seeds;
+    try {
+        if (const auto dots = text.find(".."); dots != std::string::npos) {
+            const auto from = std::stoull(text.substr(0, dots));
+            const auto to = std::stoull(text.substr(dots + 2));
+            if (to < from || to - from > 100000) return std::nullopt;
+            for (auto v = from; v <= to; ++v) seeds.push_back(v);
+        } else {
+            std::size_t start = 0;
+            while (start <= text.size()) {
+                const auto comma = text.find(',', start);
+                seeds.push_back(std::stoull(text.substr(start, comma == std::string::npos ? std::string::npos : comma - start)));
+                if (comma == std::string::npos) break;
+                start = comma + 1;
+            }
+        }
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+    if (seeds.empty()) return std::nullopt;
+    return seeds;
+}
+
+int runSeries(RaceInput input, Ruleset rules, const RunOptions& options) {
+    const auto seeds = parseSeeds(*options.seeds);
+    if (!seeds) {
+        std::cerr << "--seeds expects A..B or a,b,c\n";
+        return 2;
+    }
+    auto ports = buildPorts(options, input);
+    if (!ports) return 1;
+    BatchRequest request;
+    request.input = std::move(input);
+    request.rules = std::move(rules);
+    request.seeds = *seeds;
+    request.ports = [p = *ports] { return p; };
+    const auto races = runBatch(request);
+    for (const auto& r : races)
+        if (!r.issues.empty()) return printIssues(r.issues);
+    const auto text = json::writeBatchSummary(summarize(races), races);
+    if (options.out) {
+        if (!writeFile(*options.out, text)) {
+            std::cerr << "cannot write " << *options.out << '\n';
+            return 1;
+        }
+    } else {
+        std::cout << text;
+    }
+    return 0;
+}
+
+int runReplayRecord(const std::string& path) {
+    auto record = load<json::ReplayRecord>(path, json::parseReplayRecord);
+    if (!record) return 1;
+    SessionPorts ports;
+    ports.policy = makePolicy(record->policy, {});
+    ports.catalog = std::make_shared<const ActionCatalog>(record->catalog);
+    ports.injuries = std::make_shared<const InjuryCatalog>(record->injuries);
+    if (ports.policy->policyId() != record->policyId) {
+        std::cerr << "the recorded policy settings are not available here (" << record->policyId << ")\n";
+        return 1;
+    }
+    auto created = RaceSession::create(record->input, record->rules, ports);
+    if (!created.session) return printIssues(created.issues);
+    const auto result = replayJournal(*created.session, record->commands);
+    if (!result.ok) {
+        std::cerr << "the recorded commands do not replay\n";
+        return 1;
+    }
+    if (result.digest != record->digest) {
+        std::cerr << "replay digest differs from the record (same build profile only, ADR-0009)\n";
+        return 1;
+    }
+    std::cout << "replay matches the recorded digest\n";
+    return 0;
 }
 
 std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args, std::size_t from, bool allowInputs,
-                                       bool interactive = false) {
+                                       Mode mode = Mode::run, bool series = false) {
+    const bool interactive = mode == Mode::play;
     RunOptions options;
     for (std::size_t i = from; i < args.size(); i += 2) {
         if (i + 1 >= args.size()) return std::nullopt;
@@ -250,12 +374,30 @@ std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args
         else if (allowInputs && args[i] == "--trace") options.trace = value;
         else if (allowInputs && args[i] == "--journal") options.journal = value;
         else if (allowInputs && args[i] == "--injuries") options.injuries = value;
+        else if (allowInputs && args[i] == "--record") options.record = value;
+        else if (allowInputs && args[i] == "--checkpoint") options.checkpoint = value;
+        else if (allowInputs && args[i] == "--seeds") options.seeds = value;
+        else if (allowInputs && args[i] == "--stop-at") {
+            try {
+                options.stopAt = std::stoull(value);
+            } catch (const std::exception&) {
+                return std::nullopt;
+            }
+        }
         else if (allowInputs && args[i] == "--policy") options.policy = value;
         else return std::nullopt;
     }
     if (options.policy != "scripted" && options.policy != "utility" && options.policy != "greedy") return std::nullopt;
     if (options.script && options.policy != "scripted") return std::nullopt;
     if (interactive && options.commands) return std::nullopt;
+    if (interactive && (options.stopAt || options.record || options.checkpoint)) return std::nullopt;
+    if (mode == Mode::run && options.stopAt.has_value() != options.checkpoint.has_value()) return std::nullopt;
+    if (mode == Mode::resume && (!options.checkpoint || options.stopAt)) return std::nullopt;
+    if (options.stopAt && options.record) return std::nullopt;
+    if (options.record && options.policy != "utility" && options.policy != "greedy") return std::nullopt;
+    if (series != options.seeds.has_value()) return std::nullopt;
+    if (series && (options.commands || options.record || options.checkpoint || options.trace || options.journal || options.events))
+        return std::nullopt;
     return options;
 }
 } // namespace
@@ -285,7 +427,7 @@ int main(int argc, char* argv[]) {
     if (!args.empty() && args[0] == "run-demo") {
         const auto options = parseOptions(args, 1, false);
         if (!options) { help(); return 2; }
-        return runRace(fixtures::laneDemoInput(), Ruleset{}, *options, false);
+        return runRace(fixtures::laneDemoInput(), Ruleset{}, *options, Mode::run);
     }
     if (args.size() == 1 && args[0] == "catalog") {
         std::cout << json::writeActionCatalog(starterCatalog());
@@ -295,8 +437,11 @@ int main(int argc, char* argv[]) {
         std::cout << json::writeInjuryCatalog(starterInjuries());
         return 0;
     }
-    if (args.size() >= 2 && (args[0] == "run" || args[0] == "play")) {
-        const auto options = parseOptions(args, 2, true, args[0] == "play");
+    if (args.size() == 2 && args[0] == "replay") return runReplayRecord(std::string(args[1]));
+    if (args.size() >= 2 && (args[0] == "run" || args[0] == "play" || args[0] == "resume" || args[0] == "batch")) {
+        const Mode mode = args[0] == "play" ? Mode::play : args[0] == "resume" ? Mode::resume : Mode::run;
+        const bool series = args[0] == "batch";
+        const auto options = parseOptions(args, 2, true, mode, series);
         if (!options) { help(); return 2; }
         auto input = load<RaceInput>(std::string(args[1]), json::parseRaceInput);
         if (!input) return 1;
@@ -306,7 +451,8 @@ int main(int argc, char* argv[]) {
             if (!loaded) return 1;
             rules = std::move(*loaded);
         }
-        return runRace(std::move(*input), std::move(rules), *options, args[0] == "play");
+        if (series) return runSeries(std::move(*input), std::move(rules), *options);
+        return runRace(std::move(*input), std::move(rules), *options, mode);
     }
     std::cerr << "Unknown command or missing arguments. See race-cli --help.\n";
     return 2;
