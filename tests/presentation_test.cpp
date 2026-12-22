@@ -18,10 +18,10 @@ using chariot::presentation_jsonl::StreamErrorCode;
 
 namespace {
 int failures = 0;
-int checks = 0;
+int checkCount = 0;
 
 void check(bool condition, std::string_view scenario) {
-    ++checks;
+    ++checkCount;
     if (!condition) {
         ++failures;
         std::cerr << "FAILED: " << scenario << '\n';
@@ -256,6 +256,6 @@ int main() {
     streamOrder();
     pacing();
     scriptedDemo();
-    std::cout << "presentation checks: " << checks << ", failures: " << failures << '\n';
+    std::cout << "presentation checks: " << checkCount << ", failures: " << failures << '\n';
     return failures == 0 ? 0 : 1;
 }

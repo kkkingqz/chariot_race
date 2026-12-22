@@ -1,0 +1,50 @@
+name: Linux x64 AppImage
+# Every push to main builds RaceViewer-<commit>-x86_64.AppImage (viewer,
+# race-cli and fixtures; tools/build_appimage.sh) and keeps it as a workflow
+# artifact for download (owner, 2026-12-22). Publishing a GitHub Release
+# stays a manual step.
+on:
+  push:
+    branches: [main, claude/project-thread-actbdi]  # TEMP: branch until the workflow is proven
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-latest
+    env:
+      FLUTTER_VERSION: 3.50.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev desktop-file-utils
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          base=https://storage.googleapis.com/flutter_infra_release/releases
+          archive=stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz
+          curl -sSfL -o releases.json "$base/releases_linux.json"
+          expected=$(python3 -c "import json,sys; r=json.load(open('releases.json'))['releases']; print(next(x['sha256'] for x in r if x['archive']=='$archive'))")
+          curl -sSfL -o flutter.tar.xz "$base/$archive"
+          echo "$expected  flutter.tar.xz" | sha256sum -c -
+          tar xf flutter.tar.xz
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Resolve viewer workspace
+        working-directory: viewer
+        run: flutter pub get
+      - name: Build the AppImage
+        run: tools/build_appimage.sh --version "${GITHUB_SHA::7}" --out "$RUNNER_TEMP/appimage"
+      - name: Smoke test the bundled race-cli
+        run: APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP"/appimage/RaceViewer-*-x86_64.AppImage race-cli validate-demo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RaceViewer-${{ github.sha }}-x86_64
+          path: |
+            ${{ runner.temp }}/appimage/RaceViewer-*-x86_64.AppImage
+            ${{ runner.temp }}/appimage/RaceViewer-*-x86_64.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 90

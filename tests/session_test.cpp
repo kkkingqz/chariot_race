@@ -33,10 +33,10 @@ SessionPorts portsOf(std::shared_ptr<const ICrewPolicy> policy, std::shared_ptr<
     return ports;
 }
 int failures = 0;
-int checks = 0;
+int checkCount = 0;
 
 void check(bool condition, std::string_view scenario) {
-    ++checks;
+    ++checkCount;
     if (!condition) {
         ++failures;
         std::cerr << "FAILED: " << scenario << '\n';
@@ -1526,6 +1526,6 @@ int main() {
     tickGuard();
     dtSensitivity();
     createErrors();
-    std::cout << checks - failures << '/' << checks << " session checks passed\n";
+    std::cout << checkCount - failures << '/' << checkCount << " session checks passed\n";
     return failures == 0 ? 0 : 1;
 }

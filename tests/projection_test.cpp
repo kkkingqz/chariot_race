@@ -19,9 +19,9 @@ namespace {
 using namespace chariot;
 using namespace chariot::presentation;
 
-int checks = 0, failures = 0;
+int checkCount = 0, failures = 0;
 void check(bool condition, std::string_view scenario) {
-    ++checks;
+    ++checkCount;
     if (!condition) {
         ++failures;
         std::cerr << "FAIL: " << scenario << '\n';
@@ -225,6 +225,6 @@ int main() {
     debugScope();
     projectionPieces();
     overtakes();
-    std::cout << "projection checks: " << checks << ", failures: " << failures << '\n';
+    std::cout << "projection checks: " << checkCount << ", failures: " << failures << '\n';
     return failures == 0 ? 0 : 1;
 }

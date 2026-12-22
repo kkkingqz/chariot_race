@@ -11,10 +11,10 @@ using namespace chariot::race;
 
 namespace {
 int failures = 0;
-int checks = 0;
+int checkCount = 0;
 
 void check(bool condition, std::string_view scenario) {
-    ++checks;
+    ++checkCount;
     if (!condition) {
         ++failures;
         std::cerr << "FAILED: " << scenario << '\n';
@@ -141,6 +141,6 @@ int main() {
     rejected("invalid control mode", IssueCode::invalidControlMode, [](auto& in){ in.crews[0].controlMode = static_cast<ControlMode>(99); });
     check(toString(IssueCode::invalidStamina) == "invalid_stamina", "stable issue name");
 
-    std::cout << checks << " checks; " << failures << " failures\n";
+    std::cout << checkCount << " checks; " << failures << " failures\n";
     return failures == 0 ? 0 : 1;
 }

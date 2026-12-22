@@ -23,10 +23,10 @@ using namespace chariot::race;
 namespace {
 
 int failures = 0;
-int checks = 0;
+int checkCount = 0;
 
 void check(bool condition, std::string_view scenario) {
-    ++checks;
+    ++checkCount;
     if (!condition) {
         ++failures;
         std::cerr << "FAILED: " << scenario << '\n';
@@ -473,6 +473,6 @@ int main() {
     signalToFinishingCrew();
     badFormulaAnswers();
     horses();
-    std::cout << checks << " checks; " << failures << " failures\n";
+    std::cout << checkCount << " checks; " << failures << " failures\n";
     return failures == 0 ? 0 : 1;
 }

@@ -20,9 +20,9 @@ using namespace chariot::race;
 
 namespace {
 int failures = 0;
-int checks = 0;
+int checkCount = 0;
 void check(bool condition, std::string_view scenario) {
-    ++checks;
+    ++checkCount;
     if (!condition) {
         ++failures;
         std::cerr << "FAILED: " << scenario << '\n';
@@ -320,6 +320,6 @@ int main() {
           harmedText.find("\"dead\": true") != std::string::npos, "outcome writes P5 facts");
 
     p6Formats();
-    std::cout << checks - failures << '/' << checks << " JSON adapter checks passed\n";
+    std::cout << checkCount - failures << '/' << checkCount << " JSON adapter checks passed\n";
     return failures == 0 ? 0 : 1;
 }

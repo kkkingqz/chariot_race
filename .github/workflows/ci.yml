@@ -2,10 +2,8 @@ name: Native build and contract tests
 on: [push, pull_request]
 jobs:
   build:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # Linux only for now (owner, 2026-12-22); Windows and macOS later.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Check repository structure
