@@ -944,11 +944,13 @@ std::string writeCheckpoint(const Checkpoint& cp) {
     d["catalogFingerprint"] = hex16(cp.catalogFingerprint);
     d["injuriesFingerprint"] = hex16(cp.injuriesFingerprint);
     d["policyId"] = cp.policyId;
+    d["settingsId"] = cp.settingsId;
     d["tick"] = cp.tick;
     d["inTick"] = cp.inTick;
     d["journal"] = commandsJson(cp.journal);
     d["pendingSignals"] = commandsJson(cp.pendingSignals);
     d["digest"] = hex16(cp.digest);
+    d["pendingDigest"] = hex16(cp.pendingDigest);
     return dumpSafe(d, 2) + "\n";
 }
 
@@ -959,11 +961,12 @@ Parsed<Checkpoint> parseCheckpoint(std::string_view text) {
     Reader r;
     Checkpoint cp;
     if (r.object(*doc, "", {"kind", "schemaVersion", "raceId", "inputFingerprint", "rulesFingerprint", "catalogFingerprint",
-                            "injuriesFingerprint", "policyId", "tick", "inTick", "journal", "pendingSignals", "digest"})) {
+                            "injuriesFingerprint", "policyId", "settingsId", "tick", "inTick", "journal", "pendingSignals",
+                            "digest", "pendingDigest"})) {
         const json& d = *doc;
         std::string kind;
         r.string(d, "", "kind", kind);
-        if (!kind.empty() && kind != "race-checkpoint") r.fail("/kind", "expected race-checkpoint");
+        if (d.contains("kind") && kind != "race-checkpoint") r.fail("/kind", "expected race-checkpoint");
         r.unsignedInt(d, "", "schemaVersion", cp.schemaVersion);
         if (d.contains("schemaVersion") && cp.schemaVersion != checkpoint_schema_version)
             r.fail("/schemaVersion", "supported checkpoint schema is 1");
@@ -973,11 +976,16 @@ Parsed<Checkpoint> parseCheckpoint(std::string_view text) {
         hexField(r, d, "", "catalogFingerprint", cp.catalogFingerprint);
         hexField(r, d, "", "injuriesFingerprint", cp.injuriesFingerprint);
         r.string(d, "", "policyId", cp.policyId);
+        r.string(d, "", "settingsId", cp.settingsId);
         r.unsignedInt(d, "", "tick", cp.tick);
         r.boolean(d, "", "inTick", cp.inTick);
         readCommands(r, d, "", "journal", cp.journal);
         readCommands(r, d, "", "pendingSignals", cp.pendingSignals);
         hexField(r, d, "", "digest", cp.digest);
+        hexField(r, d, "", "pendingDigest", cp.pendingDigest);
+        for (std::size_t i = 0; i < cp.pendingSignals.size(); ++i)
+            if (cp.pendingSignals[i].kind != CommandKind::signal)
+                r.fail("/pendingSignals/" + std::to_string(i) + "/kind", "expected signal");
     }
     result.issues = std::move(r.issues);
     if (result.issues.empty()) result.value = std::move(cp);
@@ -990,6 +998,7 @@ std::string writeReplayRecord(const ReplayRecord& rec) {
     d["schemaVersion"] = 1;
     d["policy"] = rec.policy;
     d["policyId"] = rec.policyId;
+    d["settingsId"] = rec.settingsId;
     d["input"] = ordered_json::parse(writeRaceInput(rec.input));
     d["rules"] = ordered_json::parse(writeRuleset(rec.rules));
     d["catalog"] = ordered_json::parse(writeActionCatalog(rec.catalog));
@@ -1005,19 +1014,20 @@ Parsed<ReplayRecord> parseReplayRecord(std::string_view text) {
     if (!doc) return result;
     Reader r;
     ReplayRecord rec;
-    if (r.object(*doc, "", {"kind", "schemaVersion", "policy", "policyId", "input", "rules", "catalog", "injuries",
-                            "commands", "digest"})) {
+    if (r.object(*doc, "", {"kind", "schemaVersion", "policy", "policyId", "settingsId", "input", "rules", "catalog",
+                            "injuries", "commands", "digest"})) {
         const json& d = *doc;
         std::string kind;
         r.string(d, "", "kind", kind);
-        if (!kind.empty() && kind != "race-replay") r.fail("/kind", "expected race-replay");
+        if (d.contains("kind") && kind != "race-replay") r.fail("/kind", "expected race-replay");
         std::uint32_t schema = 0;
         r.unsignedInt(d, "", "schemaVersion", schema);
         if (d.contains("schemaVersion") && schema != 1) r.fail("/schemaVersion", "supported replay schema is 1");
         r.string(d, "", "policy", rec.policy);
-        if (!rec.policy.empty() && rec.policy != "utility" && rec.policy != "greedy")
+        if (d.contains("policy") && rec.policy != "utility" && rec.policy != "greedy")
             r.fail("/policy", "expected utility or greedy");
         r.string(d, "", "policyId", rec.policyId);
+        r.string(d, "", "settingsId", rec.settingsId);
         readNested(r, d, "input", parseRaceInput, rec.input);
         readNested(r, d, "rules", parseRuleset, rec.rules);
         readNested(r, d, "catalog", parseActionCatalog, rec.catalog);
@@ -1052,7 +1062,11 @@ std::string writeBatchSummary(const BatchSummary& s, const std::vector<BatchRace
     for (const auto& r : races) {
         ordered_json entry{{"seed", r.seed}, {"status", std::string(toString(r.status))}, {"digest", hex16(r.digest)}};
         if (!r.issues.empty()) entry["issue"] = std::string(toString(r.issues.front().code));
-        if (r.outcome && !r.outcome->classification.empty()) entry["winner"] = r.outcome->classification.front().crewId;
+        if (r.outcome) {  // Every crew in first place (shared places count); empty when nobody finished.
+            entry["winners"] = ordered_json::array();
+            for (const auto& c : r.outcome->classification)
+                if (c.place && *c.place == 1) entry["winners"].push_back(c.crewId);
+        }
         d["seeds"].push_back(std::move(entry));
     }
     return dumpSafe(d, 2) + "\n";

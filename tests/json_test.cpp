@@ -82,6 +82,7 @@ void p6Formats() {
     record.input = input;
     record.policy = "utility";
     record.policyId = session->policy().policyId();
+    record.settingsId = session->settingsId();
     record.catalog = session->catalog();
     record.injuries = session->injuryCatalog();
     record.commands = cp.journal;
@@ -95,6 +96,17 @@ void p6Formats() {
                   fingerprint(again.value->injuries) == fingerprint(record.injuries) && again.value->digest == cp.digest,
               "replay record keeps fingerprints and digest");
     }
+    auto emptyPolicy = recordText;
+    emptyPolicy.replace(emptyPolicy.find("\"policy\": \"utility\""), 19, "\"policy\": \"\"");
+    check(!json::parseReplayRecord(emptyPolicy).ok(), "empty policy rejected");
+    auto emptyKind = text;
+    emptyKind.replace(emptyKind.find("\"race-checkpoint\""), 17, "\"\"");
+    check(!json::parseCheckpoint(emptyKind).ok(), "empty kind rejected");
+    auto actionPending = cp;
+    actionPending.pendingSignals.push_back({cp.tick + 1, "crew.1", CommandKind::action, "hold_pace"});
+    check(!json::parseCheckpoint(json::writeCheckpoint(actionPending)).ok(), "an action among pending signals rejected");
+    check(again.ok() && again.value->settingsId == session->settingsId() && !again.value->settingsId.empty(),
+          "replay record keeps the settings ID");
     auto badDigest = recordText;
     const auto at = badDigest.find("\"digest\": \"") + 11;
     badDigest.replace(at, 1, "g");
@@ -109,7 +121,8 @@ void p6Formats() {
     BatchRequest request{fixtures::decisionsDemoInput(), {}, {1, 2}, ports};
     const auto races = runBatch(request);
     const auto summary = json::writeBatchSummary(summarize(races), races);
-    check(summary.find("\"kind\": \"race-batch\"") != std::string::npos && summary.find("\"races\": 2") != std::string::npos,
+    check(summary.find("\"kind\": \"race-batch\"") != std::string::npos && summary.find("\"races\": 2") != std::string::npos &&
+              summary.find("\"winners\"") != std::string::npos,
           "batch summary written");
 }
 } // namespace

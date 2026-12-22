@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <optional>
 
 namespace chariot::race {
@@ -339,6 +340,9 @@ struct FatalOutcomeAnswer {
 class IRaceChecks {
 public:
     virtual ~IRaceChecks() = default;
+    // Names these checks and their settings for checkpoints and replay records
+    // (ADR-0015); empty: cannot be checked.
+    [[nodiscard]] virtual std::string checksId() const { return {}; }
     [[nodiscard]] virtual LaneChangeAttemptAnswer laneChangeAttempt(const LaneChangeAttemptCheck& check) const = 0;
     [[nodiscard]] virtual ForcedSideEntryAnswer forcedSideEntry(const ForcedSideEntryCheck& check) const = 0;
     [[nodiscard]] virtual MergeNoticeAnswer mergeNotice(const MergeNoticeCheck& check) const = 0;
@@ -360,6 +364,7 @@ public:
 
 // Fixed answers of the stub. Defaults keep a race flowing and make each
 // mechanic reachable in tests; they are placeholders, not game balance.
+// A new field must also go into StubRaceChecks::checksId (checks.cpp).
 struct StubCheckSettings {
     bool laneChangeSucceeds{true};
     ForcedSideEntryOutcome forcedSideEntry{ForcedSideEntryOutcome::contact};
@@ -406,6 +411,7 @@ public:
     StubRaceChecks() = default;
     explicit StubRaceChecks(StubCheckSettings settings) : settings_(settings) {}
     [[nodiscard]] const StubCheckSettings& settings() const noexcept { return settings_; }
+    [[nodiscard]] std::string checksId() const override;  // "stub/1 <hash of every setting>".
 
     [[nodiscard]] LaneChangeAttemptAnswer laneChangeAttempt(const LaneChangeAttemptCheck& check) const override;
     [[nodiscard]] ForcedSideEntryAnswer forcedSideEntry(const ForcedSideEntryCheck& check) const override;

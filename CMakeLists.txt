@@ -171,7 +171,17 @@ if(BUILD_TESTING)
         add_test(NAME cli-resume-wrong-input COMMAND ${CMAKE_COMMAND}
                  "-DCMD=$<TARGET_FILE:race-cli>;resume;${FX}/lanes/oval_v4.json;--policy;utility;--checkpoint;${CMAKE_CURRENT_BINARY_DIR}/p6_checkpoint.json"
                  -DEXPECTED=1 -P ${EXPECT})
-        set_tests_properties(cli-resume-wrong-input PROPERTIES DEPENDS cli-resume-and-replay)
+        set_tests_properties(cli-resume-and-replay PROPERTIES FIXTURES_SETUP p6_checkpoint)
+        set_tests_properties(cli-resume-wrong-input PROPERTIES FIXTURES_REQUIRED p6_checkpoint)
+        foreach(bad "-1" "1..3x" "1.5" "2,,3" "18446744073709551615..18446744073709551615x")
+            string(MAKE_C_IDENTIFIER "${bad}" badName)
+            add_test(NAME cli-batch-seeds-${badName} COMMAND ${CMAKE_COMMAND}
+                     "-DCMD=$<TARGET_FILE:race-cli>;batch;${FX}/lanes/oval_v4.json;--seeds;${bad}"
+                     -DEXPECTED=2 -P ${EXPECT})
+        endforeach()
+        add_test(NAME cli-stop-at-garbage COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;run;${FX}/lanes/oval_v4.json;--stop-at;100abc;--checkpoint;${CMAKE_CURRENT_BINARY_DIR}/never.json"
+                 -DEXPECTED=2 -P ${EXPECT})
         add_test(NAME cli-bad-number COMMAND ${CMAKE_COMMAND}
                  "-DCMD=$<TARGET_FILE:race-cli>;validate;${CMAKE_CURRENT_SOURCE_DIR}/tests/data/overflow_number.json"
                  -DEXPECTED=1 -P ${EXPECT})

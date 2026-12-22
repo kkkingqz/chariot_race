@@ -9,6 +9,7 @@
 #include "lanes_input.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -169,6 +170,105 @@ void checkpointResume() {
           "a digest that does not match is refused");
 }
 
+
+// A signal sent in a pause for a crew that stops racing (finishes, wrecks or
+// withdraws) in the rest of that tick waits in the queue at the next tick
+// boundary and is dropped at the next tick start; resume keeps it as it was.
+void pendingSignalForStoppedCrew() {
+    auto input = withPlayers(fixtures::decisionsDemoInput());
+    auto s = std::move(RaceSession::create(input, {}, ports()).session);
+    int cases = 0, refused = 0;
+    std::uint64_t lastChecked = ~0ULL;
+    for (int guard = 0; guard < 200000; ++guard) {
+        if (s->status() == SessionStatus::waiting_for_input) {
+            for (const auto& c : s->view().crews)
+                if (c.status == CrewStatus::racing) s->submit({0, c.crewId, CommandKind::signal, "hold"});
+            for (const auto& pd : s->pendingDecisions()) s->submit({0, pd.crewId, CommandKind::action, "hold_pace"});
+            continue;
+        }
+        const bool over = s->status() != SessionStatus::ready && s->status() != SessionStatus::running;
+        if (!s->inTick() && s->currentTick() != lastChecked) {
+            lastChecked = s->currentTick();
+            const auto cp = s->checkpoint();
+            const auto view = s->view();
+            bool stopped = over && !cp.pendingSignals.empty();
+            for (const auto& signal : cp.pendingSignals)
+                for (const auto& c : view.crews)
+                    if (c.crewId == signal.crewId && c.status != CrewStatus::racing) stopped = true;
+            if (stopped) {
+                ++cases;
+                auto resumed = RaceSession::resume(input, {}, ports(), cp);
+                if (!resumed.session || resumed.session->digest() != cp.digest) ++refused;
+            }
+        }
+        if (over) break;
+        s->advance(1);
+    }
+    check(cases > 0, "the race has signals pending for crews that stopped racing");
+    check(refused == 0, "resume keeps signals pending for crews that stopped racing");
+}
+
+// Tampered or mismatched checkpoints never give a session.
+void checkpointRefusals() {
+    auto input = fixtures::decisionsDemoInput();
+    for (auto& crew : input.crews) crew.controlMode = ControlMode::player_driver;  // Pauses with several decisions.
+    auto s = std::move(RaceSession::create(input, {}, ports()).session);
+    // A pause with two decisions: one answered, a signal pending.
+    int pauses = 0;
+    for (int guard = 0; guard < 100000; ++guard) {
+        if (s->status() == SessionStatus::waiting_for_input && ++pauses >= 4 && s->pendingDecisions().size() > 1) break;
+        if (s->status() == SessionStatus::waiting_for_input) {
+            for (const auto& pd : s->pendingDecisions()) s->submit({0, pd.crewId, CommandKind::action, "hold_pace"});
+            continue;
+        }
+        s->advance(1);
+    }
+    check(s->status() == SessionStatus::waiting_for_input, "a later pause reached");
+    s->submit({0, "crew.5", CommandKind::signal, "push"});
+    const auto pending = s->pendingDecisions();
+    for (std::size_t i = 0; i + 1 < pending.size(); ++i) s->submit({0, pending[i].crewId, CommandKind::action, "accelerate"});
+    const auto cp = s->checkpoint();
+    auto resumes = [&](const Checkpoint& c, SessionPorts p = ports()) {
+        return RaceSession::resume(input, {}, std::move(p), c).session != nullptr;
+    };
+    check(resumes(cp), "untouched checkpoint resumes");
+    auto warmer = ports();
+    warmer.options.horseTemperature = 0.0;
+    check(!resumes(cp, warmer), "other session options are refused");
+    auto otherChecks = ports();
+    StubCheckSettings settings;
+    settings.slideContact = false;
+    otherChecks.checks = std::make_shared<StubRaceChecks>(settings);
+    check(!resumes(cp, otherChecks), "other check settings are refused");
+    auto otherFormulas = ports();
+    FormulaSettings formulas;
+    formulas.dodgeKeep = 0.8;
+    otherFormulas.formulas = std::make_shared<BaselineFormulas>(formulas);
+    check(!resumes(cp, otherFormulas), "other formula settings are refused");
+    check(pending.size() > 1, "that pause has two decisions (one answered)");
+    if (pending.size() > 1) {
+        auto answer = cp;
+        for (auto it = answer.journal.rbegin(); it != answer.journal.rend(); ++it)
+            if (it->kind == CommandKind::action && it->tick == cp.tick) {
+                it->value = it->value == "accelerate" ? "restrain" : "accelerate";
+                break;
+            }
+        check(!resumes(answer), "a changed answer in the paused tick is refused");
+    }
+    auto withdraw = cp;
+    withdraw.pendingSignals.push_back({cp.tick + 1, "crew.4", CommandKind::signal, "withdraw"});
+    check(!resumes(withdraw), "an added pending signal is refused");
+    auto action = cp;
+    action.pendingSignals.push_back({cp.tick + 1, pending.back().crewId, CommandKind::action, "hold_pace"});
+    check(!resumes(action), "an action among the pending signals is refused");
+    auto wrongTick = cp;
+    if (!wrongTick.pendingSignals.empty()) wrongTick.pendingSignals[0].tick += 5;
+    check(!resumes(wrongTick), "a pending signal for another tick is refused");
+    auto trailing = cp;
+    trailing.journal.push_back({cp.tick + 50, "crew.2", CommandKind::signal, "careful"});
+    check(!resumes(trailing), "journal entries past the checkpoint are refused");
+}
+
 void batch() {
     BatchRequest request;
     request.input = fixtures::decisionsDemoInput(Category::two, 6);
@@ -193,6 +293,29 @@ void batch() {
     }
     check(summary.races == 8 && summary.completed + summary.faulted + summary.invalid >= 8, "summary counts races");
     check(starts == summary.completed * 6 && wins >= summary.completed, "summary counts starts and wins");
+    // The summary agrees with the outcomes counted here.
+    bool agrees = true;
+    for (const auto& c : summary.crews) {
+        std::uint32_t podiums = 0, finishes = 0, dnf = 0, dnfSummary = 0;
+        double places = 0.0;
+        for (const auto& r : races) {
+            if (!r.outcome) continue;
+            for (const auto& e : r.outcome->classification) {
+                if (e.crewId != c.crewId) continue;
+                if (e.place) {
+                    ++finishes;
+                    places += *e.place;
+                    if (*e.place <= 3) ++podiums;
+                } else {
+                    ++dnf;
+                }
+            }
+        }
+        for (const auto& [reason, n] : c.dnf) dnfSummary += n;
+        agrees = agrees && c.podiums == podiums && c.finishes == finishes && dnfSummary == dnf &&
+                 (finishes == 0 || std::abs(c.meanPlace - places / finishes) < 1e-12);
+    }
+    check(agrees, "summary podiums, finishes, DNF and mean place agree with the outcomes");
     BatchRequest players = request;
     players.input = withPlayers(request.input);
     const auto refused = runBatch(players);
@@ -310,6 +433,18 @@ void fakeWorld() {
     wrongRace.raceId = "elsewhere";
     world.reserve(*s4);
     check(world.commit(*s4, wrongRace).error == WorldError::invalidResult, "an outcome of another race is invalid");
+    // Injuries and deaths must name characters of the snapshot.
+    const auto out4 = run(*s4);
+    auto stranger = out4;
+    stranger.injuries.push_back({"driver.nobody", "crew.1", "bruise", 1, 1, 1});
+    check(world.commit(*s4, stranger).error == WorldError::invalidResult, "an injury of an unknown character is invalid");
+    auto bystander = out4;
+    bystander.deaths.push_back({"driver.ghost", "crew.1", 1, 1});
+    check(world.commit(*s4, bystander).error == WorldError::invalidResult, "a death outside the snapshot is invalid");
+    // The failure hook is spent by the call that returned early.
+    world.failNextCommitAt("history");
+    check(world.commit(*s4, wrongRace).error == WorldError::invalidResult, "early return with the hook armed");
+    check(world.commit(*s4, out4).ok(), "the hook does not outlive its call");
 }
 
 void deathsReachTheWorld() {
@@ -336,6 +471,8 @@ int main() {
     fingerprints();
     replayExact();
     checkpointResume();
+    pendingSignalForStoppedCrew();
+    checkpointRefusals();
     batch();
     fakeWorld();
     deathsReachTheWorld();

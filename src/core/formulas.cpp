@@ -1,10 +1,107 @@
 #include "chariot/race/formulas.hpp"
+#include "chariot/race/random.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <string>
 #include <cmath>
 #include <limits>
 
 namespace chariot::race {
+
+namespace {
+// Settings ID text: every field by name, by its bits (all are doubles).
+void put(std::string& out, std::string_view name, double value) {
+    out += name;
+    out += '=';
+    out += std::to_string(std::bit_cast<std::uint64_t>(value));
+    out += ';';
+}
+std::string hex16(std::uint64_t v) {
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string s(16, '0');
+    for (int i = 15; i >= 0; --i, v >>= 4) s[static_cast<std::size_t>(i)] = digits[v & 15];
+    return s;
+}
+} // namespace
+
+std::string BaselineFormulas::formulasId() const {
+    std::string text;
+    const auto& s = settings_;
+    put(text, "sideContactTermMps", s.sideContactTermMps);
+    put(text, "contactKeepRanIn", s.contactKeepRanIn);
+    put(text, "contactKeepHit", s.contactKeepHit);
+    put(text, "controlLossKeep", s.controlLossKeep);
+    put(text, "laneChangeSetbackKeep", s.laneChangeSetbackKeep);
+    put(text, "horseTopSpeedBase", s.horseTopSpeedBase);
+    put(text, "horseTopSpeedSpread", s.horseTopSpeedSpread);
+    put(text, "horseAccelBase", s.horseAccelBase);
+    put(text, "horseAccelSpread", s.horseAccelSpread);
+    put(text, "fatigueBelowShare", s.fatigueBelowShare);
+    put(text, "fatigueFloor", s.fatigueFloor);
+    put(text, "weakLinkWeight", s.weakLinkWeight);
+    put(text, "coordinationLossPerHorse", s.coordinationLossPerHorse);
+    put(text, "driverHandlingBase", s.driverHandlingBase);
+    put(text, "driverHandlingSpread", s.driverHandlingSpread);
+    put(text, "wornEfficiency", s.wornEfficiency);
+    put(text, "referenceMassKg", s.referenceMassKg);
+    put(text, "massExponent", s.massExponent);
+    put(text, "horseStaminaPerSecond", s.horseStaminaPerSecond);
+    put(text, "horseStaminaAccelPerMps", s.horseStaminaAccelPerMps);
+    put(text, "driverStaminaPerSecond", s.driverStaminaPerSecond);
+    put(text, "driverStaminaPerExtraHorse", s.driverStaminaPerExtraHorse);
+    put(text, "driverStaminaSpeedShare", s.driverStaminaSpeedShare);
+    put(text, "driverStaminaPerManoeuvre", s.driverStaminaPerManoeuvre);
+    put(text, "driverStaminaOutOfControlPerSecond", s.driverStaminaOutOfControlPerSecond);
+    put(text, "enduranceSaving", s.enduranceSaving);
+    put(text, "minEnduranceFactor", s.minEnduranceFactor);
+    put(text, "maxEffort", s.maxEffort);
+    put(text, "wearPerSeverityMps", s.wearPerSeverityMps);
+    put(text, "minDurability", s.minDurability);
+    put(text, "startFear", s.startFear);
+    put(text, "startFearPerWill", s.startFearPerWill);
+    put(text, "startWillToWin", s.startWillToWin);
+    put(text, "startWillPerPride", s.startWillPerPride);
+    put(text, "startExcitement", s.startExcitement);
+    put(text, "startExcitementPerTemperament", s.startExcitementPerTemperament);
+    put(text, "stateRelaxPerSecond", s.stateRelaxPerSecond);
+    put(text, "painRelaxPerSecond", s.painRelaxPerSecond);
+    put(text, "fearPerSeverityMps", s.fearPerSeverityMps);
+    put(text, "fearOutOfControlPerSecond", s.fearOutOfControlPerSecond);
+    put(text, "fearHazardPerSecond", s.fearHazardPerSecond);
+    put(text, "willLastLapPerSecond", s.willLastLapPerSecond);
+    put(text, "willRivalPerSecond", s.willRivalPerSecond);
+    put(text, "excitementRivalPerSecond", s.excitementRivalPerSecond);
+    put(text, "painPerSeverityMps", s.painPerSeverityMps);
+    put(text, "painFatiguePerSecond", s.painFatiguePerSecond);
+    put(text, "refuseShareToStop", s.refuseShareToStop);
+    put(text, "panicShareToBolt", s.panicShareToBolt);
+    put(text, "injuryRiskPerSeverityMps", s.injuryRiskPerSeverityMps);
+    put(text, "injuryRiskWreck", s.injuryRiskWreck);
+    put(text, "injuryRiskPerSpeedMps", s.injuryRiskPerSpeedMps);
+    put(text, "injuryRiskStrike", s.injuryRiskStrike);
+    put(text, "injuryRiskStrikePerStrength", s.injuryRiskStrikePerStrength);
+    put(text, "injuryEnduranceSaving", s.injuryEnduranceSaving);
+    put(text, "fatalityPerSeverity", s.fatalityPerSeverity);
+    put(text, "fatalityPerInjury", s.fatalityPerInjury);
+    put(text, "fatalityWreck", s.fatalityWreck);
+    put(text, "fatalityPerSpeedMps", s.fatalityPerSpeedMps);
+    put(text, "fatalityPerPain", s.fatalityPerPain);
+    put(text, "strikeFear", s.strikeFear);
+    put(text, "strikePain", s.strikePain);
+    put(text, "strikeExcitement", s.strikeExcitement);
+    put(text, "exhaustionBelowShare", s.exhaustionBelowShare);
+    put(text, "exhaustedTopSpeed", s.exhaustedTopSpeed);
+    put(text, "exhaustedAcceleration", s.exhaustedAcceleration);
+    put(text, "exhaustedHandling", s.exhaustedHandling);
+    put(text, "exhaustedCoordination", s.exhaustedCoordination);
+    put(text, "dodgeKeep", s.dodgeKeep);
+    put(text, "dodgeKeepPerSeverityMps", s.dodgeKeepPerSeverityMps);
+    put(text, "dodgeMinKeep", s.dodgeMinKeep);
+    return "baseline/1 " + hex16(stableHash(text));
+}
+
 
 double BaselineFormulas::contactSeverity(const ContactSeverityInput& input) const {
     const double other = input.hitIsDebris ? 0.0 : input.hitSpeedMps;

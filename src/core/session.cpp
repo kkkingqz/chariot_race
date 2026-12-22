@@ -1996,12 +1996,29 @@ Checkpoint RaceSession::checkpoint() const {
     cp.catalogFingerprint = fingerprint(*catalog_);
     cp.injuriesFingerprint = fingerprint(*injuryCatalog_);
     cp.policyId = policy_->policyId();
+    cp.settingsId = settingsId();
     cp.tick = tick_;
     cp.inTick = midTick_;
     cp.journal = journal_;
     cp.pendingSignals = signalQueue_;
     cp.digest = digest();
+    cp.pendingDigest = pendingDigest();
     return cp;
+}
+
+std::string RaceSession::settingsId() const {
+    return "checks=" + checks_->checksId() + ";formulas=" + formulas_->formulasId() + ";horseTemperature=" +
+           std::to_string(std::bit_cast<std::uint64_t>(options_.horseTemperature));
+}
+
+// The race digest leaves out what waits to take effect: the answers given in
+// a paused tick and the accepted signals. A checkpoint carries them here.
+std::uint64_t RaceSession::pendingDigest() const {
+    std::string text = midTick_ ? "in;" : "between;";
+    for (const auto& [crewId, action] : answers_) text += "a:" + std::to_string(crewId.size()) + ':' + crewId + action + ';';
+    for (const auto& c : signalQueue_)
+        text += "s:" + std::to_string(c.tick) + ':' + std::to_string(c.crewId.size()) + ':' + c.crewId + c.value + ';';
+    return stableHash(text);
 }
 
 CreateResult RaceSession::resume(RaceInput input, Ruleset rules, SessionPorts ports, const Checkpoint& cp) {
@@ -2018,14 +2035,33 @@ CreateResult RaceSession::resume(RaceInput input, Ruleset rules, SessionPorts po
     if (cp.catalogFingerprint != fingerprint(*s.catalog_)) mismatch("catalogFingerprint", "the action catalogue differs");
     if (cp.injuriesFingerprint != fingerprint(*s.injuryCatalog_)) mismatch("injuriesFingerprint", "the injury catalogue differs");
     if (cp.policyId != s.policy_->policyId()) mismatch("policyId", "the policy differs");
+    if (cp.settingsId != s.settingsId()) mismatch("settingsId", "the checks, formulas or session options differ");
     if (created.issues.empty()) {
         const auto replay = replayJournal(s, cp.journal, ReplayStop{cp.tick, cp.inTick});
-        if (!replay.ok) mismatch("journal", "the journal does not bring the race back to the checkpoint");
-        for (const auto& signal : cp.pendingSignals)
-            if (created.issues.empty() && !s.submit(signal).accepted) mismatch("pendingSignals", "a pending signal was refused");
-        if (created.issues.empty() && s.digest() != cp.digest)
-            mismatch("digest", "the re-run state differs (another build profile, formulas or checks?)");
+        if (!replay.ok || replay.unused != 0)
+            mismatch("journal", "the journal does not bring the race back to the checkpoint");
     }
+    if (created.issues.empty()) {
+        // Restored as they were accepted: a signal for a crew that stopped
+        // racing since then is dropped at the next tick start, as in the
+        // uninterrupted race, so it is not submitted again here.
+        const auto due = cp.inTick ? cp.tick + 1 : cp.tick;
+        for (const auto& signal : cp.pendingSignals) {
+            const bool known = std::any_of(s.crews_.begin(), s.crews_.end(),
+                                           [&](const Crew& c) { return c.crewId == signal.crewId; });
+            const bool valid = signal.value == "push" || signal.value == "hold" || signal.value == "careful" ||
+                               signal.value == "none" || signal.value == "withdraw";
+            if (signal.kind != CommandKind::signal || !known || !valid || signal.tick != due) {
+                mismatch("pendingSignals", "not a pending signal of this race at this tick");
+                break;
+            }
+            s.signalQueue_.push_back(signal);
+        }
+    }
+    if (created.issues.empty() && s.digest() != cp.digest)
+        mismatch("digest", "the re-run state differs (another build profile, formulas or checks?)");
+    if (created.issues.empty() && s.pendingDigest() != cp.pendingDigest)
+        mismatch("pendingDigest", "the answers or signals waiting at the checkpoint differ");
     if (!created.issues.empty()) created.session.reset();
     return created;
 }

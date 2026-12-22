@@ -237,11 +237,13 @@ struct Checkpoint {
     std::uint64_t catalogFingerprint{};
     std::uint64_t injuriesFingerprint{};
     std::string policyId;
+    std::string settingsId;        // RaceSession::settingsId(): checks, formulas, session options.
     std::uint64_t tick{};          // currentTick() at the checkpoint.
     bool inTick{};                 // Stage 1 of that tick has run (a pause, answered or not).
     std::vector<PlayerCommand> journal;
     std::vector<PlayerCommand> pendingSignals;  // Accepted, applied at the next tick start.
     std::uint64_t digest{};
+    std::uint64_t pendingDigest{};  // Answers given in the paused tick and the pending signals.
 };
 
 class RaceSession;
@@ -299,6 +301,9 @@ public:
     // different input, ruleset, catalogue or policy, and a digest that does not
     // match (checkpoint_mismatch); same build profile only (ADR-0009).
     [[nodiscard]] Checkpoint checkpoint() const;
+    // Names the checks, the formulas and the session options (horse
+    // temperature) for checkpoints and replay records; trace is left out.
+    [[nodiscard]] std::string settingsId() const;
     [[nodiscard]] static CreateResult resume(RaceInput input, Ruleset rules, SessionPorts ports, const Checkpoint& checkpoint);
     [[nodiscard]] const ICrewPolicy& policy() const noexcept { return *policy_; }
     [[nodiscard]] const InjuryCatalog& injuryCatalog() const noexcept { return *injuryCatalog_; }
@@ -389,6 +394,7 @@ private:
     // Stage 2: false when a player crew's decision has no answer yet.
     bool decide(std::int64_t t0Us);
     void updateRaceStates();
+    [[nodiscard]] std::uint64_t pendingDigest() const;
     void journalAdd(PlayerCommand command);
     struct Neighbours {
         std::optional<double> aheadGap;        // Bumper gap to the nearest crew ahead in its lane.

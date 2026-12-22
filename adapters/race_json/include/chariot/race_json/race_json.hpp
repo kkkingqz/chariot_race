@@ -52,6 +52,7 @@ struct ReplayRecord {
     Ruleset rules;
     std::string policy;                    // utility or greedy.
     std::string policyId;
+    std::string settingsId;                // RaceSession::settingsId().
     ActionCatalog catalog;
     InjuryCatalog injuries;
     std::vector<PlayerCommand> commands;

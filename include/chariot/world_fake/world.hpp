@@ -98,7 +98,8 @@ public:
     // Releases the reservation of a race that will not be committed.
     WorldResult abort(const StableId& raceId);
 
-    // Test hook: the next commit fails at this stage ("characters", "rating", "history").
+    // Test hook: the next commit call fails at this stage ("characters", "rating",
+    // "history"); that call spends it even when it returns earlier.
     void failNextCommitAt(std::string stage) { failAt_ = std::move(stage); }
 
     [[nodiscard]] std::uint64_t revision() const noexcept { return revision_; }
