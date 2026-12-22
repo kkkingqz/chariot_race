@@ -3,6 +3,9 @@
 #include "chariot/race/random.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
 #include <cmath>
 #include <set>
 #include <string>
@@ -43,12 +46,28 @@ std::vector<ValidationIssue> validateScriptedPlan(const ScriptedPlan& plan, cons
 }
 
 std::string ScriptedPolicy::policyId() const {
-    std::string text = std::to_string(plan_.defaultSpeedMps);
+    // Numbers by their bits, strings and lists with their lengths, so two
+    // different plans cannot write the same text.
+    std::string text;
+    auto num = [&](double v) { text += std::to_string(std::bit_cast<std::uint64_t>(v)) + ';'; };
+    auto count = [&](std::size_t n) { text += '#' + std::to_string(n) + ';'; };
+    auto str = [&](const std::string& v) { text += std::to_string(v.size()) + ':' + v + ';'; };
+    num(plan_.defaultSpeedMps);
+    count(plan_.crews.size());
     for (const auto& [crew, script] : plan_.crews) {
-        text += "|" + crew + ":" + std::to_string(script.defaultSpeedMps) + ":" +
-                std::to_string(static_cast<int>(script.laneChangeMode));
-        for (const auto& [section, v] : script.sectionSpeedMps) text += "," + section + "=" + std::to_string(v);
-        for (const auto& [section, lane] : script.sectionLane) text += ";" + section + "=" + std::to_string(lane);
+        str(crew);
+        num(script.defaultSpeedMps);
+        count(static_cast<std::size_t>(script.laneChangeMode));
+        count(script.sectionSpeedMps.size());
+        for (const auto& [section, v] : script.sectionSpeedMps) {
+            str(section);
+            num(v);
+        }
+        count(script.sectionLane.size());
+        for (const auto& [section, lane] : script.sectionLane) {
+            str(section);
+            text += std::to_string(lane) + ';';
+        }
     }
     const auto hash = stableHash(text);
     static const char* hex = "0123456789abcdef";

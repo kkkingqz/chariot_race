@@ -119,6 +119,8 @@ WorldResult FakeWorld::abort(const StableId& raceId) {
 
 WorldResult FakeWorld::commit(const Snapshot& snap, const race::RaceOutcome& outcome) {
     const auto& raceId = snap.input.raceId;
+    // The test hook is spent by this call, whatever it returns.
+    const auto failAt = std::exchange(failAt_, std::nullopt);
     // Idempotency first: a repeated delivery of the same result is a no-op.
     if (const auto it = applied_.find(raceId); it != applied_.end()) {
         if (it->second.digest == outcome.digest && outcome.raceId == raceId) return {WorldError::none, {}, true};
@@ -134,10 +136,16 @@ WorldResult FakeWorld::commit(const Snapshot& snap, const race::RaceOutcome& out
     for (const auto& a : outcome.actors)
         if (snap.revisions.count(a.characterId) == 0)
             return {WorldError::invalidResult, a.characterId + " was not in the snapshot", false};
+    for (const auto& i : outcome.injuries)
+        if (snap.revisions.count(i.characterId) == 0)
+            return {WorldError::invalidResult, i.characterId + " (injury) was not in the snapshot", false};
+    for (const auto& d : outcome.deaths)
+        if (snap.revisions.count(d.characterId) == 0)
+            return {WorldError::invalidResult, d.characterId + " (death) was not in the snapshot", false};
 
     // Stage every owner's change on a copy; swap only when all succeed.
     State next = state_;
-    auto fails = [&](const char* stage) { return failAt_ && *failAt_ == stage; };
+    auto fails = [&](const char* stage) { return failAt && *failAt == stage; };
     for (const auto& a : outcome.actors) {
         auto& c = next.characters.at(a.characterId);
         c.stamina = std::clamp(a.finalStamina, 0.0, c.maxStamina);
@@ -145,8 +153,8 @@ WorldResult FakeWorld::commit(const Snapshot& snap, const race::RaceOutcome& out
         ++c.revision;
     }
     for (const auto& i : outcome.injuries) next.characters.at(i.characterId).injuries.push_back(i.injuryId);
+    for (const auto& d : outcome.deaths) next.characters.at(d.characterId).dead = true;
     if (fails("characters")) {
-        failAt_.reset();
         return {WorldError::downstreamFailure, "characters owner failed", false};
     }
     static const std::int64_t points[] = {10, 6, 4, 3, 2, 1};
@@ -157,12 +165,10 @@ WorldResult FakeWorld::commit(const Snapshot& snap, const race::RaceOutcome& out
         if (crew != snap.input.crews.end()) next.rating[crew->driverId] += points[*entry.place - 1];
     }
     if (fails("rating")) {
-        failAt_.reset();
         return {WorldError::downstreamFailure, "rating owner failed", false};
     }
     next.history.push_back(raceId);
     if (fails("history")) {
-        failAt_.reset();
         return {WorldError::downstreamFailure, "history owner failed", false};
     }
     state_ = std::move(next);

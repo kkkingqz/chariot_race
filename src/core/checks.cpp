@@ -1,9 +1,61 @@
 #include "chariot/race/checks.hpp"
 #include "chariot/race/injuries.hpp"
+#include "chariot/race/random.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <string>
 
 namespace chariot::race {
+
+namespace {
+// Settings ID text: every field by name, doubles by their bits.
+void put(std::string& out, std::string_view name, double value) {
+    out += name;
+    out += '=';
+    out += std::to_string(std::bit_cast<std::uint64_t>(value));
+    out += ';';
+}
+void put(std::string& out, std::string_view name, std::int64_t value) {
+    out += name;
+    out += '=';
+    out += std::to_string(value);
+    out += ';';
+}
+template<class E>
+void putEnum(std::string& out, std::string_view name, E value) {
+    put(out, name, static_cast<std::int64_t>(value));
+}
+std::string hex16(std::uint64_t v) {
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string s(16, '0');
+    for (int i = 15; i >= 0; --i, v >>= 4) s[static_cast<std::size_t>(i)] = digits[v & 15];
+    return s;
+}
+} // namespace
+
+std::string StubRaceChecks::checksId() const {
+    std::string text;
+    const auto& s = settings_;
+    put(text, "laneChangeSucceeds", static_cast<std::int64_t>(s.laneChangeSucceeds));
+    putEnum(text, "forcedSideEntry", s.forcedSideEntry);
+    put(text, "mergeNoticed", static_cast<std::int64_t>(s.mergeNoticed));
+    putEnum(text, "mergeChoice", s.mergeChoice);
+    put(text, "mergePullbackContact", static_cast<std::int64_t>(s.mergePullbackContact));
+    put(text, "narrowingReactsInTime", static_cast<std::int64_t>(s.narrowingReactsInTime));
+    put(text, "obstacleNoticed", static_cast<std::int64_t>(s.obstacleNoticed));
+    put(text, "slideContact", static_cast<std::int64_t>(s.slideContact));
+    put(text, "controlLossFromSeverityMps", s.controlLossFromSeverityMps);
+    put(text, "controlLossUs", s.controlLossUs);
+    put(text, "wreckFromSeverityMps", s.wreckFromSeverityMps);
+    put(text, "aggressionLands", static_cast<std::int64_t>(s.aggressionLands));
+    put(text, "componentFailsAtCondition", s.componentFailsAtCondition);
+    put(text, "injuryFromRisk", s.injuryFromRisk);
+    put(text, "fatalFromScore", s.fatalFromScore);
+    return "stub/1 " + hex16(stableHash(text));
+}
+
 
 LaneChangeAttemptAnswer StubRaceChecks::laneChangeAttempt(const LaneChangeAttemptCheck&) const {
     return {settings_.laneChangeSucceeds};

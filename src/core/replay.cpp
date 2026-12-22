@@ -50,6 +50,7 @@ std::uint64_t fingerprint(const RaceInput& in) {
     f.add(in.track.trackId);
     f.add(static_cast<std::uint64_t>(in.track.laps));
     f.add(static_cast<std::uint64_t>(in.track.laneCount));
+    f.add(static_cast<std::uint64_t>(in.track.sections.size()));
     for (const auto& s : in.track.sections) {
         f.add(s.sectionId);
         f.addEnum(s.kind);
@@ -58,6 +59,7 @@ std::uint64_t fingerprint(const RaceInput& in) {
         f.add(s.innerRadiusMeters);
         f.add(s.laneSpacingMeters);
     }
+    f.add(static_cast<std::uint64_t>(in.characters.size()));
     for (const auto& c : in.characters) {
         f.add(c.characterId);
         f.addEnum(c.role);
@@ -66,6 +68,7 @@ std::uint64_t fingerprint(const RaceInput& in) {
         const auto& a = c.attributes;
         for (const auto v : {a.strength, a.agility, a.endurance, a.temperament, a.intelligence, a.pride, a.will})
             f.add(static_cast<std::uint64_t>(v));
+        f.add(static_cast<std::uint64_t>(c.skills.size()));
         for (const auto& [skill, level] : c.skills) {
             f.add(skill);
             f.add(static_cast<std::uint64_t>(level));
@@ -73,9 +76,11 @@ std::uint64_t fingerprint(const RaceInput& in) {
         f.add(static_cast<std::uint64_t>(c.traits.size()));
         for (const auto& t : c.traits) f.add(t);
     }
+    f.add(static_cast<std::uint64_t>(in.crews.size()));
     for (const auto& c : in.crews) {
         f.add(c.crewId);
         f.add(c.driverId);
+        f.add(static_cast<std::uint64_t>(c.horseIds.size()));
         for (const auto& h : c.horseIds) f.add(h);
         f.add(static_cast<std::uint64_t>(c.startLane));
         f.add(static_cast<std::uint64_t>(c.startRow));
@@ -86,14 +91,17 @@ std::uint64_t fingerprint(const RaceInput& in) {
         f.add(c.plan.pace);
         f.add(static_cast<std::int64_t>(c.plan.risk));
     }
+    f.add(static_cast<std::uint64_t>(in.componentTypes.size()));
     for (const auto& t : in.componentTypes) {
         f.add(t.typeId);
         f.addEnum(t.kind);
+        f.add(static_cast<std::uint64_t>(t.parameters.size()));
         for (const auto& [name, value] : t.parameters) {
             f.add(name);
             f.add(value);
         }
     }
+    f.add(static_cast<std::uint64_t>(in.relationships.size()));
     for (const auto& r : in.relationships) {
         f.add(r.fromId);
         f.add(r.toId);
@@ -112,6 +120,7 @@ std::uint64_t fingerprint(const Ruleset& r) {
                            r.startRowGapMeters, r.followGapMeters, r.minContactSeverityMps, r.wreckLengthMeters,
                            r.obstacleLookaheadMeters})
         f.add(v);
+    f.add(static_cast<std::uint64_t>(r.crewLengthMeters.size()));
     for (const double v : r.crewLengthMeters) f.add(v);
     f.add(static_cast<std::uint64_t>(r.finishTieUs));
     f.add(static_cast<std::uint64_t>(r.laneChangeDurationUs));
@@ -123,6 +132,7 @@ std::uint64_t fingerprint(const ActionCatalog& c) {
     Fnv f;
     f.add(c.catalogId);
     f.add(static_cast<std::uint64_t>(c.version));
+    f.add(static_cast<std::uint64_t>(c.actions.size()));
     for (const auto& a : c.actions) {
         f.add(a.actionId);
         f.addEnum(a.actor);
@@ -136,6 +146,7 @@ std::uint64_t fingerprint(const ActionCatalog& c) {
             f.add(static_cast<std::int64_t>(x.weight));
             f.add(x.primary);
         }
+        f.add(static_cast<std::uint64_t>(a.traitBonus.size()));
         for (const auto& [trait, bonus] : a.traitBonus) {
             f.add(trait);
             f.add(bonus);
@@ -153,6 +164,7 @@ std::uint64_t fingerprint(const InjuryCatalog& c) {
     Fnv f;
     f.add(c.catalogId);
     f.add(static_cast<std::uint64_t>(c.version));
+    f.add(static_cast<std::uint64_t>(c.injuries.size()));
     for (const auto& i : c.injuries) {
         f.add(i.injuryId);
         f.add(static_cast<std::uint64_t>(i.severity));
@@ -185,7 +197,9 @@ ReplayResult replayJournal(RaceSession& session, const std::vector<PlayerCommand
         return result;
     };
     // Bounded by the race's own tick guard plus one pass per command.
-    const std::uint64_t guard = session.input().maxTicks + journal.size() + 2;
+    const std::uint64_t maxTicks = session.input().maxTicks;
+    const std::uint64_t extra = journal.size() + 2;
+    const std::uint64_t guard = maxTicks > ~std::uint64_t{0} - extra ? ~std::uint64_t{0} - 1 : maxTicks + extra;
     for (std::uint64_t step = 0; step <= guard; ++step) {
         const auto tick = session.currentTick();
         if (stop && tick == stop->tick) {

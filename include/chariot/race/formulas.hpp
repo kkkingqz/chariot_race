@@ -248,6 +248,9 @@ struct StrikeImpactInput {
 class IRaceFormulas {
 public:
     virtual ~IRaceFormulas() = default;
+    // Names these formulas and their settings for checkpoints and replay records
+    // (ADR-0015); empty: cannot be checked.
+    [[nodiscard]] virtual std::string formulasId() const { return {}; }
     [[nodiscard]] virtual double contactSeverity(const ContactSeverityInput& input) const = 0;
     [[nodiscard]] virtual double contactSpeed(const ContactSpeedInput& input) const = 0;
     [[nodiscard]] virtual double controlLossSpeed(const ControlLossSpeedInput& input) const = 0;
@@ -273,6 +276,7 @@ public:
 [[nodiscard]] std::uint32_t skillLevel(const ActorProfile& actor, std::string_view skill);
 
 // Settings of the baseline formulas: placeholders, not game balance.
+// A new field must also go into BaselineFormulas::formulasId (formulas.cpp).
 struct FormulaSettings {
     double sideContactTermMps{3.0};        // Added to the relative speed of a side, merge or obstacle-side contact.
     double contactKeepRanIn{0.85};         // Share of speed kept by the crew that ran in.
@@ -394,6 +398,7 @@ public:
     BaselineFormulas() = default;
     explicit BaselineFormulas(FormulaSettings settings) : settings_(settings) {}
     [[nodiscard]] const FormulaSettings& settings() const noexcept { return settings_; }
+    [[nodiscard]] std::string formulasId() const override;  // "baseline/1 <hash of every setting>".
 
     [[nodiscard]] double contactSeverity(const ContactSeverityInput& input) const override;
     [[nodiscard]] double contactSpeed(const ContactSpeedInput& input) const override;

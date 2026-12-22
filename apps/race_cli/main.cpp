@@ -8,7 +8,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <exception>
+#include <charconv>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -149,7 +149,7 @@ int runBatch(RaceSession& session, const std::vector<PlayerCommand>& commands, c
         std::cerr << "no command for " << *result.missingAnswer << " at tick " << session.currentTick() << '\n';
         return 1;
     }
-    if (!result.ok && !stop) {
+    if (!result.ok) {
         std::cerr << "the commands do not fit this race (a command for a past tick, or a signal after its tick's answers)\n";
         return 1;
     }
@@ -172,6 +172,7 @@ int runBatch(RaceSession& session, const std::vector<PlayerCommand>& commands, c
         record.rules = session.rules();
         record.policy = options.policy;
         record.policyId = session.policy().policyId();
+        record.settingsId = session.settingsId();
         record.catalog = session.catalog();
         record.injuries = session.injuryCatalog();
         record.commands = session.commandJournal();
@@ -267,10 +268,17 @@ int runRace(RaceInput input, Ruleset rules, const RunOptions& options, Mode mode
         auto same = [](const PlayerCommand& a, const PlayerCommand& b) {
             return a.tick == b.tick && a.crewId == b.crewId && a.kind == b.kind && a.value == b.value;
         };
-        std::vector<PlayerCommand> held = checkpoint->journal;
-        held.insert(held.end(), checkpoint->pendingSignals.begin(), checkpoint->pendingSignals.end());
-        if (held.size() <= commands.size() && std::equal(held.begin(), held.end(), commands.begin(), same))
+        // In a paused tick the remaining answers of that tick come before the
+        // pending signals in the full journal, so those are removed one by one.
+        const auto& held = checkpoint->journal;
+        if (held.size() <= commands.size() && std::equal(held.begin(), held.end(), commands.begin(), same)) {
             commands.erase(commands.begin(), commands.begin() + static_cast<std::ptrdiff_t>(held.size()));
+            for (const auto& signal : checkpoint->pendingSignals) {
+                const auto at = std::find_if(commands.begin(), commands.end(),
+                                             [&](const PlayerCommand& c) { return same(c, signal); });
+                if (at != commands.end()) commands.erase(at);
+            }
+        }
         created = RaceSession::resume(std::move(input), std::move(rules), std::move(*ports), *checkpoint);
     } else {
         created = RaceSession::create(std::move(input), std::move(rules), std::move(*ports));
@@ -279,28 +287,37 @@ int runRace(RaceInput input, Ruleset rules, const RunOptions& options, Mode mode
     return mode == Mode::play ? runInteractive(*created.session, options) : runBatch(*created.session, commands, options);
 }
 
-// "1..100" or "3,5,8".
-std::optional<std::vector<std::uint64_t>> parseSeeds(const std::string& text) {
+// A plain decimal number: digits only, no sign, spaces or other characters.
+std::optional<std::uint64_t> parseUnsigned(std::string_view text) {
+    std::uint64_t value = 0;
+    if (text.empty()) return std::nullopt;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size()) return std::nullopt;
+    return value;
+}
+
+// "1..100" or "3,5,8" (at most 100001 seeds).
+std::optional<std::vector<std::uint64_t>> parseSeeds(std::string_view text) {
     std::vector<std::uint64_t> seeds;
-    try {
-        if (const auto dots = text.find(".."); dots != std::string::npos) {
-            const auto from = std::stoull(text.substr(0, dots));
-            const auto to = std::stoull(text.substr(dots + 2));
-            if (to < from || to - from > 100000) return std::nullopt;
-            for (auto v = from; v <= to; ++v) seeds.push_back(v);
-        } else {
-            std::size_t start = 0;
-            while (start <= text.size()) {
-                const auto comma = text.find(',', start);
-                seeds.push_back(std::stoull(text.substr(start, comma == std::string::npos ? std::string::npos : comma - start)));
-                if (comma == std::string::npos) break;
-                start = comma + 1;
-            }
+    if (const auto dots = text.find(".."); dots != std::string_view::npos) {
+        const auto from = parseUnsigned(text.substr(0, dots));
+        const auto to = parseUnsigned(text.substr(dots + 2));
+        if (!from || !to || *to < *from || *to - *from > 100000) return std::nullopt;
+        for (auto v = *from;; ++v) {
+            seeds.push_back(v);
+            if (v == *to) break;
         }
-    } catch (const std::exception&) {
-        return std::nullopt;
+        return seeds;
     }
-    if (seeds.empty()) return std::nullopt;
+    std::size_t start = 0;
+    while (true) {
+        const auto comma = text.find(',', start);
+        const auto seed = parseUnsigned(text.substr(start, comma == std::string_view::npos ? std::string_view::npos : comma - start));
+        if (!seed || seeds.size() > 100000) return std::nullopt;
+        seeds.push_back(*seed);
+        if (comma == std::string_view::npos) break;
+        start = comma + 1;
+    }
     return seeds;
 }
 
@@ -337,6 +354,10 @@ int runReplayRecord(const std::string& path) {
     if (!record) return 1;
     SessionPorts ports;
     ports.policy = makePolicy(record->policy, {});
+    if (!ports.policy) {
+        std::cerr << "the record names no policy this build has\n";
+        return 1;
+    }
     ports.catalog = std::make_shared<const ActionCatalog>(record->catalog);
     ports.injuries = std::make_shared<const InjuryCatalog>(record->injuries);
     if (ports.policy->policyId() != record->policyId) {
@@ -345,6 +366,10 @@ int runReplayRecord(const std::string& path) {
     }
     auto created = RaceSession::create(record->input, record->rules, ports);
     if (!created.session) return printIssues(created.issues);
+    if (created.session->settingsId() != record->settingsId) {
+        std::cerr << "the recorded checks, formulas or session options are not available here\n";
+        return 1;
+    }
     const auto result = replayJournal(*created.session, record->commands);
     if (!result.ok) {
         std::cerr << "the recorded commands do not replay\n";
@@ -378,11 +403,8 @@ std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args
         else if (allowInputs && args[i] == "--checkpoint") options.checkpoint = value;
         else if (allowInputs && args[i] == "--seeds") options.seeds = value;
         else if (allowInputs && args[i] == "--stop-at") {
-            try {
-                options.stopAt = std::stoull(value);
-            } catch (const std::exception&) {
-                return std::nullopt;
-            }
+            options.stopAt = parseUnsigned(value);
+            if (!options.stopAt) return std::nullopt;
         }
         else if (allowInputs && args[i] == "--policy") options.policy = value;
         else return std::nullopt;
