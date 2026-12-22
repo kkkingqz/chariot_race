@@ -5,6 +5,8 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0002 State ownership / explicit integration](0002-state-ownership.md)
 - [0003 Time and decisions](0003-time-and-decisions.md)
 - [0004 Implementation scope](0004-implementation-scope.md)
+- [0005 Presentation boundary: snapshot and effects](0005-presentation-boundary.md)
+- [0006 Flutter viewer as a separate graphics host](0006-flutter-viewer-host.md)
 - [0007 Lane model](0007-lane-model.md)
 - [0008 Finish, ties and tick guard](0008-finish-and-ties.md)
 - [0009 Random streams and numeric profile](0009-random-and-numbers.md)
@@ -16,4 +18,3 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0015 Replay, checkpoint, batch runs and the fake world](0015-replay-checkpoint-batch-world.md)
 - [Template](template.md)
 
-Numbers 0005 and 0006 are reserved for the presentation boundary and the Flutter viewer host (visualization branch).

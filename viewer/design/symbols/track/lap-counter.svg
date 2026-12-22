@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Счётчик кругов (яйца на спине)</title>
+  <path data-role="stone" d="M6 27H42A1 1 0 0 1 43 28V30A1 1 0 0 1 42 31H6A1 1 0 0 1 5 30V28A1 1 0 0 1 6 27Z" fill="currentColor"/>
+  <path data-role="stoneEdge" d="M6 27H42A1 1 0 0 1 43 28V30A1 1 0 0 1 42 31H6A1 1 0 0 1 5 30V28A1 1 0 0 1 6 27Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="stone" d="M7 27V17H41V27" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="stoneEdge" d="M7 27V17H41V27" fill="none" stroke="currentColor" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="meta" d="M8.3 22A1.7 2.6 0 0 1 11.7 22A1.7 2.6 0 0 1 8.3 22ZM12.97 22A1.7 2.6 0 0 1 16.37 22A1.7 2.6 0 0 1 12.97 22ZM17.64 22A1.7 2.6 0 0 1 21.04 22A1.7 2.6 0 0 1 17.64 22ZM22.31 22A1.7 2.6 0 0 1 25.71 22A1.7 2.6 0 0 1 22.31 22ZM26.98 22A1.7 2.6 0 0 1 30.38 22A1.7 2.6 0 0 1 26.98 22ZM31.65 22A1.7 2.6 0 0 1 35.05 22A1.7 2.6 0 0 1 31.65 22ZM36.32 22A1.7 2.6 0 0 1 39.72 22A1.7 2.6 0 0 1 36.32 22Z" fill="currentColor"/>
+  <path data-role="metaEdge" d="M8.3 22A1.7 2.6 0 0 1 11.7 22A1.7 2.6 0 0 1 8.3 22ZM12.97 22A1.7 2.6 0 0 1 16.37 22A1.7 2.6 0 0 1 12.97 22ZM17.64 22A1.7 2.6 0 0 1 21.04 22A1.7 2.6 0 0 1 17.64 22ZM22.31 22A1.7 2.6 0 0 1 25.71 22A1.7 2.6 0 0 1 22.31 22ZM26.98 22A1.7 2.6 0 0 1 30.38 22A1.7 2.6 0 0 1 26.98 22ZM31.65 22A1.7 2.6 0 0 1 35.05 22A1.7 2.6 0 0 1 31.65 22ZM36.32 22A1.7 2.6 0 0 1 39.72 22A1.7 2.6 0 0 1 36.32 22Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

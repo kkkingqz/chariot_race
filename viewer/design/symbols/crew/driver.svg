@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Возничий</title>
+  <path data-role="wood" d="M33 31L41 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="wood" d="M41 11A6 6 0 0 1 43 19" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="body" d="M13 39V33A11 8 0 0 1 35 33V39Z" fill="currentColor"/>
+  <path data-role="edge" d="M13 39V33A11 8 0 0 1 35 33V39Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="skin" d="M24 11A6 6 0 0 1 24 23A6 6 0 0 1 24 11Z" fill="currentColor"/>
+  <path data-role="edge" d="M24 11A6 6 0 0 1 24 23A6 6 0 0 1 24 11Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="body" d="M18 15.5A6 6 0 0 1 30 15.5Z" fill="currentColor"/>
+  <path data-role="edge" d="M18 15.5A6 6 0 0 1 30 15.5Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="edge" d="M18 33V39M30 33V39" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

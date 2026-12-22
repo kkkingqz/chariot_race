@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Мета, поворотный столб</title>
+  <path data-role="stone" d="M8 33A16 6 0 0 1 40 33A16 6 0 0 1 8 33Z" fill="currentColor"/>
+  <path data-role="stoneEdge" d="M8 33A16 6 0 0 1 40 33A16 6 0 0 1 8 33Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="stoneEdge" d="M10 33.5A14 4 0 0 0 38 33.5" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="meta" d="M12.4 33L16 13.5L19.6 33Z" fill="currentColor"/>
+  <path data-role="metaEdge" d="M12.4 33L16 13.5L19.6 33Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="meta" d="M20.4 33L24 9L27.6 33Z" fill="currentColor"/>
+  <path data-role="metaEdge" d="M20.4 33L24 9L27.6 33Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="meta" d="M28.4 33L32 14.5L35.6 33Z" fill="currentColor"/>
+  <path data-role="metaEdge" d="M28.4 33L32 14.5L35.6 33Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

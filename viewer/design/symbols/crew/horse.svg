@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Лошадь без колесницы</title>
+  <path data-role="horseEdge" d="M14 24H8.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M17 20H29A4 4 0 0 1 29 28H17A4 4 0 0 1 17 20Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M17 20H29A4 4 0 0 1 29 28H17A4 4 0 0 1 17 20Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M34 21.5H39A2.5 2.5 0 0 1 39 26.5H34A2.5 2.5 0 0 1 34 21.5Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M34 21.5H39A2.5 2.5 0 0 1 39 26.5H34A2.5 2.5 0 0 1 34 21.5Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horseEdge" d="M27 24H36" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horseEdge" d="M40 22.2L42.5 21.4M40 25.8L42.5 26.6" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

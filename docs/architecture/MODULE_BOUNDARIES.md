@@ -32,6 +32,7 @@ flowchart TD
 | Race events & result | RaceSession | Exported facts, not commands |
 | Permanent aftermath and world history | External owners | Through integration |
 | Camera, UI selection, frame interpolation | Host | Never control race authority |
+| Presentation snapshots and effects | Derived from RaceView/events by race_presentation (ADR-0005) | Output only; presenter cannot write back |
 
 ## Internal composition
 | Part | Reads | Writes/returns |

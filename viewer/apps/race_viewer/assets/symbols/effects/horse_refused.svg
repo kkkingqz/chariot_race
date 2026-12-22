@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Лошадь отказалась</title>
+  <path data-role="fxWarning" d="M24 9L39 36H9Z" fill="currentColor"/>
+  <path data-role="fxWarning" d="M24 9L39 36H9Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="fxGlyph" d="M24 18V27" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="fxGlyph" d="M24 29.9A1.6 1.6 0 0 1 24 33.1A1.6 1.6 0 0 1 24 29.9Z" fill="currentColor"/>
+</svg>

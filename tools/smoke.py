@@ -40,6 +40,11 @@ def main():
         adapter = out / "race_json.o"
         json_flags = ["-I", ROOT / "adapters/race_json/include", "-isystem", ROOT / "third_party"]
         run(CXX + FLAGS + json_flags + ["-c", ROOT / "adapters/race_json/src/race_json.cpp", "-o", adapter])
+        presentation = out / "presentation.o"
+        run(CXX + FLAGS + ["-c", ROOT / "src/presentation/presentation.cpp", "-o", presentation])
+        jsonl = out / "jsonl_presenter.o"
+        jsonl_flags = ["-I", ROOT / "adapters/presentation_jsonl/include"]
+        run(CXX + FLAGS + jsonl_flags + ["-c", ROOT / "adapters/presentation_jsonl/src/jsonl_presenter.cpp", "-o", jsonl])
         fixtures = ["-I", ROOT / "fixtures"]
         run(CXX + FLAGS + fixtures + [ROOT / "tests/contracts_test.cpp", *objects, "-o", out / "contracts"])
         run(CXX + FLAGS + fixtures + [ROOT / "tests/session_test.cpp", *objects, *policy_objects, "-o", out / "session"])
@@ -49,9 +54,11 @@ def main():
             "-o", out / "integration"])
         run(CXX + FLAGS + fixtures + json_flags + [f"-DCHARIOT_SOURCE_DIR=\"{ROOT}\"", ROOT / "tests/json_test.cpp",
             adapter, *policy_objects, *objects, "-o", out / "json"])
-        run(CXX + FLAGS + fixtures + json_flags + [ROOT / "apps/race_cli/main.cpp", adapter, *policy_objects, *objects,
-            "-o", out / "race-cli"])
-        for test in ("contracts", "session", "decisions", "incidents", "integration", "json"):
+        run(CXX + FLAGS + fixtures + jsonl_flags + [ROOT / "tests/presentation_test.cpp", jsonl, presentation, *objects,
+            "-o", out / "presentation"])
+        run(CXX + FLAGS + fixtures + json_flags + jsonl_flags + [ROOT / "apps/race_cli/main.cpp", adapter, jsonl,
+            presentation, *policy_objects, *objects, "-o", out / "race-cli"])
+        for test in ("contracts", "session", "decisions", "incidents", "integration", "json", "presentation"):
             run([out / test])
         cli = out / "race-cli"
         run([cli, "--help"])
@@ -72,6 +79,10 @@ def main():
             raise SystemExit("resumed outcome differs from the full run")
         run([cli, "batch", ROOT / "fixtures/lanes/oval_v4.json", "--policy", "utility", "--seeds", "1..3"])
         run([cli, "run"], expected=2)
+        demo = out / "present-demo.jsonl"
+        run([cli, "present-demo", "--out", demo])
+        if demo.read_bytes() != (ROOT / "fixtures/presentation/scripted_demo.jsonl").read_bytes():
+            raise SystemExit("present-demo output differs from fixtures/presentation/scripted_demo.jsonl")
     print("Native smoke passed (CMake not exercised).")
 
 

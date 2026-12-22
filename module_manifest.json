@@ -153,9 +153,55 @@
         "BatchSummary"
       ],
       "implementation": "race_core"
+    },
+    {
+      "id": "presentation.make_begin",
+      "kind": "function",
+      "reads": [
+        "RaceInput"
+      ],
+      "writes": [
+        "PresentationBegin"
+      ],
+      "implementation": "race_presentation"
+    },
+    {
+      "id": "presentation.validate_frame",
+      "kind": "function",
+      "reads": [
+        "PresentationBegin",
+        "PresentationSnapshot",
+        "PresentationEffect"
+      ],
+      "writes": [],
+      "implementation": "race_presentation"
+    },
+    {
+      "id": "presentation.write_jsonl",
+      "kind": "adapter",
+      "reads": [
+        "PresentationFrame"
+      ],
+      "writes": [
+        "race-presentation/1 stream"
+      ],
+      "implementation": "race_present_jsonl"
     }
   ],
-  "plannedOperations": [],
+  "plannedOperations": [
+    {
+      "id": "race.present",
+      "kind": "port",
+      "reads": [
+        "RaceView",
+        "RaceEvent"
+      ],
+      "writes": [
+        "PresentationFrame"
+      ],
+      "contract": "docs/contracts/PRESENTATION.md"
+    }
+  ],
   "ownership": {
     "ownedAtRuntimePlanned": [
       "RaceSession.actorStamina",
@@ -224,12 +270,114 @@
       "Workbench",
       "world systems",
       "filesystem",
-      "wall-clock"
+      "wall-clock",
+      "presentation (race_presentation, adapters, viewer)"
     ],
     "adapters": {
       "race_policies": "chariot::race_core only",
       "race_json": "chariot::race_core, race_policies, vendored third_party/nlohmann/json 3.11.3 (MIT)",
-      "race_world_fake": "chariot::race_core only (test adapter, in memory)"
+      "race_world_fake": "chariot::race_core only (test adapter, in memory)",
+      "race_present_jsonl": "chariot::race_presentation (and through it chariot::race_core); no third-party code"
+    }
+  },
+  "presentation": {
+    "status": "V5-live-mode",
+    "protocol": "race-presentation",
+    "schemaVersion": 1,
+    "decisions": [
+      "docs/architecture/adr/0005-presentation-boundary.md",
+      "docs/architecture/adr/0006-flutter-viewer-host.md"
+    ],
+    "includeRoots": [
+      "include",
+      "adapters/presentation_jsonl/include"
+    ],
+    "targets": [
+      {
+        "target": "race_presentation",
+        "status": "implemented",
+        "roots": [
+          "include/chariot/presentation",
+          "src/presentation"
+        ],
+        "allowedIncludePrefixes": [
+          "chariot/race/",
+          "chariot/presentation/"
+        ],
+        "extraSystemHeaders": [
+          "algorithm",
+          "optional"
+        ]
+      },
+      {
+        "target": "race_present_jsonl",
+        "status": "implemented",
+        "roots": [
+          "adapters/presentation_jsonl"
+        ],
+        "allowedIncludePrefixes": [
+          "chariot/race/",
+          "chariot/presentation/",
+          "chariot/presentation_jsonl/"
+        ],
+        "extraSystemHeaders": [
+          "cstdio",
+          "optional",
+          "ostream"
+        ]
+      }
+    ],
+    "fixture": "fixtures/presentation/scripted_demo.jsonl",
+    "viewer": {
+      "path": "viewer/",
+      "toolchain": "Flutter/Dart (Flutter 3.50.1, Dart 3.14)",
+      "buildGraph": "separate from CMake; core build and CI must not require Flutter",
+      "packages": {
+        "race_presentation_protocol": {
+          "allowedDependencies": [],
+          "pureDartLib": true
+        },
+        "race_prepared_frame": {
+          "allowedDependencies": [],
+          "pureDartLib": true
+        },
+        "race_vector_prepare": {
+          "allowedDependencies": [
+            "race_presentation_protocol",
+            "race_prepared_frame",
+            "path_parsing",
+            "xml"
+          ],
+          "pureDartLib": true
+        }
+      },
+      "apps": {
+        "race_viewer": {
+          "allowedDependencies": [
+            "flutter",
+            "material_ui",
+            "file_selector",
+            "race_presentation_protocol",
+            "race_prepared_frame",
+            "race_vector_prepare"
+          ]
+        }
+      },
+      "painter": {
+        "root": "viewer/apps/race_viewer/lib/painter",
+        "forbiddenImports": [
+          "package:race_presentation_protocol/",
+          "package:race_vector_prepare/"
+        ],
+        "allowedImports": [
+          "dart:math",
+          "dart:ui",
+          "dart:typed_data",
+          "package:flutter/",
+          "package:race_prepared_frame/"
+        ]
+      },
+      "design": "viewer/design (Arena style C: symbols, tokens, tools)"
     }
   },
   "evidence": {
@@ -247,6 +395,10 @@
     "decisionDecision": "docs/architecture/adr/0013-decisions-and-commands.md",
     "laneModelDecision": "docs/architecture/adr/0007-lane-model.md",
     "integrationTests": "tests/integration_test.cpp",
-    "replayDecision": "docs/architecture/adr/0015-replay-checkpoint-batch-world.md"
+    "replayDecision": "docs/architecture/adr/0015-replay-checkpoint-batch-world.md",
+    "presentationContract": "docs/contracts/PRESENTATION.md",
+    "presentationSchema": "docs/contracts/schemas/race_presentation_v1.schema.json",
+    "presentationTests": "tests/presentation_test.cpp",
+    "presentationGolden": "fixtures/presentation/scripted_demo.jsonl"
   }
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Финиш</title>
+  <path data-role="wood" d="M14 41V8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="startLight" d="M15 9H33V21H15Z" fill="currentColor"/>
+  <path data-role="startDark" d="M15 9H21V15H15ZM21 15H27V21H21ZM27 9H33V15H27Z" fill="currentColor"/>
+  <path data-role="startDark" d="M15 9H33V21H15Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

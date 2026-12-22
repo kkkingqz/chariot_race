@@ -1,0 +1,40 @@
+name: race_viewer
+description: "Flutter viewer of race-presentation/1: draws a prepared frame, plays a recorded stream (ADR-0006)."
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.0
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  file_selector: ^1.1.0
+  race_presentation_protocol: any
+  race_prepared_frame: any
+  race_vector_prepare: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    # Arena symbol set, copied from viewer/design/symbols (checked by test).
+    - assets/symbols/crew/
+    - assets/symbols/track/
+    - assets/symbols/badges/
+    - assets/symbols/effects/
+    # Scripted demo stream, the golden output of race-cli present-demo.
+    - assets/demo/
+  fonts:
+    # Inter (SIL OFL, assets/fonts/Inter-OFL.txt), copied from wspinger so that
+    # goldens and the screen use the same font.
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500

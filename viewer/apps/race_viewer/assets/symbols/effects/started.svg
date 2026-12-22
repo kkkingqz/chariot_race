@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Старт</title>
+  <path data-role="wood" d="M12 10L18 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="cloth" d="M17 13L33 11A8 8 0 0 0 37 20L35 33A8 8 0 0 1 28 36L20 37A6 6 0 0 0 17 28Z" fill="currentColor"/>
+  <path data-role="clothEdge" d="M17 13L33 11A8 8 0 0 0 37 20L35 33A8 8 0 0 1 28 36L20 37A6 6 0 0 0 17 28Z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="clothEdge" d="M22 17L30 16M21 23L31 22M22 30L29 30" fill="none" stroke="currentColor" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

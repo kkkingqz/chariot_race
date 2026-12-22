@@ -1,0 +1,111 @@
+# Presentation contract: race-presentation/1 (draft v1)
+
+## Status and scope
+Контракт сменяемой границы визуализации по [ADR-0005](../architecture/adr/0005-presentation-boundary.md). Потребитель первого бэкенда — Flutter-просмотрщик ([ADR-0006](../architecture/adr/0006-flutter-viewer-host.md)). Машиночитаемая схема кадров — [race_presentation_v1.schema.json](schemas/race_presentation_v1.schema.json).
+
+Реализовано (этап V1): C++-цель `race_presentation` (типы кадров, `IRacePresenter`, `NullPresenter`, `makeBegin`, проверки кадров) и адаптер `race_present_jsonl` (писатель потока), команда `race-cli present-demo`. Демо-поток `fixtures/presentation/scripted_demo.jsonl` — заранее написанный сценарий, а не симуляция. Читатель потока реализован в Dart-пакете `viewer/packages/race_presentation_protocol` (этап V2): декодер строк, разбор кадров и правила таблицы ниже. Читателя на C++ нет. RaceSession ещё нет, поэтому настоящих снимков заезда тоже нет.
+
+Темп выдачи кадров — забота хоста, а не протокола: `race-cli present-demo --pace N` пишет те же байты, что и без `--pace`, только с паузами между снимками (этап V5). Читатель не должен опираться на время прихода строк; время кадра — это его `tick`.
+
+Протокол переносит производные данные для показа. Он не является сохранением, replay-журналом, telemetry или DecisionTrace и не участвует в результате заезда.
+
+## C++ interface
+Объявлен в [presentation.hpp](../../include/chariot/presentation/presentation.hpp):
+```cpp
+namespace chariot::presentation {
+class IRacePresenter {
+public:
+    virtual ~IRacePresenter() = default;
+    virtual void begin(const PresentationBegin&) = 0;
+    virtual void present(const PresentationSnapshot&) = 0;
+    virtual void effect(const PresentationEffect&) = 0;
+    virtual void end(const PresentationEnd&) = 0;
+};
+}
+```
+- Методы ничего не возвращают в заезд. Ошибка презентера (например запись в закрытый поток) не меняет заезд; хост может остановить показ и продолжить или прервать заезд по своим правилам, но не выдаёт это за спортивный исход.
+- Порядок вызовов: ровно один `begin`, затем любые `present` и `effect`, затем ровно один `end`.
+- Публичные заголовки: `include/chariot/presentation/`, адаптер — `adapters/presentation_jsonl/include/chariot/presentation_jsonl/`. Ядро их не включает.
+
+### JSONL writer
+[`JsonlPresenter`](../../adapters/presentation_jsonl/include/chariot/presentation_jsonl/jsonl_presenter.hpp) строже читателя: проверяет каждый кадр функциями `validateBegin/validateSnapshot/validateEffect`, а повтор или уменьшение `revision`/`sequence` и нарушение порядка кадров считает ошибкой хоста. При первой ошибке он прекращает запись и хранит её в `error()`; заезду он ничего не сообщает. Дробные числа округляются до 0,001 от точного двоичного значения (как `printf("%.3f")`), разделитель — всегда точка, независимо от локали процесса; снимок с тиком меньше прежнего — ошибка хоста; каждая строка завершается `\n` и сбрасывается в поток.
+
+## Transport
+- Кадр — один объект JSON в одной строке UTF-8 (JSON Lines). Писатель завершает строку `\n`; читатель принимает и `\r\n`, пропускает BOM UTF-8 в начале и читает последний целый кадр без `\n`. Файл и живой поток читаются одинаково.
+- Пустые строки (и строки из одних пробелов) пропускаются. После `end` любая другая строка — ошибка `invalid_order`. Последняя строка без `\n`, которая не разбирается как JSON, считается обрезанной закрытием источника: поток помечается `truncated`, а не ошибкой.
+- Поле, присланное как `null`, — ошибка `invalid_frame`, как и в JSON Schema; целое число можно записать как `5.0`.
+- JSON Schema проверяет форму одного кадра. Правила, связывающие поля или кадры (`startLane` меньше `laneCount` первой секции, `lap` не больше `laps`, порядок кадров, рост ревизий, неубывающий `tick`, экипажи снимка совпадают с `begin`), проверяют только писатель и читатель.
+- Предел длины одного кадра — 1 МиБ без перевода строки. Длиннее — ошибка `frame_too_large`, кадр не накапливается в памяти.
+- Источник — файл `.jsonl` или stdout хоста. Диагностика хоста идёт только в stderr, stdout содержит только кадры.
+- Целые числа (`revision`, `tick`, `sequence`, `tickDurationUs`) — неотрицательные и не больше 2^53 − 1. Дробные — конечные. Единицы: метры, метры в секунду, микросекунды, логические тики.
+- ID — непустые строки, регистр важен; индекс массива ID не является.
+
+## Frames
+Каждый кадр имеет поле `kind`.
+
+### begin
+Первый кадр потока, ровно один.
+```json
+{"kind":"begin","protocol":"race-presentation","schemaVersion":1,"raceId":"race.demo","scope":"public","tickDurationUs":100000,"track":{"trackId":"track.demo_oval","laps":2,"sections":[{"sectionId":"s1","kind":"straight","lengthMeters":180,"laneCount":4},{"sectionId":"s2","kind":"turn","lengthMeters":90,"laneCount":4}]},"crews":[{"crewId":"crew.a","driverId":"driver.a","horseIds":["horse.a1"],"startLane":0,"controlMode":"automatic"}]}
+```
+- `track` повторяет понятия `TrackDefinition` из входа: порядок секций — порядок прохождения, круг замыкается после последней секции.
+- `crews` упорядочены по `crewId`, сравнение — по байтам UTF-8. Число лошадей задаёт категорию (1/2/4); ID лошадей в экипаже не повторяются. `startLane` считается с 0 и меньше `laneCount` первой секции.
+- `scope`: `public` (по умолчанию) или `debug`. В `public` поле `debug` в снимках отсутствует.
+
+### snapshot
+Durable состояние на конец логического тика. Хост может публиковать снимок не на каждом тике; ревизия при этом всё равно строго растёт.
+```json
+{"kind":"snapshot","revision":12,"tick":12,"status":"running","crews":[{"crewId":"crew.a","lap":1,"sectionId":"s1","progressMeters":13.2,"lateralMeters":1.4,"speedMps":11.0,"state":"racing","badges":[]}]}
+```
+- `revision` строго растёт. Снимок с той же или меньшей ревизией читатель **отбрасывает** без ошибки.
+- `tick` — логический тик ядра; у снимков он не убывает (два снимка могут прийти на одном тике с разными ревизиями). Снимок с тиком меньше прежнего — ошибка `invalid_order`. `status` — состояние сессии: `ready`, `running`, `waiting_for_input`, `completed`, `faulted`, `aborted`.
+- В `crews` есть каждый экипаж из `begin`, по одному разу, в порядке `crewId`.
+- `lap` начинается с 1 и не больше `track.laps` (у финишировавшего экипажа он равен `laps`). `sectionId` — текущая секция. `progressMeters` — пройденное вдоль эталонной линии расстояние с начала заезда с учётом кругов.
+- `lateralMeters` — знаковое смещение от эталонной линии, положительное наружу. **В v1 предварительно**: эталонная линия и знак уточняются ADR по модели геометрии (STATUS, «Do next» 2); до него бэкенд считает эталонной линией внутренний край дорожки 0.
+- `state`: `racing`, `finished`, `dnf`, `withdrawn`, `incapacitated`. Необязательное `place` — место в классификации, только когда оно официально.
+- `badges` — семантические метки для значков: `injury`, `refused`, `contact`, `exhausted`, `component_damage`. Неизвестную метку бэкенд показывает нейтрально или пропускает.
+- Необязательное `debug` — объект со скрытыми значениями, только при `scope = "debug"`; обычный показ его не использует.
+- Снимка достаточно для полной перерисовки: бэкенд не должен восстанавливать состояние из эффектов.
+
+### effect
+Разовое событие для показа.
+```json
+{"kind":"effect","sequence":3,"effectId":"contact","tick":12,"subjects":["crew.a","crew.b"],"sectionId":"s1"}
+```
+- `sequence` строго растёт. Эффект с той же или меньшей `sequence` отбрасывается.
+- `effectId` — семантический ID: `started`, `section_entered`, `pass_completed`, `contact`, `horse_refused`, `injury_sustained`, `component_failure`, `crew_withdrawn`, `finish_crossed`, `completed`. Набор растёт вместе с событиями ядра (RACE_API.md, Events); неизвестный ID бэкенд пропускает. Порядок `subjects` значим, где событие его задаёт: у `pass_completed` сначала обгоняющий, потом обогнанный; у `contact` и `completed` порядок не важен.
+- `subjects` — ID экипажей; эффект с неизвестным экипажем отбрасывается. Необязательное `sectionId`.
+- Эффект можно потерять без вреда. Он не повторяется после перемотки или перезапуска показа.
+
+### end
+Последний кадр, ровно один.
+```json
+{"kind":"end","reason":"completed"}
+```
+`reason`: `completed`, `faulted`, `aborted`, `stopped` (хост прекратил показ, заезд мог продолжиться).
+
+## Reader rules and errors
+| Ситуация | Поведение |
+|---|---|
+| Строка не JSON или не объект | Ошибка `malformed_frame`, поток прекращается |
+| Первый кадр не `begin` | Ошибка `missing_begin` |
+| `protocol` не `race-presentation` или `schemaVersion` не 1 | Ошибка `unsupported_version` |
+| Неизвестный `kind` | Ошибка `unknown_frame_kind` |
+| Нет обязательного поля или неверный тип | Ошибка `invalid_frame` с путём поля |
+| Неизвестное необязательное поле | Игнорируется |
+| Старая ревизия снимка или `sequence` эффекта | Кадр отбрасывается, ошибки нет |
+| Кадр после `end` или второй `begin` | Ошибка `invalid_order` |
+| Снимок с тиком меньше прежнего | Ошибка `invalid_order` |
+| Поток оборвался без `end` (в том числе файл, обрезанный после целой строки или посреди последней) | Показ останавливается на последнем снимке, отметка `truncated` |
+
+Ошибки — типизированные коды, без молчаливой подмены значений.
+
+## Versioning
+`schemaVersion` независим от `input_schema_version`, версии ruleset и будущих версий outcome/checkpoint. Добавление необязательного поля или нового значения `effectId`/`badges` не меняет версию. Удаление, переименование, смена смысла или единиц поля — новая версия и ADR.
+
+## Verification
+- Сделано (V1): `tests/presentation_test.cpp` — `makeBegin`, проверки кадров, раскладка строк, экранирование, ошибки порядка и устаревших ревизий у писателя, воспроизводимость демо; CTest `cli-present-demo-golden` сравнивает вывод `race-cli present-demo` с [golden-файлом](../../fixtures/presentation/scripted_demo.jsonl). Все кадры golden-файла проходят JSON Schema (проверено `jsonschema` локально, в CI пока не запускается).
+- Сделано (V2): тот же golden-файл читается пакетом `race_presentation_protocol` (110 снимков, 5 эффектов, конец `completed`); каждое правило таблицы читателя покрыто тестом в `viewer/packages/race_presentation_protocol/test/`. `race_vector_prepare` готовит из каждого снимка демо кадр с конечной геометрией внутри границ.
+- Сделано (V4): приложение `race_viewer` показывает тот же поток; golden-картинки кадров в `viewer/apps/race_viewer/test/goldens/`.
+- Сделано (V5): `LiveRecording` читает поток по кускам и даёт те же кадры, что чтение файла целиком (`viewer/packages/race_presentation_protocol/test/live_test.dart`). CTest `cli-present-demo-paced-golden` проверяет, что `--pace` не меняет содержимое потока, `cli-present-demo-bad-pace` — отказ на неверное значение, `cli-present-demo-closed-reader` (не Windows) — что закрытый читатель даёт `write_failed` и код 0.
+- План (после P1): заезд с `NullPresenter` и с `JsonlPresenter` даёт одинаковый итог.

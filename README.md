@@ -17,6 +17,7 @@
 | Понять текущий эксперимент | [Experiment charter](docs/experiment/CHARTER.md), [Roadmap](docs/experiment/ROADMAP.md), [Verification](docs/experiment/VERIFICATION.md) |
 | Спроектировать заезд | [Race design](docs/experiment/RACE_DESIGN.md), [Time and determinism](docs/experiment/TIME_AND_DETERMINISM.md) |
 | Работать с API и интеграциями | [Contracts](docs/contracts/RACE_API.md), [World integration](docs/contracts/WORLD_INTEGRATION.md), [Content](docs/contracts/CONTENT.md) |
+| Визуализация заезда | [Viewer](viewer/README.md), [Presentation contract](docs/contracts/PRESENTATION.md), [ADR-0005](docs/architecture/adr/0005-presentation-boundary.md), [ADR-0006](docs/architecture/adr/0006-flutter-viewer-host.md) |
 | Политика принятия решений | [ADR index](docs/architecture/adr/README.md) |
 | Прочитать полные исходные обсуждения | [Reference archive](docs/reference/README.md) |
 
@@ -34,14 +35,18 @@ ctest --test-dir build --output-on-failure
 ./build/race-cli validate-demo
 ./build/race-cli run fixtures/lanes/oval_v2.json --rules fixtures/rules/baseline.json \
     --script fixtures/lanes/oval_script.json --events events.jsonl
+./build/race-cli present-demo --out demo.jsonl
+./build/race-cli present-demo --pace 1     # в темпе заезда, для живого просмотра
 ```
+
+`present-demo` пишет поток визуализации [race-presentation/1](docs/contracts/PRESENTATION.md) по заранее написанному сценарию (это не симуляция заезда). С `--pace N` кадры выходят в темпе заезда, ускоренного в N раз; так их читает [просмотрщик](viewer/README.md) в живом режиме.
 
 Для multi-config генераторов (например Visual Studio) добавить `--config Debug` к build, `-C Debug` к ctest. Путь бинарника обычно `build/Debug/race-cli.exe`.
 
 Проверка библиотеки без CLI и тестов:
 
 ```sh
-cmake -S . -B build-core -DRACE_BUILD_CLI=OFF -DBUILD_TESTING=OFF -DRACE_BUILD_JSON=OFF
+cmake -S . -B build-core -DRACE_BUILD_CLI=OFF -DRACE_BUILD_PRESENTATION=OFF -DBUILD_TESTING=OFF -DRACE_BUILD_JSON=OFF
 cmake --build build-core
 ```
 

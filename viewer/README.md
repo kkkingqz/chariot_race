@@ -1,0 +1,64 @@
+# Viewer (Flutter graphics backend)
+
+Просмотрщик потока [race-presentation/1](../docs/contracts/PRESENTATION.md). Flutter здесь только рисует: заезд ведёт C++ ([ADR-0006](../docs/architecture/adr/0006-flutter-viewer-host.md)). CMake эту папку не собирает.
+
+| Пакет | Что делает | Зависит от |
+|---|---|---|
+| `packages/race_presentation_protocol` | Кадры, декодер строк JSONL, читатель с правилами контракта, запись в память для повтора | — |
+| `packages/race_prepared_frame` | Готовые операции рисования: путь, круг, глиф, текст. Единственный вход отрисовщика | — |
+| `packages/race_vector_prepare` | Prepare: схематичная раскладка трассы, токены цвета, каталог SVG-глифов, `RacePreparer.prepare(snapshot) → PreparedFrame`, интерполяция для плавного показа | protocol, prepared_frame, `path_parsing`, `xml` |
+| `apps/race_viewer` | Flutter-приложение: отрисовщик (`lib/painter`, видит только `PreparedFrame`), камера, плеер, открытие файла | отрисовщик — только prepared_frame; плеер и `main` связывают остальное |
+| `design/` | Стиль «Арена» (вариант C, выбран владельцем): символы SVG, токены цвета, проверка и превью | — |
+| `tool/gen_arena_tokens.py` | Генерирует `arena_tokens.dart` из `design/tokens/RaceColors.md` | — |
+
+## Запуск
+
+Нужен Flutter 3.50.1 (Dart 3.14). Для сборки под Linux — ещё `clang`, `cmake`, `ninja`, `pkg-config` и `libgtk-3-dev`.
+
+```sh
+cd viewer
+flutter pub get
+cd apps/race_viewer
+flutter run -d linux                      # встроенный демо-поток
+flutter run -d linux -a path/to/race.jsonl
+flutter run -d linux -a --run -a path/to/race-cli -a present-demo -a --pace -a 1   # живой режим
+flutter build linux --release             # build/linux/x64/release/bundle/race_viewer
+```
+
+Свой поток: `race-cli present-demo --out demo.jsonl`, затем открыть его кнопкой с папкой или передать аргументом.
+
+Живой режим (собранное приложение):
+
+```sh
+race_viewer --run path/to/race-cli present-demo --pace 1   # просмотрщик запускает CLI сам
+path/to/race-cli present-demo --pace 1 | race_viewer --stdin
+```
+
+Пока поток идёт, воспроизведение держится на 1 секунду позади последнего снимка, чтобы следующий уже был под рукой. Метка «в эфире» значит, что просмотр идёт у края; «к эфиру» — кнопка, которая возвращает к нему. Если поток оборвался без кадра `end`, внизу появляется пометка об этом. Просмотрщик не останавливает хост, запущенный через `--run`: закрыв окно, он только перестаёт читать (ADR-0005). Закрытый просмотрщик не роняет CLI: тот перестаёт ждать между снимками, пишет `write_failed` в stderr и выходит с кодом 0. Если файл или хост не открываются, окно показывает причину; если хост, запущенный через `--run`, завершился с ошибкой, внизу виден его код.
+
+Управление: пробел — играть/пауза, ← → — соседний снимок, F — вписать в окно, колесо — масштаб вокруг курсора, перетаскивание — сдвиг, кнопка темы переключает светлую и тёмную «Арену».
+
+## Проверка
+
+```sh
+cd viewer
+flutter pub get
+python3 tool/gen_arena_tokens.py --check
+python3 design/tools/build_previews.py --check
+dart format --output=none --set-exit-if-changed packages apps
+dart analyze packages apps
+(cd packages/race_presentation_protocol && dart test)
+(cd packages/race_prepared_frame && dart test)
+(cd packages/race_vector_prepare && dart test)
+(cd apps/race_viewer && flutter test)     # --update-goldens после намеренной правки картинки
+```
+
+Тесты читают `../../../fixtures/presentation/scripted_demo.jsonl` — тот же golden-файл, что пишет `race-cli present-demo`.
+
+## Соглашения
+- Мир в метрах, ось y вниз, как на экране. Трасса проходится против часовой стрелки; положительное боковое смещение — наружу от поля.
+- Раскладка трассы схематична и не авторитетна до появления геометрии в ядре (P2).
+- Глифы — SVG стиля «Арена» ([SymbolSpec](design/symbols/SymbolSpec.md)): `<path>` с `currentColor` и ролью `data-role`; Prepare переводит роль в цвет по [токенам](design/tokens/RaceColors.md). Глиф экипажа смотрит вправо (+x) и поворачивается по ходу движения. ID — имя файла: `chariot-biga`, `chariot-quadriga`, `chariot-single`, `chariot-wrecked`, `meta`, …; значки `badge-<id>`, эффекты `effect-<id>`.
+- Цвет экипажа — партия цирка по порядку экипажей в `begin` (красные, синие, зелёные, белые). Поля партии в протоколе нет, правило не утверждено.
+- `apps/race_viewer/assets/symbols` — копия `design/symbols`; тест следит, чтобы они совпадали. Символы пересоздаются `python3 design/tools/arena_assets.py design`.
+- Происхождение заимствованного кода — в [NOTICE.md](NOTICE.md).

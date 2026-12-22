@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Разбитая колесница</title>
+  <path data-role="wheel" d="M8.07 15.23L18.4 34.65" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="wheel" d="M14.19 36.32L22.14 32.1" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="body" d="M6.42 20.64L13.48 16.88A7 7 332 0 1 20.05 29.24L12.99 33Z" fill="currentColor"/>
+  <path data-role="edge" d="M6.42 20.64L13.48 16.88A7 7 332 0 1 20.05 29.24L12.99 33Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="wheel" d="M35 25A6 6 0 0 1 35 37A6 6 0 0 1 35 25Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="wheel" d="M35 25V37M29 31H41" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="wood" d="M24 17L31 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="edge" d="M27 22L29.5 21M33 19L35 17.5M38 23L40.5 22.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Колесница, четыре лошади (квадрига)</title>
+  <path data-role="wheel" d="M13 13V35" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="wheel" d="M10 10.5H16A1.5 1.5 0 0 1 16 13.5H10A1.5 1.5 0 0 1 10 10.5Z" fill="currentColor"/>
+  <path data-role="wheel" d="M10 34.5H16A1.5 1.5 0 0 1 16 37.5H10A1.5 1.5 0 0 1 10 34.5Z" fill="currentColor"/>
+  <path data-role="wood" d="M23.5 24H29" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="wood" d="M29 12.5V35.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M31.2 12.8H37.8A2.2 2.2 0 0 1 37.8 17.2H31.2A2.2 2.2 0 0 1 31.2 12.8Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M31.2 12.8H37.8A2.2 2.2 0 0 1 37.8 17.2H31.2A2.2 2.2 0 0 1 31.2 12.8Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M40.86 13.64H43.14A1.36 1.36 0 0 1 43.14 16.36H40.86A1.36 1.36 0 0 1 40.86 13.64Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M40.86 13.64H43.14A1.36 1.36 0 0 1 43.14 16.36H40.86A1.36 1.36 0 0 1 40.86 13.64Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M31.2 18.8H37.8A2.2 2.2 0 0 1 37.8 23.2H31.2A2.2 2.2 0 0 1 31.2 18.8Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M31.2 18.8H37.8A2.2 2.2 0 0 1 37.8 23.2H31.2A2.2 2.2 0 0 1 31.2 18.8Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M40.86 19.64H43.14A1.36 1.36 0 0 1 43.14 22.36H40.86A1.36 1.36 0 0 1 40.86 19.64Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M40.86 19.64H43.14A1.36 1.36 0 0 1 43.14 22.36H40.86A1.36 1.36 0 0 1 40.86 19.64Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M31.2 24.8H37.8A2.2 2.2 0 0 1 37.8 29.2H31.2A2.2 2.2 0 0 1 31.2 24.8Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M31.2 24.8H37.8A2.2 2.2 0 0 1 37.8 29.2H31.2A2.2 2.2 0 0 1 31.2 24.8Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M40.86 25.64H43.14A1.36 1.36 0 0 1 43.14 28.36H40.86A1.36 1.36 0 0 1 40.86 25.64Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M40.86 25.64H43.14A1.36 1.36 0 0 1 43.14 28.36H40.86A1.36 1.36 0 0 1 40.86 25.64Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M31.2 30.8H37.8A2.2 2.2 0 0 1 37.8 35.2H31.2A2.2 2.2 0 0 1 31.2 30.8Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M31.2 30.8H37.8A2.2 2.2 0 0 1 37.8 35.2H31.2A2.2 2.2 0 0 1 31.2 30.8Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="horse" d="M40.86 31.64H43.14A1.36 1.36 0 0 1 43.14 34.36H40.86A1.36 1.36 0 0 1 40.86 31.64Z" fill="currentColor"/>
+  <path data-role="horseEdge" d="M40.86 31.64H43.14A1.36 1.36 0 0 1 43.14 34.36H40.86A1.36 1.36 0 0 1 40.86 31.64Z" fill="none" stroke="currentColor" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="body" d="M9 17H17A7 7 0 0 1 17 31H9Z" fill="currentColor"/>
+  <path data-role="edge" d="M9 17H17A7 7 0 0 1 17 31H9Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="edge" d="M15 21.2A2.8 2.8 0 0 1 15 26.8A2.8 2.8 0 0 1 15 21.2Z" fill="currentColor"/>
+  <path data-role="rein" d="M17 24L40 15M17 24L40 21M17 24L40 27M17 24L40 33" fill="none" stroke="currentColor" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,128 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:race_presentation_protocol/race_presentation_protocol.dart';
+
+import 'app.dart';
+import 'content/asset_content.dart';
+
+/// race_viewer                         bundled scripted demo
+/// race_viewer `stream.jsonl`          a recorded stream
+/// race_viewer --stdin                 live: frames from standard input
+/// race_viewer --run `host` `args...`  live: starts the host, reads its stdout
+///
+/// The viewer only reads and draws. Closing it stops reading; the host keeps
+/// its race (ADR-0005, ADR-0006). A source that cannot be opened is shown as
+/// a message in the window, never as a crash.
+Future<void> main(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final glyphs = await loadArenaGlyphs(rootBundle);
+  final source = await openSource(args, demo: () => rootBundle.load(demoAsset));
+  runApp(
+    RaceViewerApp(
+      recording: source.recording,
+      sourceName: source.name,
+      sourceProblem: source.problem,
+      hostExit: source.hostExit,
+      glyphs: glyphs,
+      openStream: _openStream,
+    ),
+  );
+}
+
+/// What the viewer shows: a recording, or why there is none.
+final class ViewerSource {
+  const ViewerSource(this.name, this.recording, {this.problem, this.hostExit});
+
+  ViewerSource.failed(this.name, String this.problem)
+    : recording = PresentationRecording.fromLines(const []),
+      hostExit = null;
+
+  final String name;
+  final RecordingView recording;
+
+  /// Set when the source could not be opened; [recording] is then empty.
+  final String? problem;
+
+  /// Exit code of a host started with --run.
+  final Future<int>? hostExit;
+}
+
+const usage = 'race_viewer [stream.jsonl | --stdin | --run <host> [args...]]';
+
+/// Opens the source named on the command line. Never throws: failures come
+/// back as [ViewerSource.problem].
+Future<ViewerSource> openSource(
+  List<String> args, {
+  required Future<ByteData> Function() demo,
+}) async {
+  if (args.isEmpty) {
+    try {
+      final bytes = await demo();
+      return ViewerSource(
+        'scripted_demo.jsonl',
+        PresentationRecording.fromBytes(bytes.buffer.asUint8List()),
+      );
+    } on Exception catch (error) {
+      return ViewerSource.failed('demo', 'Демо-поток не загрузился: $error');
+    }
+  }
+  if (args.first == '--stdin') {
+    return ViewerSource('stdin', LiveRecording.listen(stdin));
+  }
+  if (args.first == '--run') {
+    if (args.length < 2) {
+      return ViewerSource.failed('--run', 'Не указан хост. $usage');
+    }
+    final host = args[1];
+    final name =
+        '${host.split(Platform.pathSeparator).last} '
+                '${args.sublist(2).join(' ')}'
+            .trim();
+    try {
+      final process = await Process.start(host, args.sublist(2));
+      // The host's diagnostics go to our stderr, which stays open after the
+      // host ends; its stdout carries only frames.
+      process.stderr.listen(stderr.add, onError: (Object _) {});
+      return ViewerSource(
+        name,
+        LiveRecording.listen(process.stdout),
+        hostExit: process.exitCode,
+      );
+    } on ProcessException catch (error) {
+      return ViewerSource.failed(
+        name,
+        'Не удалось запустить $host: ${error.message}',
+      );
+    }
+  }
+  if (args.first.startsWith('-')) {
+    return ViewerSource.failed(args.first, 'Неизвестный ключ. $usage');
+  }
+  final path = args.first;
+  final name = path.split(Platform.pathSeparator).last;
+  try {
+    return ViewerSource(
+      name,
+      PresentationRecording.fromBytes(await File(path).readAsBytes()),
+    );
+  } on FileSystemException catch (error) {
+    return ViewerSource.failed(
+      name,
+      'Файл не открывается: $path (${error.osError?.message ?? error.message})',
+    );
+  }
+}
+
+Future<(String, List<int>)?> _openStream() async {
+  const group = XTypeGroup(
+    label: 'race-presentation',
+    extensions: ['jsonl', 'json', 'txt'],
+  );
+  final file = await openFile(acceptedTypeGroups: [group]);
+  if (file == null) return null;
+  return (file.name, await file.readAsBytes());
+}

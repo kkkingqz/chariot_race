@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <title>Участок «узко»</title>
+  <path data-role="sand" d="M10 12H38A2 2 0 0 1 40 14V34A2 2 0 0 1 38 36H10A2 2 0 0 1 8 34V14A2 2 0 0 1 10 12Z" fill="currentColor"/>
+  <path data-role="sandLine" d="M10 12H38A2 2 0 0 1 40 14V34A2 2 0 0 1 38 36H10A2 2 0 0 1 8 34V14A2 2 0 0 1 10 12Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="stone" d="M8 12H40L33 19H15Z" fill="currentColor"/>
+  <path data-role="stoneEdge" d="M8 12H40L33 19H15Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="stone" d="M8 36H40L33 29H15Z" fill="currentColor"/>
+  <path data-role="stoneEdge" d="M8 36H40L33 29H15Z" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-role="sandLine" d="M10 24H38" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

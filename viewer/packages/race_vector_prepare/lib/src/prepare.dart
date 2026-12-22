@@ -1,0 +1,432 @@
+import 'dart:math' as math;
+
+import 'package:race_prepared_frame/race_prepared_frame.dart';
+import 'package:race_presentation_protocol/race_presentation_protocol.dart';
+
+import 'content.dart';
+import 'glyph_catalog.dart';
+import 'track_layout.dart';
+
+/// Prepare step (ADR-0005 p.5): resolves a snapshot against the race's
+/// immutable [VectorContent] into a self-contained [PreparedFrame].
+///
+/// Scene of the Arena style (viewer/design/symbols/SymbolSpec.md, "Порядок
+/// слоёв сцены"), bottom first: sand and infield, section marks, lane dashes,
+/// wall and kerb, spina with metae and lap counter, start/finish chequers,
+/// obstacles, crews, effects, badges, labels. Lengths in the spec are scene
+/// units; one lane is 16 units. The static layers are built once per race.
+final class RacePreparer {
+  RacePreparer(this.begin, this.content)
+    : layout = SchematicTrackLayout(begin.track),
+      _u = content.sceneUnit {
+    _maxLanes = begin.track.sections.fold(
+      1,
+      (m, s) => math.max(m, s.laneCount),
+    );
+    _bandWidth = _maxLanes * content.laneWidthMeters;
+    _crewIndex = {
+      for (var i = 0; i < begin.crews.length; i++) begin.crews[i].crewId: i,
+    };
+    _staticOps = List.unmodifiable(_buildStatic());
+  }
+
+  final PresentationBegin begin;
+  final VectorContent content;
+  final SchematicTrackLayout layout;
+  final double _u;
+  late final int _maxLanes;
+  late final double _bandWidth;
+  late final Map<String, int> _crewIndex;
+  late final List<PreparedOp> _staticOps;
+  late final Bounds _bounds;
+
+  RaceTheme get _theme => content.theme;
+
+  /// Size of a 48-unit symbol in the world (scale 0.75 of the spec).
+  double get _symbolSize => 36 * _u;
+
+  /// [effects] are recent effects; those that happened within the content's
+  /// effect window before [atTick] are shown. [atTick] is the playback
+  /// position, which may lie between snapshots; it defaults to the snapshot's
+  /// own tick.
+  PreparedFrame prepare(
+    PresentationSnapshot snapshot, {
+    Iterable<PresentationEffect> effects = const [],
+    double? atTick,
+  }) {
+    final now = atTick ?? snapshot.tick.toDouble();
+    final window = content.effectWindowSeconds * 1e6 / begin.tickDurationUs;
+    final ops = <PreparedOp>[..._staticOps];
+    final poses = <String, Pose>{};
+    for (var i = 0; i < snapshot.crews.length; i++) {
+      final crew = snapshot.crews[i];
+      final pose = layout.poseAt(crew.progressMeters, crew.lateralMeters);
+      poses[crew.crewId] = pose;
+      _addCrew(ops, crew, _crewIndex[crew.crewId] ?? i, pose);
+    }
+    for (final effect in effects) {
+      final age = now - effect.tick;
+      if (age < 0 || age > window) continue;
+      final points = [
+        for (final subject in effect.subjects)
+          if (poses[subject] case final pose?) pose.position,
+      ];
+      if (points.isEmpty) continue;
+      final glyph = content.glyphs[GlyphIds.effect(effect.effectId)];
+      if (glyph == null) continue; // Unknown effects are skipped (contract).
+      // Contact sits between the crews; others mark each subject.
+      final at = effect.effectId == 'contact' && points.length >= 2
+          ? [
+              Point(
+                (points[0].x + points[1].x) / 2,
+                (points[0].y + points[1].y) / 2,
+              ),
+            ]
+          : points;
+      for (final point in at) {
+        ops.add(_glyph(glyph, point, 0, _symbolSize));
+      }
+    }
+    for (var i = 0; i < snapshot.crews.length; i++) {
+      final crew = snapshot.crews[i];
+      _addBadges(ops, crew, poses[crew.crewId]!);
+    }
+    for (final crew in snapshot.crews) {
+      _addLabel(ops, crew);
+    }
+    return PreparedFrame(
+      background: _theme['arena.canvas'],
+      bounds: _bounds,
+      ops: List.unmodifiable(ops),
+      revision: snapshot.revision,
+      tick: snapshot.tick,
+    );
+  }
+
+  List<PreparedOp> _buildStatic() {
+    final ops = <PreparedOp>[];
+    final inner = layout.loop(0);
+    final outer = layout.loop(_bandWidth);
+    var left = double.infinity, top = double.infinity;
+    var right = -double.infinity, bottom = -double.infinity;
+    for (final p in outer) {
+      left = math.min(left, p.x);
+      top = math.min(top, p.y);
+      right = math.max(right, p.x);
+      bottom = math.max(bottom, p.y);
+    }
+    final margin = _symbolSize * 1.5;
+    _bounds = Bounds(
+      left - margin,
+      top - margin,
+      right + margin,
+      bottom + margin,
+    );
+
+    // 2. Sand band, then infield on top of it.
+    ops.add(PreparedPath(_polygon(outer), fill: _theme['arena.sand']));
+    ops.add(PreparedPath(_polygon(inner), fill: _theme['arena.infield']));
+
+    // 3. Section marks.
+    final starts = layout.sectionStarts;
+    for (var i = 0; i < begin.track.sections.length; i++) {
+      final section = begin.track.sections[i];
+      final start = starts[i];
+      switch (section.kind) {
+        case SectionKind.rough:
+          final step = 6 * _u;
+          for (
+            var s = start + step / 2;
+            s < start + section.lengthMeters;
+            s += step
+          ) {
+            ops.add(
+              PreparedPath(
+                _across(s),
+                stroke: Stroke(_theme['arena.sand.hatch'], 1.6 * _u),
+              ),
+            );
+          }
+        case SectionKind.narrow:
+          for (final s in [start, start + section.lengthMeters - 12 * _u]) {
+            for (final (from, to) in [(0.0, 0.25), (1.0, 0.75)]) {
+              ops.add(
+                PreparedPath([
+                  MoveTo(layout.poseAt(s, _bandWidth * from).position),
+                  LineTo(layout.poseAt(s + 6 * _u, _bandWidth * to).position),
+                  LineTo(
+                    layout.poseAt(s + 12 * _u, _bandWidth * from).position,
+                  ),
+                  const ClosePath(),
+                ], fill: _theme['glyph.stone']),
+              );
+            }
+          }
+        case SectionKind.straight || SectionKind.turn || SectionKind.obstacle:
+          break;
+      }
+    }
+
+    // 4. Lane dashes.
+    for (var lane = 1; lane < _maxLanes; lane++) {
+      ops.add(
+        PreparedPath(
+          _polyline(layout.loop(lane * content.laneWidthMeters)),
+          stroke: Stroke(
+            _theme['arena.sand.line'],
+            0.8 * _u,
+            dash: [6 * _u, 5 * _u],
+          ),
+        ),
+      );
+    }
+
+    // 5. Outer wall and inner kerb.
+    ops.add(
+      PreparedPath(
+        _polyline(outer),
+        stroke: Stroke(_theme['arena.wall'], 3 * _u),
+      ),
+    );
+    ops.add(
+      PreparedPath(
+        _polyline(inner),
+        stroke: Stroke(_theme['arena.kerb'], 1.5 * _u),
+      ),
+    );
+
+    // 6. Spina between the two turn centres, metae at its ends, lap counter.
+    final centers = layout.turnCenters;
+    if (centers.length == 2) {
+      final a = centers[0], b = centers[1];
+      final length = math.sqrt(math.pow(b.x - a.x, 2) + math.pow(b.y - a.y, 2));
+      if (length > 0) {
+        final dir = Point((b.x - a.x) / length, (b.y - a.y) / length);
+        final normal = Point(-dir.y, dir.x);
+        final half = 6 * _u;
+        Point at(Point p, double n) =>
+            Point(p.x + normal.x * n, p.y + normal.y * n);
+        ops.add(
+          PreparedPath(
+            [
+              MoveTo(at(a, half)),
+              LineTo(at(b, half)),
+              LineTo(at(b, -half)),
+              LineTo(at(a, -half)),
+              const ClosePath(),
+            ],
+            fill: _theme['glyph.stone'],
+            stroke: Stroke(_theme['glyph.stoneEdge'], 1.2 * _u),
+          ),
+        );
+        final rotation = math.atan2(dir.y, dir.x);
+        if (content.glyphs[GlyphIds.meta] case final meta?) {
+          ops.add(_glyph(meta, a, 0, _symbolSize));
+          ops.add(_glyph(meta, b, 0, _symbolSize));
+        }
+        if (content.glyphs[GlyphIds.lapCounter] case final counter?) {
+          ops.add(
+            _glyph(
+              counter,
+              Point((a.x + b.x) / 2, (a.y + b.y) / 2),
+              rotation,
+              _symbolSize,
+            ),
+          );
+        }
+      }
+    }
+
+    // 7. Start/finish chequers: two columns of 4-unit cells across the band.
+    final cell = 4 * _u;
+    final rows = (_bandWidth / cell).ceil();
+    for (var column = 0; column < 2; column++) {
+      for (var row = 0; row < rows; row++) {
+        final s0 = (column - 1) * cell;
+        final l0 = row * cell;
+        final l1 = math.min(_bandWidth, l0 + cell);
+        ops.add(
+          PreparedPath(
+            [
+              MoveTo(layout.poseAt(s0, l0).position),
+              LineTo(layout.poseAt(s0 + cell, l0).position),
+              LineTo(layout.poseAt(s0 + cell, l1).position),
+              LineTo(layout.poseAt(s0, l1).position),
+              const ClosePath(),
+            ],
+            fill:
+                _theme[(row + column).isEven
+                    ? 'glyph.startDark'
+                    : 'glyph.startLight'],
+          ),
+        );
+      }
+    }
+
+    // 8. Obstacles in the middle of their sections.
+    if (content.glyphs[GlyphIds.obstacle] case final obstacle?) {
+      for (var i = 0; i < begin.track.sections.length; i++) {
+        final section = begin.track.sections[i];
+        if (section.kind != SectionKind.obstacle) continue;
+        final pose = layout.poseAt(
+          starts[i] + section.lengthMeters / 2,
+          _bandWidth / 2,
+        );
+        ops.add(_glyph(obstacle, pose.position, pose.heading, _symbolSize));
+      }
+    }
+    return ops;
+  }
+
+  static bool _isOut(CrewState state) =>
+      state == CrewState.dnf ||
+      state == CrewState.withdrawn ||
+      state == CrewState.incapacitated;
+
+  void _addCrew(
+    List<PreparedOp> ops,
+    CrewPresentation crew,
+    int index,
+    Pose pose,
+  ) {
+    final out = _isOut(crew.state);
+    final prefix = out ? 'crew.out' : 'crew.${_theme.factionFor(index)}';
+    final wrecked =
+        crew.state == CrewState.dnf || crew.state == CrewState.incapacitated;
+    final horses = index < begin.crews.length ? begin.crews[index].category : 2;
+    final glyph =
+        (wrecked ? content.glyphs[GlyphIds.chariotWrecked] : null) ??
+        content.glyphs[GlyphIds.chariotFor(horses)] ??
+        content.glyphs[GlyphIds.chariotFor(2)];
+    if (glyph == null) {
+      ops.add(
+        PreparedCircle(
+          pose.position,
+          10 * _u,
+          fill: _theme['$prefix.body'],
+          stroke: Stroke(_theme['$prefix.edge'], 1.2 * _u),
+        ),
+      );
+      return;
+    }
+    ops.add(
+      _glyph(
+        glyph,
+        pose.position,
+        pose.heading,
+        _symbolSize,
+        crewPrefix: prefix,
+      ),
+    );
+  }
+
+  void _addBadges(List<PreparedOp> ops, CrewPresentation crew, Pose pose) {
+    final ids = [
+      ...crew.badges,
+      if (crew.state != CrewState.racing) crew.state.name,
+    ];
+    for (var i = 0; i < ids.length; i++) {
+      final center = Point(
+        pose.position.x + (13 + 15 * i) * _u,
+        pose.position.y - 13 * _u,
+      );
+      final token = 'badge.${ids[i]}';
+      ops.add(PreparedCircle(center, 7.5 * _u, fill: _theme['badge.halo']));
+      ops.add(
+        PreparedCircle(
+          center,
+          6 * _u,
+          fill: _theme.has(token) ? _theme[token] : _theme['fx.neutral'],
+        ),
+      );
+      if (content.glyphs[GlyphIds.badge(ids[i])] case final glyph?) {
+        ops.add(_glyph(glyph, center, 0, 12 * _u));
+      }
+    }
+  }
+
+  void _addLabel(List<PreparedOp> ops, CrewPresentation crew) {
+    final at = layout.poseAt(crew.progressMeters, crew.lateralMeters + 26 * _u);
+    final place = crew.place;
+    ops.add(
+      PreparedText(
+        place == null ? crew.crewId : '$place · ${crew.crewId}',
+        position: at.position,
+        size: content.labelSizeMeters,
+        color: _theme[place == null ? 'arena.label.secondary' : 'arena.label'],
+        plate: _theme['arena.label.plate'],
+      ),
+    );
+  }
+
+  PreparedGlyph _glyph(
+    SvgGlyph glyph,
+    Point center,
+    double rotation,
+    double size, {
+    String crewPrefix = 'crew.out',
+  }) => PreparedGlyph(
+    [
+      for (final shape in glyph.shapes)
+        GlyphShape(
+          shape.commands,
+          fill: shape.fill
+              ? _theme.role(shape.role, crewPrefix: crewPrefix)
+              : null,
+          stroke: shape.strokeWidth == null
+              ? null
+              : Stroke(
+                  _theme.role(shape.role, crewPrefix: crewPrefix),
+                  shape.strokeWidth!,
+                ),
+        ),
+    ],
+    center: center,
+    rotation: rotation,
+    size: size,
+    unitsPerGlyph: glyph.unitsPerGlyph,
+  );
+
+  /// Segment across the whole band at [progress].
+  List<PathCommand> _across(double progress) => [
+    MoveTo(layout.poseAt(progress, 0).position),
+    LineTo(layout.poseAt(progress, _bandWidth).position),
+  ];
+
+  static List<PathCommand> _polyline(List<Point> points) => List.unmodifiable([
+    MoveTo(points.first),
+    for (final p in points.skip(1)) LineTo(p),
+  ]);
+
+  static List<PathCommand> _polygon(List<Point> points) =>
+      List.unmodifiable([..._polyline(points), const ClosePath()]);
+}
+
+/// Visual in-between of two snapshots for smooth playback. Only geometry moves;
+/// everything else is taken from [a]. Never feeds back into the race.
+PresentationSnapshot interpolateSnapshots(
+  PresentationSnapshot a,
+  PresentationSnapshot b,
+  double t,
+) {
+  final f = t.clamp(0.0, 1.0);
+  return PresentationSnapshot(
+    revision: a.revision,
+    tick: a.tick,
+    status: a.status,
+    crews: [
+      for (var i = 0; i < a.crews.length; i++)
+        if (i < b.crews.length && b.crews[i].crewId == a.crews[i].crewId)
+          a.crews[i].copyWith(
+            progressMeters:
+                a.crews[i].progressMeters +
+                (b.crews[i].progressMeters - a.crews[i].progressMeters) * f,
+            lateralMeters:
+                a.crews[i].lateralMeters +
+                (b.crews[i].lateralMeters - a.crews[i].lateralMeters) * f,
+          )
+        else
+          a.crews[i],
+    ],
+  );
+}
