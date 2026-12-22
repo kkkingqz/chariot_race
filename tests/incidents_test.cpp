@@ -462,7 +462,13 @@ void dodgeAndDriverStamina() {
     b->advance(20);
     const auto ta = crewOf(a->view(), "crew.1");
     const auto tb = crewOf(b->view(), "crew.1");
-    check(ta.actors[0].stamina == 0.0 && ta.driverExhausted, "the driver's Stamina runs out and does not recover");
+    bool stays = ta.actors[0].stamina == 0.0 && ta.driverExhausted;
+    for (int i = 0; i < 10 && a->status() == SessionStatus::running; ++i) {  // Slow ticks, a stop: nothing restores it.
+        a->advance(20);
+        const auto later = crewOf(a->view(), "crew.1");
+        stays = stays && later.actors[0].stamina == 0.0 && later.driverExhausted;
+    }
+    check(stays, "the driver's Stamina runs out and does not recover");
     check(ta.topSpeedMps < 0.8 * tb.topSpeedMps && ta.handling < 0.8 * tb.handling &&
           ta.accelerationMps2 < 0.8 * tb.accelerationMps2, "a spent driver is a serious penalty to the crew");
     check(tb.actors[0].stamina < 100.0 && !tb.driverExhausted, "the reins cost the driver Stamina");
@@ -499,14 +505,20 @@ void horseInitiative() {
         last[e.actorId] = e.timeUs;
     }
     check(gaps, "the stub keeps its gap between one horse's own decisions");
-    bool noOwnChange = true;
-    for (const auto& c : eventsOf(*s, EventType::lane_change_started)) {
-        bool driverAsked = false;
-        for (const auto& d : eventsOf(*s, EventType::decision_taken))
-            if (d.crewId == c.crewId && d.tick <= c.tick) driverAsked = true;
-        noOwnChange = noOwnChange && driverAsked;
-    }
-    check(noOwnChange, "horses never start a lane change on their own");
+    // A driver who never asks for a lane change: eager horses never start one.
+    class Straight final : public ICrewPolicy {
+    public:
+        CrewIntent decide(const DecisionContext& c) const override {
+            CrewIntent intent;
+            intent.targetSpeedMps = c.topSpeedMps * 0.9;
+            return intent;
+        }
+    };
+    auto straight = make(sideBySide(2, 1200.0), std::make_shared<Straight>(), eager);
+    runAll(*straight, 1);
+    check(!eventsOf(*straight, EventType::horse_initiative).empty() &&
+              eventsOf(*straight, EventType::lane_change_started).empty(),
+          "horses never start a lane change on their own");
     auto chunked = make(sideBySide(2, 1200.0), std::make_shared<policies::UtilityPolicy>(), eager);
     runAll(*chunked, 1000);
     check(chunked->digest() == s->digest(), "horse initiative replays the same in any chunking");
@@ -553,6 +565,41 @@ void riderless() {
     bool crossed = false;
     for (const auto& e : eventsOf(*far, EventType::finish_crossed)) crossed = crossed || e.crewId == "crew.2";
     check(atLine.size() == 1 && !crossed, "riderless horses do not finish, they leave at the line");
+    // The driver dies: the owner then withdraws the horses; the crew stays DNF death.
+    Setup grim = hard;
+    grim.checks.fatalFromScore = 0.0;
+    grim.formulas.riderlessSeconds = 1e6;
+    auto withdrawn = make(sideBySide(2, 2000.0), std::make_shared<Aggressor>("strike"), grim);
+    for (int i = 0; i < 2000 && eventsOf(*withdrawn, EventType::crew_riderless).empty(); ++i) withdrawn->advance(1);
+    const double reinsBefore = crewOf(withdrawn->view(), "crew.2").actors[0].stamina;
+    withdrawn->advance(40);
+    check(crewOf(withdrawn->view(), "crew.2").actors[0].stamina == reinsBefore, "nobody holds the reins of a riderless crew");
+    withdrawn->submit({0, "crew.2", CommandKind::signal, "withdraw"});
+    runAll(*withdrawn);
+    const auto wo = withdrawn->outcome();
+    const auto we = std::find_if(wo->classification.begin(), wo->classification.end(),
+                                 [](const ClassificationEntry& c) { return c.crewId == "crew.2"; });
+    check(we->status == CrewStatus::withdrawn && we->dnfReason == DnfReason::death,
+          "withdrawn riderless horses keep the driver's death as the DNF reason");
+    // The same horses run into a narrowing and wreck: still DNF death.
+    auto narrow = sideBySide(2, 2000.0);
+    narrow.track.sections = {{"wide", SectionKind::straight, 200.0, 3, 0.0, 0.0}, {"narrow", SectionKind::straight, 1800.0, 1, 0.0, 0.0}};
+    Setup grimNarrow = grim;
+    grimNarrow.formulas.injuryRiskWreck = 0.0;
+    grimNarrow.formulas.injuryRiskPerSpeedMps = 0.0;
+    auto narrowed = make(narrow, std::make_shared<Aggressor>("strike"), grimNarrow);
+    runAll(*narrowed);
+    const auto no = narrowed->outcome();
+    if (no) {
+        const auto ne = std::find_if(no->classification.begin(), no->classification.end(),
+                                     [](const ClassificationEntry& c) { return c.crewId == "crew.2"; });
+        bool wrecked = false;
+        for (const auto& e : eventsOf(*narrowed, EventType::crew_wrecked)) wrecked = wrecked || e.crewId == "crew.2";
+        check(!eventsOf(*narrowed, EventType::crew_riderless).empty() && wrecked && ne->dnfReason == DnfReason::death,
+              "a riderless crew wrecked later keeps the driver's death as the DNF reason");
+    } else {
+        check(false, "the narrowing race completes");
+    }
     // A player crew without its driver never waits for an answer.
     auto input = sideBySide(2, 2000.0);
     input.crews[1].controlMode = ControlMode::player_driver;

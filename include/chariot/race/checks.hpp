@@ -49,6 +49,7 @@ struct CheckCrew {
     std::size_t sectionIndex{};
     SectionKind sectionKind{SectionKind::straight};
     bool driverExhausted{};        // The driver's Stamina is spent (owner, 2026-12-22).
+    bool riderless{};              // The driver is out; the horses run on (owner, 2026-12-22, ADR-0016).
 };
 
 // ---- Lane change ---------------------------------------------------------
