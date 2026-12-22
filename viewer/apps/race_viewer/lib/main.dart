@@ -29,6 +29,7 @@ Future<void> main(List<String> args) async {
       hostExit: source.hostExit,
       glyphs: glyphs,
       openStream: _openStream,
+      saveStream: _saveStream,
     ),
   );
 }
@@ -53,6 +54,10 @@ final class ViewerSource {
 
 const usage = 'race_viewer [stream.jsonl | --stdin | --run <host> [args...]]';
 
+/// Memory a live recording may take before its oldest frames are let go
+/// (owner, 2026-12-22): 2000 MiB, estimated from the stream bytes kept.
+const liveMemoryLimitBytes = 2000 * 1024 * 1024;
+
 /// Opens the source named on the command line. Never throws: failures come
 /// back as [ViewerSource.problem].
 Future<ViewerSource> openSource(
@@ -71,7 +76,10 @@ Future<ViewerSource> openSource(
     }
   }
   if (args.first == '--stdin') {
-    return ViewerSource('stdin', LiveRecording.listen(stdin));
+    return ViewerSource(
+      'stdin',
+      LiveRecording.listen(stdin, memoryLimitBytes: liveMemoryLimitBytes),
+    );
   }
   if (args.first == '--run') {
     if (args.length < 2) {
@@ -89,7 +97,10 @@ Future<ViewerSource> openSource(
       process.stderr.listen(stderr.add, onError: (Object _) {});
       return ViewerSource(
         name,
-        LiveRecording.listen(process.stdout),
+        LiveRecording.listen(
+          process.stdout,
+          memoryLimitBytes: liveMemoryLimitBytes,
+        ),
         hostExit: process.exitCode,
       );
     } on ProcessException catch (error) {
@@ -125,4 +136,15 @@ Future<(String, List<int>)?> _openStream() async {
   final file = await openFile(acceptedTypeGroups: [group]);
   if (file == null) return null;
   return (file.name, await file.readAsBytes());
+}
+
+Future<String?> _saveStream(String suggestedName, String jsonl) async {
+  const group = XTypeGroup(label: 'race-presentation', extensions: ['jsonl']);
+  final location = await getSaveLocation(
+    suggestedName: suggestedName,
+    acceptedTypeGroups: [group],
+  );
+  if (location == null) return null;
+  await File(location.path).writeAsString(jsonl, flush: true);
+  return location.path;
 }

@@ -174,6 +174,7 @@ std::vector<PresentationEffect> SessionProjection::effects(const std::vector<rac
         case EventType::section_entered:
         case EventType::lap_completed:
         case EventType::faulted:
+        case EventType::race_stopped:
         case EventType::decision_taken:
         case EventType::horse_panicked:
         case EventType::actor_incapacitated:

@@ -335,6 +335,22 @@ struct FatalOutcomeAnswer {
     bool fatal{};
 };
 
+// ---- The race as a whole (owner, 2026-12-22) ---------------------------------
+
+// RaceStoppage: every crew still racing has stood still (speed 0, in control,
+// not changing lanes) since `stillUs` ago and there is debris on the track:
+// does the race end here, "not finished because of a crash"? Crews that
+// finished keep their places; the others are DNF race_stopped.
+struct RaceStoppageCheck {
+    CheckFrame frame;
+    std::int64_t stillUs{};
+    std::uint32_t racingCrews{};
+    std::uint32_t wrecks{};
+};
+struct RaceStoppageAnswer {
+    bool stop{};
+};
+
 // ---- Horses (owner, 2026-12-22) ---------------------------------------------
 
 // HorseInitiative: the driver has no decision this tick. Does this horse decide
@@ -386,6 +402,7 @@ public:
     [[nodiscard]] virtual InjuryAnswer injury(const InjuryCheck& check) const = 0;
     [[nodiscard]] virtual FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& check) const = 0;
     [[nodiscard]] virtual HorseInitiativeAnswer horseInitiative(const HorseInitiativeCheck& check) const = 0;
+    [[nodiscard]] virtual RaceStoppageAnswer raceStoppage(const RaceStoppageCheck& check) const = 0;
 };
 
 // Fixed answers of the stub. Defaults keep a race flowing and make each
@@ -410,6 +427,7 @@ struct StubCheckSettings {
     double horseInitiativeFear{60.0};        // A horse decides on its own from this fear...
     double horseInitiativeExcitement{80.0};  // ...or this excitement...
     std::int64_t horseInitiativeGapUs{2'000'000};  // ...at most once per this long.
+    std::int64_t raceStoppageStillUs{5'000'000};   // Stop a race with debris after everyone stood this long.
 };
 
 // Stub answers (no randomness, no attributes):
@@ -435,7 +453,9 @@ struct StubCheckSettings {
 // - death from a FatalityRisk score (settings; the default is out of reach of
 //   the baseline formula, so no one dies unless a test or a rule says so);
 // - a horse decides on its own when its fear or excitement reaches a threshold,
-//   at most once per settings.horseInitiativeGapUs.
+//   at most once per settings.horseInitiativeGapUs;
+// - a race with debris stops once every racing crew stood still for
+//   settings.raceStoppageStillUs.
 // Not final: a test or a partial rule set can override single answers.
 class StubRaceChecks : public IRaceChecks {
 public:
@@ -463,6 +483,7 @@ public:
     [[nodiscard]] FatalOutcomeAnswer fatalOutcome(const FatalOutcomeCheck& check) const override;
 
     [[nodiscard]] HorseInitiativeAnswer horseInitiative(const HorseInitiativeCheck& check) const override;
+    [[nodiscard]] RaceStoppageAnswer raceStoppage(const RaceStoppageCheck& check) const override;
 
 private:
     StubCheckSettings settings_;

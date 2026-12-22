@@ -107,3 +107,8 @@ After the fixes: ctest 39/39 with GCC (Debug), Clang (Release, warnings as error
 - `run-demo` digest dd27f7b455105987 (the digest now covers horse reactions and riderless state); incidents 277 checks.
 - No-context review of these changes and of the P3 answers (7dfef60): no high findings. Fixed: a riderless crew's DNF reason (the driver's injury or death) was overwritten by a later withdrawal or wreck; a riderless crew still spent driver Stamina and could become exhausted; a crew that left the track at the line could still be hit from behind and harmed; the riderless flag stayed on a wrecked or withdrawn crew; CheckCrew gains `riderless`; tests now show that horses never start a lane change on their own (a driver who never changes lanes) and that driver Stamina stays at zero; docs on the exhaustion ramp and event schema 4. After the fixes: ctest 39/39 (GCC, Clang Release, ASan/UBSan), incidents 280 checks.
 
+## After the merge — 2026-12-22 (ADR-0017)
+- main 9e68e8d: the visualization branch (V0–V6 on top of S0–P6 and ADR-0016) with the race branch merged; its first CI run failed on Windows (MSVC C4459, a test counter named `checks`); the counters are renamed and CI runs on Linux only (owner); an AppImage workflow builds the Linux x64 image on every push to main.
+- RaceStoppage check and outcome `result`; JSON5 input; bounded live recording with Save to disk.
+- Evidence: ctest 54/54 (GCC, warnings as errors); incidents 287 and JSON adapter 84 checks; protocol package 58 Dart tests; `dart analyze` clean; branch CI (native build, AppImage) green before the merge.
+

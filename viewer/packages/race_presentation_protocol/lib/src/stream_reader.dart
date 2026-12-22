@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -214,7 +215,9 @@ final class PresentationRecording implements RecordingView {
       end = builder.end,
       dropped = builder.dropped,
       error = builder.error,
-      truncated = builder.truncated;
+      truncated = builder.truncated,
+      trimmed = builder.trimmed,
+      _lines = builder.streamLines();
 
   /// Reads a whole file's bytes the same way a live stream is read: through
   /// [FrameLineDecoder] (1 MiB frame limit, `\r\n`, a leading UTF-8 BOM) and
@@ -258,6 +261,11 @@ final class PresentationRecording implements RecordingView {
 
   @override
   final bool truncated;
+  @override
+  final int trimmed;
+  final List<String> _lines;
+  @override
+  String toJsonl() => _lines.map((line) => '$line\n').join();
   bool get ok => error == null && begin != null;
 }
 
@@ -267,6 +275,17 @@ final class PresentationRecording implements RecordingView {
 /// [PresentationStreamReader]. The first error stops reading; frames read
 /// before it stay.
 final class RecordingBuilder {
+  /// [memoryLimitBytes]: once the frames kept are estimated to take more
+  /// memory than this, the oldest snapshots and effects are let go until they
+  /// take 90% of it (the newest snapshot always stays). Null keeps everything.
+  RecordingBuilder({this.memoryLimitBytes});
+
+  final int? memoryLimitBytes;
+
+  /// Estimated memory per byte of stream kept: the line itself and the frame
+  /// parsed from it.
+  static const memoryPerStreamByte = 3;
+
   final _decoder = FrameLineDecoder();
   final _reader = PresentationStreamReader();
   final snapshots = <PresentationSnapshot>[];
@@ -274,6 +293,16 @@ final class RecordingBuilder {
   PresentationEnd? end;
   ProtocolException? error;
   int dropped = 0;
+
+  /// Snapshots and effects let go to stay under [memoryLimitBytes].
+  int trimmed = 0;
+
+  /// Bytes of the snapshot and effect lines kept.
+  int keptBytes = 0;
+  int get estimatedMemoryBytes => keptBytes * memoryPerStreamByte;
+  String? _beginLine;
+  String? _endLine;
+  final _kept = ListQueue<(bool, String, int)>(); // snapshot?, line, bytes
   bool _started = false;
   bool _finished = false;
 
@@ -380,14 +409,48 @@ final class RecordingBuilder {
     switch (_reader.readLine(line)) {
       case FrameAccepted(frame: final PresentationSnapshot frame):
         snapshots.add(frame);
+        _keep(true, line);
       case FrameAccepted(frame: final PresentationEffect frame):
         effects.add(frame);
+        _keep(false, line);
       case FrameAccepted(frame: final PresentationEnd frame):
         end = frame;
-      case FrameAccepted():
-        break;
+        _endLine = line;
+      case FrameAccepted(frame: PresentationBegin()):
+        _beginLine = line;
       case FrameDropped():
         dropped++;
     }
   }
+
+  void _keep(bool snapshot, String line) {
+    final bytes = utf8.encode(line).length + 1;
+    _kept.add((snapshot, line, bytes));
+    keptBytes += bytes;
+    final limit = memoryLimitBytes;
+    if (limit == null || estimatedMemoryBytes <= limit) return;
+    final target = limit * 9 ~/ 10;
+    var snapshotsGone = 0, effectsGone = 0;
+    while (_kept.isNotEmpty && estimatedMemoryBytes > target) {
+      final (isSnapshot, _, size) = _kept.first;
+      if (isSnapshot && snapshots.length - snapshotsGone <= 1) break;
+      _kept.removeFirst();
+      keptBytes -= size;
+      if (isSnapshot) {
+        snapshotsGone++;
+      } else {
+        effectsGone++;
+      }
+    }
+    snapshots.removeRange(0, snapshotsGone);
+    effects.removeRange(0, effectsGone);
+    trimmed += snapshotsGone + effectsGone;
+  }
+
+  /// The frames kept as stream lines (see [RecordingView.toJsonl]).
+  List<String> streamLines() => [
+    ?_beginLine,
+    for (final (_, line, _) in _kept) line,
+    ?_endLine,
+  ];
 }

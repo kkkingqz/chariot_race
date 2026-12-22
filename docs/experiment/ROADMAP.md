@@ -72,10 +72,11 @@ Do not assume all P0 open questions solved by scaffolding. Detailed action catal
 - [x] Checkpoint and resume by re-simulation, between ticks and inside a pause; refusals for any difference (`race-cli run --stop-at --checkpoint`, `race-cli resume`).
 - [x] Batch over seeds with a per-crew summary (`race-cli batch`); parity with single runs.
 - [x] Fake world: snapshot, reserve, commit (idempotent, conflict, stale revision, rollback), abort.
-- [ ] Workbench or thin visualizer: the visualization branch (viewer) waits for the merge; JSON5 input stays a comment-tolerant JSON stand-in.
+- [x] Thin visualizer: the Flutter viewer is merged (V0–V6), Linux AppImage built by CI on push to main.
+- [x] JSON5 input (ADR-0017).
 
 ## Next practical tickets (P2D, decision rules)
-- [ ] Owner: refine the two-crews-into-one-lane scheme (driver and horse checks, contest).
+- [x] Owner: the two-crews-into-one-lane scheme stays as implemented (2026-12-22).
 - [ ] For each check point: list the actor parameters and coefficients; replayable rolls (ADR-0009 domains).
 - [ ] Implement IRaceChecks from parameters; keep StubRaceChecks for tests.
-- [ ] Feed RaceSession snapshots into the presentation boundary (IRacePresenter) once that branch lands.
+- [x] Feed RaceSession snapshots into the presentation boundary (V6, SessionProjection).

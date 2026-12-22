@@ -15,6 +15,13 @@ import 'player/player_controller.dart';
 /// Reads the bytes of a stream chosen by the user, or null if cancelled.
 typedef OpenStream = Future<(String name, List<int> bytes)?> Function();
 
+/// Saves the frames kept as a stream file; returns where it went, or null
+/// when the user cancelled.
+typedef SaveStream = Future<String?> Function(
+  String suggestedName,
+  String jsonl,
+);
+
 class RaceViewerApp extends StatelessWidget {
   RaceViewerApp({
     super.key,
@@ -24,6 +31,7 @@ class RaceViewerApp extends StatelessWidget {
     this.sourceProblem,
     this.hostExit,
     this.openStream,
+    this.saveStream,
     ValueNotifier<bool>? darkMode,
   }) : darkMode = darkMode ?? _defaultDark;
 
@@ -33,6 +41,7 @@ class RaceViewerApp extends StatelessWidget {
   final String sourceName;
   final GlyphCatalog glyphs;
   final OpenStream? openStream;
+  final SaveStream? saveStream;
 
   /// Why the source given at start could not be opened, if it could not.
   final String? sourceProblem;
@@ -66,6 +75,7 @@ class RaceViewerApp extends StatelessWidget {
         sourceProblem: sourceProblem,
         hostExit: hostExit,
         openStream: openStream,
+        saveStream: saveStream,
         darkMode: darkMode,
       ),
     ),
@@ -82,6 +92,7 @@ class ViewerScreen extends StatefulWidget {
     this.sourceProblem,
     this.hostExit,
     this.openStream,
+    this.saveStream,
   });
 
   final RecordingView recording;
@@ -90,6 +101,7 @@ class ViewerScreen extends StatefulWidget {
   final String? sourceProblem;
   final Future<int>? hostExit;
   final OpenStream? openStream;
+  final SaveStream? saveStream;
   final ValueNotifier<bool> darkMode;
 
   @override
@@ -234,6 +246,31 @@ class _ViewerScreenState extends State<ViewerScreen>
     setState(() => _load(PresentationRecording.fromBytes(bytes), name));
   }
 
+  /// "Save to disk": writes the frames kept so far, live or not (owner,
+  /// 2026-12-22).
+  Future<void> _save() async {
+    final save = widget.saveStream;
+    if (save == null || _recording.begin == null) return;
+    final raceId = _recording.begin!.raceId.replaceAll(
+      RegExp(r'[^A-Za-z0-9._-]'),
+      '_',
+    );
+    String? where;
+    try {
+      where = await save('$raceId.jsonl', _recording.toJsonl());
+    } on Exception catch (error) {
+      _tell('Не сохранено: $error');
+      return;
+    }
+    if (where != null) _tell('Сохранено: $where');
+  }
+
+  void _tell(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   void _toggleTheme() {
     setState(() {
       widget.darkMode.value = !_dark;
@@ -269,6 +306,13 @@ class _ViewerScreenState extends State<ViewerScreen>
                   tooltip: 'Открыть поток (.jsonl)',
                   icon: const Icon(Icons.folder_open),
                   onPressed: _open,
+                ),
+              if (widget.saveStream != null && player != null)
+                IconButton(
+                  key: const Key('save'),
+                  tooltip: 'Сохранить на диск (.jsonl)',
+                  icon: const Icon(Icons.save_alt),
+                  onPressed: _save,
                 ),
               if (_debugScope)
                 IconButton(
@@ -378,6 +422,8 @@ class _ViewerScreenState extends State<ViewerScreen>
       if (_recording.truncated) 'поток оборван',
       if (error != null) 'ошибка потока: ${error.code.wire}',
       if (_recording.dropped > 0) 'отброшено кадров: ${_recording.dropped}',
+      if (_recording.trimmed > 0)
+        'отпущено старых кадров: ${_recording.trimmed}',
       if (_hostExitCode case final code? when code != 0) 'хост: код $code',
     ];
     return SafeArea(

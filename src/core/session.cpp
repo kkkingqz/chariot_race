@@ -68,6 +68,7 @@ int eventRank(EventType type) {
         case EventType::horse_initiative: return 2;
         case EventType::crew_riderless: return 2;
         case EventType::crew_left_track: return 2;
+        case EventType::race_stopped: return 3;
         case EventType::faulted: return 5;
     }
     return 6;
@@ -146,6 +147,7 @@ std::string_view toString(EventType value) noexcept {
         case EventType::horse_initiative: return "horse_initiative";
         case EventType::crew_riderless: return "crew_riderless";
         case EventType::crew_left_track: return "crew_left_track";
+        case EventType::race_stopped: return "race_stopped";
     }
     return "unknown";
 }
@@ -176,6 +178,7 @@ std::string_view toString(DnfReason value) noexcept {
         case DnfReason::injury: return "injury";
         case DnfReason::death: return "death";
         case DnfReason::withdrawn: return "withdrawn";
+        case DnfReason::raceStopped: return "race_stopped";
     }
     return "unknown";
 }
@@ -1472,7 +1475,7 @@ bool RaceSession::tick() {
 
     const bool anyRacing = std::any_of(crews_.begin(), crews_.end(),
                                        [](const Crew& c) { return c.status == CrewStatus::racing; });
-    if (!anyRacing) {
+    if (!anyRacing || maybeStopRace(t1Us)) {
         classify();
         status_ = SessionStatus::completed;
         emit(EventType::completed, t1Us, {}, {}, 0);
@@ -2088,6 +2091,44 @@ void RaceSession::injure(std::size_t crewIndex, std::size_t actorIndex, const Ha
     }
 }
 
+bool RaceSession::maybeStopRace(std::int64_t atUs) {
+    std::uint32_t racing = 0, wrecks = 0;
+    bool still = true;
+    for (const auto& crew : crews_) {
+        if (crew.wreck) ++wrecks;
+        if (crew.status != CrewStatus::racing) continue;
+        ++racing;
+        still = still && crew.speed == 0.0 && crew.controlLostUntilUs < 0 && !crew.toLane;
+    }
+    if (!still || racing == 0) {
+        stillSinceUs_.reset();
+        return false;
+    }
+    if (!stillSinceUs_) stillSinceUs_ = atUs;
+    RaceStoppageCheck check;
+    check.frame = frame(atUs, 0);
+    check.stillUs = atUs - *stillSinceUs_;
+    check.racingCrews = racing;
+    check.wrecks = wrecks;
+    if (!checks_->raceStoppage(check).stop) return false;
+    for (auto& crew : crews_) {
+        if (crew.status != CrewStatus::racing) continue;
+        crew.status = CrewStatus::dnf;
+        crew.dnfReason = crew.riderless ? crew.riderlessDnf : DnfReason::raceStopped;
+        crew.riderless = false;
+        crew.speed = 0.0;
+        crew.pendingChange.reset();
+        crew.pendingAggression.reset();
+    }
+    result_ = RaceResult::stoppedByCrash;
+    RaceEvent event;
+    event.type = EventType::race_stopped;
+    event.timeUs = atUs;
+    event.reason = "crash";
+    emit(event);
+    return true;
+}
+
 void RaceSession::becomeRiderless(Crew& crew, bool died, std::int64_t atUs) {
     crew.riderless = true;
     crew.riderlessSinceUs = atUs;
@@ -2466,6 +2507,8 @@ std::uint64_t RaceSession::digest() const {
     d.add(static_cast<std::uint64_t>(tick_));
     d.add(static_cast<std::uint64_t>(status_));
     d.add(static_cast<std::uint64_t>(fault_));
+    d.add(static_cast<std::uint64_t>(result_));
+    d.add(static_cast<std::uint64_t>(stillSinceUs_.value_or(-1)));
     for (const auto& crew : crews_) {
         d.add(crew.crewId);
         d.add(static_cast<std::uint64_t>(static_cast<std::int64_t>(crew.lap)));
@@ -2580,6 +2623,7 @@ std::optional<RaceOutcome> RaceSession::outcome() const {
     out.seed = input_.seed;
     out.ticks = tick_;
     out.digest = digest();
+    out.result = result_;
     for (const auto& crew : crews_)
         out.classification.push_back({crew.crewId, crew.status, crew.dnfReason, crew.place, crew.finishTimeUs});
     std::sort(out.classification.begin(), out.classification.end(),

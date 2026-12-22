@@ -127,6 +127,64 @@ void p6Formats() {
 }
 } // namespace
 
+// JSON5 (owner, 2026-12-22): the JSON5 fixture is the same race; JSON5
+// syntax is rewritten to strict JSON, every other rule stays.
+void json5() {
+    const auto five = json::parseRaceInput(readFixture("lanes/oval_v4.json5"));
+    const auto plain = json::parseRaceInput(readFixture("lanes/oval_v4.json"));
+    check(five.ok() && plain.ok() && json::writeRaceInput(*five.value) == json::writeRaceInput(*plain.value),
+          "the JSON5 fixture equals the JSON one");
+    auto rules = [](std::string_view text) { return json::parseRuleset(text); };
+    const auto base = readFixture("rules/baseline.json");
+    const auto ok = json::parseRuleset(base);
+    check(ok.ok(), "baseline ruleset parses");
+    auto same = [&](std::string text) {
+        const auto r = rules(text);
+        return r.ok() && json::writeRuleset(*r.value) == json::writeRuleset(*ok.value);
+    };
+    // Rewrite the baseline as JSON5 in several ways.
+    std::string unquoted = base;
+    for (std::size_t at = unquoted.find("\"rulesetId\":"); at != std::string::npos; at = std::string::npos)
+        unquoted.replace(at, 12, "rulesetId:");
+    check(same(unquoted), "unquoted key");
+    std::string single = base;
+    const auto id = single.find("\"baseline\"");
+    single.replace(id, 10, "'baseline'");
+    check(same(single), "single-quoted string");
+    std::string trailing = base;
+    trailing.insert(trailing.rfind('}'), ",");
+    trailing.insert(trailing.find(']'), ",");
+    check(same("// comment\n" + trailing + "/* end */"), "trailing commas and comments");
+    std::string escaped = base;
+    escaped.replace(escaped.find("\"baseline\""), 10, "'base\\x6cine'");
+    check(same(escaped), "\\x escape in a string");
+    std::string continued = base;
+    continued.replace(continued.find("\"baseline\""), 10, "\"base\\\nline\"");
+    check(same(continued), "line continuation in a string");
+    std::string version = base;
+    const auto v = version.find("\"rulesetVersion\": 1");
+    if (v != std::string::npos) {
+        version.replace(v, 19, "rulesetVersion: 0x1");
+        check(same(version), "hex number");
+    }
+    auto refused = [&](std::string text, std::string_view what) {
+        const auto r = rules(text);
+        check(!r.ok() && !r.issues.empty(), what);
+    };
+    std::string inf = base;
+    inf.replace(inf.find("\"rulesetVersion\": 1"), 19, "\"rulesetVersion\": Infinity");
+    refused(inf, "Infinity refused");
+    std::string nan = base;
+    nan.replace(nan.find("\"rulesetVersion\": 1"), 19, "\"rulesetVersion\": NaN");
+    refused(nan, "NaN refused");
+    refused("{ /* never closed ", "unclosed comment refused");
+    refused("{ \"rulesetId\": 'line\nbreak' }", "raw line break in a string refused");
+    refused("{ rulesetId: bareword }", "unknown bare word refused");
+    std::string duplicate = base;
+    duplicate.insert(1, "rulesetId: 'x',");
+    refused(duplicate, "a duplicate key is still refused when one is unquoted");
+}
+
 int main() {
     const auto lanes = json::parseRaceInput(readFixture("lanes/oval_v2.json"));
     check(lanes.ok(), "lane fixture parses");
@@ -320,6 +378,7 @@ int main() {
           harmedText.find("\"dead\": true") != std::string::npos, "outcome writes P5 facts");
 
     p6Formats();
+    json5();
     std::cout << checkCount - failures << '/' << checkCount << " JSON adapter checks passed\n";
     return failures == 0 ? 0 : 1;
 }

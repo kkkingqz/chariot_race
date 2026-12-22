@@ -56,6 +56,7 @@ std::string StubRaceChecks::checksId() const {
     put(text, "horseInitiativeFear", s.horseInitiativeFear);
     put(text, "horseInitiativeExcitement", s.horseInitiativeExcitement);
     put(text, "horseInitiativeGapUs", s.horseInitiativeGapUs);
+    put(text, "raceStoppageStillUs", s.raceStoppageStillUs);
     return "stub/1 " + hex16(stableHash(text));
 }
 
@@ -144,6 +145,10 @@ InjuryAnswer StubRaceChecks::injury(const InjuryCheck& check) const {
 
 FatalOutcomeAnswer StubRaceChecks::fatalOutcome(const FatalOutcomeCheck& check) const {
     return {check.score >= settings_.fatalFromScore};
+}
+
+RaceStoppageAnswer StubRaceChecks::raceStoppage(const RaceStoppageCheck& check) const {
+    return {check.wrecks > 0 && check.stillUs >= settings_.raceStoppageStillUs};
 }
 
 HorseInitiativeAnswer StubRaceChecks::horseInitiative(const HorseInitiativeCheck& check) const {

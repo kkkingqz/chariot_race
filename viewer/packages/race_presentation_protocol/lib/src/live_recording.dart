@@ -12,12 +12,19 @@ import 'stream_reader.dart';
 /// every chunk. The first error stops reading; frames already read stay
 /// available.
 final class LiveRecording implements RecordingView {
-  LiveRecording._();
+  LiveRecording._(int? memoryLimitBytes)
+    : _builder = RecordingBuilder(memoryLimitBytes: memoryLimitBytes);
 
   /// Starts reading [bytes]. Cancel with [close] when the viewer goes away;
   /// that only stops reading, it never touches the race (ADR-0005).
-  factory LiveRecording.listen(Stream<List<int>> bytes) {
-    final recording = LiveRecording._();
+  ///
+  /// [memoryLimitBytes] bounds the memory the frames kept may take: past it
+  /// the oldest are let go (see [RecordingBuilder]).
+  factory LiveRecording.listen(
+    Stream<List<int>> bytes, {
+    int? memoryLimitBytes,
+  }) {
+    final recording = LiveRecording._(memoryLimitBytes);
     recording._subscription = bytes.listen(
       recording._addChunk,
       onError: (Object error) => recording._fail(
@@ -33,7 +40,7 @@ final class LiveRecording implements RecordingView {
     return recording;
   }
 
-  final _builder = RecordingBuilder();
+  final RecordingBuilder _builder;
   final _listeners = <void Function()>[];
   StreamSubscription<List<int>>? _subscription;
 
@@ -55,6 +62,10 @@ final class LiveRecording implements RecordingView {
   bool get live => _builder.open && _builder.end == null;
   @override
   bool get truncated => _builder.truncated;
+  @override
+  int get trimmed => _builder.trimmed;
+  @override
+  String toJsonl() => _builder.streamLines().map((line) => '$line\n').join();
 
   void addListener(void Function() listener) => _listeners.add(listener);
   void removeListener(void Function() listener) => _listeners.remove(listener);

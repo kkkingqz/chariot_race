@@ -42,6 +42,32 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('save to disk hands the frames kept to the save callback', (
+    tester,
+  ) async {
+    String? savedName;
+    String? savedText;
+    await tester.pumpWidget(
+      RaceViewerApp(
+        recording: demo,
+        sourceName: 'demo',
+        glyphs: glyphs,
+        saveStream: (name, jsonl) async {
+          savedName = name;
+          savedText = jsonl;
+          return '/tmp/$name';
+        },
+      ),
+    );
+    await tester.tap(find.byKey(const Key('save')));
+    await tester.pumpAndSettle();
+    expect(savedName, endsWith('.jsonl'));
+    final again = PresentationRecording.fromBytes(utf8.encode(savedText!));
+    expect(again.error, isNull);
+    expect(again.snapshots.length, demo.snapshots.length);
+    expect(find.textContaining('Сохранено'), findsOneWidget);
+  });
+
   testWidgets('a broken stream shows the reader error instead of a picture', (
     tester,
   ) async {

@@ -2,6 +2,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
@@ -104,6 +106,237 @@ const char* nameOf(std::initializer_list<std::pair<const char*, Enum>> table, En
     return "unknown";
 }
 
+
+// ---- JSON5 (owner, 2026-12-22) ----------------------------------------------
+// Input files may be JSON5: comments, trailing commas, unquoted keys,
+// single-quoted strings, escapes such as \x41 and line continuations, hex
+// numbers, a leading or trailing decimal point and a plus sign. The text is
+// rewritten to strict JSON before parsing, so every other rule (strict fields,
+// duplicate keys, ranges) stays the same. Infinity and NaN are refused: no
+// field of these files may be non-finite.
+class Json5 {
+public:
+    explicit Json5(std::string_view text) : in_(text) {}
+
+    std::optional<std::string> convert(std::string& error) {
+        while (i_ < in_.size()) {
+            const char c = in_[i_];
+            if (c == '/' && i_ + 1 < in_.size() && (in_[i_ + 1] == '/' || in_[i_ + 1] == '*')) {
+                if (!comment(error)) return std::nullopt;
+            } else if (c == '"' || c == '\'') {
+                if (!string(error)) return std::nullopt;
+            } else if (c == ',') {
+                // A trailing comma before } or ] is dropped.
+                std::size_t j = i_ + 1;
+                if (!skipBlank(j, error)) return std::nullopt;
+                if (j >= in_.size() || (in_[j] != '}' && in_[j] != ']')) out_ += ',';
+                ++i_;
+            } else if (c == '+' || c == '-' || c == '.' || (c >= '0' && c <= '9')) {
+                if (!number(error)) return std::nullopt;
+            } else if (isIdentifierStart(c)) {
+                if (!identifier(error)) return std::nullopt;
+            } else if (const auto n = unicodeSpace(i_)) {
+                out_ += ' ';
+                i_ += n;
+            } else {
+                out_ += c;
+                ++i_;
+            }
+        }
+        return std::move(out_);
+    }
+
+private:
+    static bool isIdentifierStart(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$';
+    }
+    static bool isIdentifierPart(char c) { return isIdentifierStart(c) || (c >= '0' && c <= '9'); }
+    static bool isDigit(char c) { return c >= '0' && c <= '9'; }
+
+    // Bytes of a JSON5 whitespace character that JSON does not know, or 0:
+    // vertical tab, form feed, NBSP, BOM, line and paragraph separators.
+    std::size_t unicodeSpace(std::size_t at) const {
+        auto starts = [&](std::string_view s) { return in_.substr(at, s.size()) == s; };
+        if (in_[at] == '\v' || in_[at] == '\f') return 1;
+        if (starts("\xC2\xA0")) return 2;
+        if (starts("\xEF\xBB\xBF") || starts("\xE2\x80\xA8") || starts("\xE2\x80\xA9")) return 3;
+        return 0;
+    }
+    std::size_t lineAt(std::size_t at) const {
+        return 1 + static_cast<std::size_t>(std::count(in_.begin(), in_.begin() + static_cast<std::ptrdiff_t>(at), '\n'));
+    }
+    bool fail(std::string& error, std::string message) const {
+        error = "JSON5 line " + std::to_string(lineAt(i_)) + ": " + std::move(message);
+        return false;
+    }
+    // Skips whitespace and comments from j without writing; false on an unclosed comment.
+    bool skipBlank(std::size_t& j, std::string& error) const {
+        while (j < in_.size()) {
+            const char c = in_[j];
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') ++j;
+            else if (const auto n = unicodeSpace(j)) j += n;
+            else if (c == '/' && j + 1 < in_.size() && in_[j + 1] == '/') {
+                while (j < in_.size() && in_[j] != '\n') ++j;
+            } else if (c == '/' && j + 1 < in_.size() && in_[j + 1] == '*') {
+                const auto end = in_.find("*/", j + 2);
+                if (end == std::string_view::npos) {
+                    error = "JSON5 line " + std::to_string(lineAt(j)) + ": unclosed comment";
+                    return false;
+                }
+                j = end + 2;
+            } else break;
+        }
+        return true;
+    }
+    // A comment becomes spaces (its newlines kept, so line numbers stay).
+    bool comment(std::string& error) {
+        std::size_t j = i_;
+        if (in_[i_ + 1] == '/') {
+            while (j < in_.size() && in_[j] != '\n') ++j;
+        } else {
+            const auto end = in_.find("*/", i_ + 2);
+            if (end == std::string_view::npos) return fail(error, "unclosed comment");
+            j = end + 2;
+        }
+        for (; i_ < j; ++i_) out_ += in_[i_] == '\n' ? '\n' : ' ';
+        return true;
+    }
+    bool string(std::string& error) {
+        const char quote = in_[i_++];
+        out_ += '"';
+        while (true) {
+            if (i_ >= in_.size()) return fail(error, "unterminated string");
+            const char c = in_[i_];
+            if (c == quote) {
+                ++i_;
+                out_ += '"';
+                return true;
+            }
+            if (c == '\n' || c == '\r' || in_.substr(i_, 3) == "\xE2\x80\xA8" || in_.substr(i_, 3) == "\xE2\x80\xA9")
+                return fail(error, "line break inside a string (use \\n or a backslash at the line end)");
+            if (c == '"') {
+                out_ += "\\\"";
+                ++i_;
+                continue;
+            }
+            if (static_cast<unsigned char>(c) < 0x20) {
+                static const char* hex = "0123456789abcdef";
+                out_ += "\\u00";
+                out_ += hex[(c >> 4) & 0xf];
+                out_ += hex[c & 0xf];
+                ++i_;
+                continue;
+            }
+            if (c != '\\') {
+                out_ += c;
+                ++i_;
+                continue;
+            }
+            if (i_ + 1 >= in_.size()) return fail(error, "unterminated string");
+            const char e = in_[i_ + 1];
+            i_ += 2;
+            switch (e) {
+                case '"': case '\\': case '/': case 'b': case 'f': case 'n': case 'r': case 't':
+                    out_ += '\\';
+                    out_ += e;
+                    break;
+                case '\'': out_ += '\''; break;
+                case 'v': out_ += "\\u000b"; break;
+                case '0':
+                    if (i_ < in_.size() && isDigit(in_[i_])) return fail(error, "\\0 followed by a digit");
+                    out_ += "\\u0000";
+                    break;
+                case 'x': {
+                    if (i_ + 2 > in_.size() || !std::isxdigit(static_cast<unsigned char>(in_[i_])) ||
+                        !std::isxdigit(static_cast<unsigned char>(in_[i_ + 1])))
+                        return fail(error, "\\x needs two hex digits");
+                    out_ += "\\u00";
+                    out_ += in_.substr(i_, 2);
+                    i_ += 2;
+                    break;
+                }
+                case 'u':
+                    out_ += "\\u";  // Its four digits follow as ordinary characters.
+                    break;
+                case '\n': break;  // Line continuation.
+                case '\r':
+                    if (i_ < in_.size() && in_[i_] == '\n') ++i_;
+                    break;
+                default:
+                    if (isDigit(e)) return fail(error, std::string("\\") + e + " is not an escape");
+                    if (e == '\xE2' && i_ + 1 < in_.size() && in_[i_] == '\x80' && (in_[i_ + 1] == '\xA8' || in_[i_ + 1] == '\xA9')) {
+                        i_ += 2;  // Line continuation over U+2028 or U+2029.
+                        break;
+                    }
+                    out_ += e;  // Any other character stands for itself.
+            }
+        }
+    }
+    bool identifier(std::string& error) {
+        std::size_t j = i_;
+        while (j < in_.size() && isIdentifierPart(in_[j])) ++j;
+        const std::string word(in_.substr(i_, j - i_));
+        std::size_t k = j;
+        if (!skipBlank(k, error)) return false;
+        if (k < in_.size() && in_[k] == ':') {
+            out_ += '"' + word + '"';  // An unquoted key.
+        } else if (word == "true" || word == "false" || word == "null") {
+            out_ += word;
+        } else if (word == "Infinity" || word == "NaN") {
+            return fail(error, word + " is not allowed: values must be finite");
+        } else {
+            return fail(error, "unexpected word \"" + word + "\"");
+        }
+        i_ = j;
+        return true;
+    }
+    bool number(std::string& error) {
+        std::string sign;
+        if (in_[i_] == '+' || in_[i_] == '-') {
+            if (in_[i_] == '-') sign = "-";
+            ++i_;
+        }
+        if (i_ >= in_.size()) return fail(error, "a sign without a number");
+        if (in_.substr(i_, 8) == "Infinity" || in_.substr(i_, 3) == "NaN")
+            return fail(error, "Infinity and NaN are not allowed: values must be finite");
+        if (in_[i_] == '0' && i_ + 1 < in_.size() && (in_[i_ + 1] == 'x' || in_[i_ + 1] == 'X')) {
+            std::size_t j = i_ + 2;
+            std::uint64_t value = 0;
+            if (j >= in_.size() || !std::isxdigit(static_cast<unsigned char>(in_[j]))) return fail(error, "0x needs hex digits");
+            for (; j < in_.size() && std::isxdigit(static_cast<unsigned char>(in_[j])); ++j) {
+                if (value > (~std::uint64_t{0} >> 4)) return fail(error, "hex number too large");
+                const char h = static_cast<char>(std::tolower(static_cast<unsigned char>(in_[j])));
+                value = value * 16 + static_cast<std::uint64_t>(h <= '9' ? h - '0' : h - 'a' + 10);
+            }
+            out_ += sign + std::to_string(value);
+            i_ = j;
+            return true;
+        }
+        if (!isDigit(in_[i_]) && in_[i_] != '.') return fail(error, "a sign without a number");
+        std::string number = sign;
+        std::size_t digits = 0;
+        if (in_[i_] == '.') number += '0';  // .5 -> 0.5
+        while (i_ < in_.size() && isDigit(in_[i_])) { number += in_[i_++]; ++digits; }
+        if (i_ < in_.size() && in_[i_] == '.') {
+            number += in_[i_++];
+            if (i_ >= in_.size() || !isDigit(in_[i_])) number += '0';  // 5. -> 5.0
+            while (i_ < in_.size() && isDigit(in_[i_])) { number += in_[i_++]; ++digits; }
+        }
+        if (digits == 0) return fail(error, "a number needs digits");
+        if (i_ < in_.size() && (in_[i_] == 'e' || in_[i_] == 'E')) {
+            number += in_[i_++];
+            if (i_ < in_.size() && (in_[i_] == '+' || in_[i_] == '-')) number += in_[i_++];
+            while (i_ < in_.size() && isDigit(in_[i_])) number += in_[i_++];
+        }
+        out_ += number;
+        return true;
+    }
+
+    std::string_view in_;
+    std::size_t i_{};
+    std::string out_;
+};
+
 std::optional<json> parseText(std::string_view text, std::vector<ParseIssue>& issues) {
     // Duplicate keys are errors: nlohmann would silently keep the last value.
     std::vector<std::set<std::string>> seen;
@@ -117,8 +350,14 @@ std::optional<json> parseText(std::string_view text, std::vector<ParseIssue>& is
         }
         return true;
     };
+    std::string json5Error;
+    const auto strict = Json5(text).convert(json5Error);
+    if (!strict) {
+        issues.push_back({"/", json5Error});
+        return std::nullopt;
+    }
     try {
-        auto doc = json::parse(text.begin(), text.end(), callback, true, true);
+        auto doc = json::parse(strict->begin(), strict->end(), callback, true, true);
         if (!duplicates.empty()) {
             for (const auto& key : duplicates) issues.push_back({"/", "duplicate key \"" + key + "\""});
             return std::nullopt;
@@ -500,6 +739,7 @@ std::string writeOutcome(const RaceOutcome& out) {
     for (int i = 0; i < 16; ++i) digest[i] = hex[(out.digest >> (60 - 4 * i)) & 0xfu];
     digest[16] = '\0';
     d["digest"] = std::string(digest);
+    d["result"] = out.result == RaceResult::stoppedByCrash ? "stopped_by_crash" : "finished";
     d["classification"] = ordered_json::array();
     for (const auto& c : out.classification) {
         ordered_json entry;

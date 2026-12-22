@@ -106,4 +106,77 @@ void main() {
     expect(live.error, isNull);
     await source.close();
   });
+
+  test(
+    'save to disk writes the frames kept as a stream that reads back the same',
+    () async {
+      final live = LiveRecording.listen(chunked(demoBytes, 7));
+      await settle(live);
+      final again = PresentationRecording.fromBytes(
+        utf8.encode(live.toJsonl()),
+      );
+      expect(again.error, isNull);
+      expect(again.end?.reason, EndReason.completed);
+      expect(
+        again.snapshots.map((s) => s.revision),
+        live.snapshots.map((s) => s.revision),
+      );
+      expect(
+        again.effects.map((e) => e.sequence),
+        live.effects.map((e) => e.sequence),
+      );
+      expect(whole.toJsonl(), live.toJsonl());
+    },
+  );
+
+  test(
+    'a memory limit lets the oldest frames go and keeps the newest',
+    () async {
+      // Owner, 2026-12-22: live recordings stay under a memory limit (2000 MiB
+      // in the viewer); here a tiny one so that the demo goes over it.
+      const limit = 40 * 1024;
+      final live = LiveRecording.listen(
+        chunked(demoBytes, 3),
+        memoryLimitBytes: limit,
+      );
+      await settle(live);
+      expect(live.error, isNull);
+      expect(live.trimmed, greaterThan(0));
+      expect(live.snapshots, isNotEmpty);
+      expect(live.snapshots.last.revision, whole.snapshots.last.revision);
+      expect(
+        live.snapshots.first.revision,
+        greaterThan(whole.snapshots.first.revision),
+      );
+      expect(
+        live.snapshots.length + live.effects.length + live.trimmed,
+        whole.snapshots.length + whole.effects.length,
+      );
+      expect(
+        utf8.encode(live.toJsonl()).length *
+            RecordingBuilder.memoryPerStreamByte,
+        lessThan(limit + 4096),
+      );
+      // What is kept still reads as a valid stream with its end.
+      final again = PresentationRecording.fromBytes(
+        utf8.encode(live.toJsonl()),
+      );
+      expect(again.error, isNull);
+      expect(again.end?.reason, EndReason.completed);
+      expect(again.snapshots.length, live.snapshots.length);
+    },
+  );
+
+  test(
+    'a limit smaller than one frame still keeps the newest snapshot',
+    () async {
+      final live = LiveRecording.listen(
+        chunked(demoBytes, 5),
+        memoryLimitBytes: 1,
+      );
+      await settle(live);
+      expect(live.snapshots.length, 1);
+      expect(live.snapshots.single.revision, whole.snapshots.last.revision);
+    },
+  );
 }

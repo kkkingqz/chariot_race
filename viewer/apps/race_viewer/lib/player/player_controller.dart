@@ -85,7 +85,11 @@ class PlayerController extends ChangeNotifier {
   bool get atEnd => !live && _tick >= lastTick;
 
   /// Tells listeners that the recording grew. Playback position is kept.
-  void recordingChanged() => notifyListeners();
+  void recordingChanged() {
+    // The oldest frames of a live recording may have been let go.
+    if (_tick < firstTick) _tick = firstTick.toDouble();
+    notifyListeners();
+  }
 
   /// Jumps to the newest playable position and plays on from there.
   void goLive() {
@@ -102,12 +106,18 @@ class PlayerController extends ChangeNotifier {
   }
 
   PreparedFrame? _frame;
-  (double, int, int, RacePreparer)? _frameKey;
+  (double, int, int, int, RacePreparer)? _frameKey;
 
   /// The prepared frame at the playback position. Prepared once per position,
   /// recording size and content, not on every build.
   PreparedFrame get frame {
-    final key = (_tick, snapshots.length, recording.effects.length, _preparer);
+    final key = (
+      _tick,
+      snapshots.length,
+      recording.effects.length,
+      recording.trimmed,
+      _preparer,
+    );
     final cached = _frame;
     if (cached != null && key == _frameKey) return cached;
     final i = index;

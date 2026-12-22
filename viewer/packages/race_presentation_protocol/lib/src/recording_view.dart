@@ -18,4 +18,12 @@ abstract interface class RecordingView {
 
   /// The source closed without an end frame and without an error.
   bool get truncated;
+
+  /// Snapshots and effects let go from the front to stay under the memory
+  /// limit of a live recording (owner, 2026-12-22); 0 for a file.
+  int get trimmed;
+
+  /// The frames kept, as a race-presentation/1 stream (JSONL): begin, the
+  /// snapshots and effects in arrival order, end if it came. For "save to disk".
+  String toJsonl();
 }

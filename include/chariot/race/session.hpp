@@ -29,20 +29,23 @@
 
 namespace chariot::race {
 
-inline constexpr std::uint32_t outcome_schema_version = 2;  // 2: injuries, deaths, components (P5).
-inline constexpr std::uint32_t event_schema_version = 4;    // 2: decisions (P4); 3: aggression and harm (P5); 4: horse initiative, riderless crews.
+inline constexpr std::uint32_t outcome_schema_version = 3;  // 2: injuries, deaths, components (P5); 3: result (race stopped by a crash).
+inline constexpr std::uint32_t event_schema_version = 5;    // 2: decisions (P4); 3: aggression and harm (P5); 4: horse initiative, riderless crews; 5: race_stopped.
 
 enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, completed, faulted, aborted };
 enum class CrewStatus : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
 enum class FaultReason : std::uint8_t { none, tickGuard };
-enum class DnfReason : std::uint8_t { none, wreck, componentFailure, injury, death, withdrawn };
+enum class DnfReason : std::uint8_t { none, wreck, componentFailure, injury, death, withdrawn, raceStopped };
+// How a completed race ended (owner, 2026-12-22): every crew finished or went
+// out, or the race was stopped because debris left no way through.
+enum class RaceResult : std::uint8_t { finished, stoppedByCrash };
 enum class EventType : std::uint8_t {
     started, section_entered, lap_completed, finish_crossed, completed, faulted,
     lane_change_started, lane_change_completed, lane_change_failed,
     contact, control_lost, control_regained, crew_wrecked,
     decision_taken, horse_refused, horse_panicked,
     aggression, component_failed, injury_sustained, actor_incapacitated, actor_died, crew_withdrawn,
-    dodged, horse_initiative, crew_riderless, crew_left_track
+    dodged, horse_initiative, crew_riderless, crew_left_track, race_stopped
 };
 
 struct RaceEvent {
@@ -63,7 +66,8 @@ struct RaceEvent {
     // component, injury. crew_withdrawn: owner. dodged: the crew that got out
     // of the way of a slide (otherCrewId: the sliding crew). horse_initiative:
     // the horse's own action ID (actorId: the horse). crew_riderless: injury or
-    // death (actorId: the driver). crew_left_track: riderless.
+    // death (actorId: the driver). crew_left_track: riderless. race_stopped:
+    // crash (race-wide, before completed).
     std::string reason;
     StableId otherCrewId;           // contact: the other crew (or the wreck's crew).
     std::uint64_t incidentId{};     // contact and its consequences share one incident.
@@ -175,6 +179,7 @@ struct RaceOutcome {
     std::uint64_t seed{};
     std::uint64_t ticks{};
     std::uint64_t digest{};         // Same build/platform profile only (ADR-0009).
+    RaceResult result{RaceResult::finished};
     std::vector<ClassificationEntry> classification;  // By place, then crewId.
     std::vector<ActorFinal> actors;                    // By characterId.
     std::vector<InjuryFact> injuries;                  // In the order they happened.
@@ -403,6 +408,8 @@ private:
     // Stage 2: false when a player crew's decision has no answer yet.
     bool decide(std::int64_t t0Us);
     void updateRaceStates();
+    // Debris left no way through: the RaceStoppage check may end the race (owner, 2026-12-22).
+    [[nodiscard]] bool maybeStopRace(std::int64_t atUs);
     [[nodiscard]] DecisionContext contextFor(std::size_t crew, const std::optional<double>& obstacle) const;
     // Horses of crews whose driver did not decide this tick (HorseInitiative check).
     void horseInitiatives(std::int64_t t0Us, const std::vector<bool>& decided);
@@ -508,6 +515,8 @@ private:
     // NarrowingApproach answers per (crew, lap * sections + section).
     std::map<std::pair<StableId, std::int64_t>, bool> narrowingReact_;
     SessionStatus status_{SessionStatus::ready};
+    RaceResult result_{RaceResult::finished};
+    std::optional<std::int64_t> stillSinceUs_;  // Every racing crew has stood still since then.
     FaultReason fault_{FaultReason::none};
     // P4.
     std::shared_ptr<const ActionCatalog> catalog_;

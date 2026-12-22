@@ -618,6 +618,40 @@ void riderless() {
           "a riderless player crew is not asked for decisions");
 }
 
+// Owner, 2026-12-22: debris on every lane ends the race "not finished because
+// of a crash" (RaceStoppage check) instead of a fault on the tick guard.
+void raceStoppedByCrash() {
+    auto input = sideBySide(3, 2000.0);
+    input.track.laneCount = 2;
+    input.track.sections[0].laneCount = 2;
+    Setup s;
+    s.formulas.injuryRiskPerSeverityMps = 1.0;  // The press puts everyone of both crews out: two wrecks.
+    auto race = make(input, std::make_shared<Aggressor>("press"), s);
+    runAll(*race, 1);
+    std::size_t wrecks = 0;
+    for (const auto& e : eventsOf(*race, EventType::crew_wrecked)) wrecks += e.crewId != "crew.3";
+    check(wrecks == 2, "both crews in front are debris across both lanes");
+    check(race->status() == SessionStatus::completed, "the race completes instead of faulting");
+    const auto stopped = eventsOf(*race, EventType::race_stopped);
+    check(stopped.size() == 1 && stopped[0].reason == "crash", "race_stopped: crash");
+    const auto outcome = race->outcome();
+    if (!outcome) return;
+    check(outcome->result == RaceResult::stoppedByCrash, "the outcome says the race was stopped by a crash");
+    const auto third = std::find_if(outcome->classification.begin(), outcome->classification.end(),
+                                    [](const ClassificationEntry& c) { return c.crewId == "crew.3"; });
+    check(third->status == CrewStatus::dnf && third->dnfReason == DnfReason::raceStopped && !third->place,
+          "the crew held behind the debris is DNF race_stopped");
+    const auto stopTick = stopped[0].tick;
+    bool stoodStill = true;
+    for (const auto& e : race->events())
+        if (e.crewId == "crew.3" && e.type == EventType::section_entered && e.tick + 50 > stopTick) stoodStill = false;
+    check(stoodStill && stopped[0].timeUs >= 5'000'000, "stopped only after everyone stood still for the stub's 5 s");
+    // A calm race with the same crews ends as finished.
+    auto calm = make(input, std::make_shared<Aggressor>("hold_pace"));
+    runAll(*calm);
+    check(calm->outcome() && calm->outcome()->result == RaceResult::finished, "a race everyone finishes is finished");
+}
+
 int main() {
     press();
     strike();
@@ -633,6 +667,7 @@ int main() {
     determinism();
     horseInitiative();
     riderless();
+    raceStoppedByCrash();
     std::cout << checkCount << " checks; " << failures << " failures\n";
     return failures == 0 ? 0 : 1;
 }

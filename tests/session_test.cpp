@@ -840,6 +840,9 @@ public:
     HorseInitiativeAnswer horseInitiative(const HorseInitiativeCheck& c) const override {
         ++calls["horseInitiative"]; return stub_.horseInitiative(c);
     }
+    RaceStoppageAnswer raceStoppage(const RaceStoppageCheck& c) const override {
+        ++calls["raceStoppage"]; return stub_.raceStoppage(c);
+    }
 
 private:
     StubRaceChecks stub_;
