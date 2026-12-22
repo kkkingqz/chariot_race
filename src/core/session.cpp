@@ -529,6 +529,7 @@ CheckCrew RaceSession::checkCrew(const Crew& crew) const {
     view.sectionIndex = crew.section;
     view.sectionKind = input_.track.sections[crew.section].kind;
     view.driverExhausted = crew.driverExhausted;
+    view.riderless = crew.riderless;
     return view;
 }
 
@@ -606,7 +607,10 @@ void RaceSession::wreckCrew(std::size_t index, const char* reason, std::uint64_t
     auto& crew = crews_[index];
     if (harm) harm_.push_back({index, false, InjuryCause::wreck, severity, crew.speed, 3.0, incident});
     crew.status = status;
-    crew.dnfReason = dnf;
+    // A riderless crew was already out by its driver's injury or death; a
+    // death always wins.
+    crew.dnfReason = !crew.riderless || dnf == DnfReason::death ? dnf : crew.riderlessDnf;
+    crew.riderless = false;
     crew.pendingAggression.reset();
     crew.wreck = true;
     crew.speed = 0.0;
@@ -775,11 +779,11 @@ void RaceSession::resolveSideContacts(std::int64_t t0Us) {
                     if (touches) contact(hitter, hit, kind, severity, t0Us, sliding ? intruder.controlIncident : 0);
                     else if (sliding && crews_[hit].status == CrewStatus::racing && crews_[hit].controlLostUntilUs < 0) {
                         // The crew alongside got out of the way: it pays with speed
-                        // (DodgeSpeed formula) and the driver's effort.
+                        // (DodgeSpeed formula) and the driver's effort (none when riderless).
                         auto& dodger = crews_[hit];
                         DodgeSpeedInput dodge{dodger.speed, severity, dodger.capability.handling};
                         dodger.speed = safeSpeed(formulas_->dodgeSpeed(dodge), dodger.speed);
-                        ++dodger.tickManoeuvres;
+                        if (!dodger.riderless) ++dodger.tickManoeuvres;
                         RaceEvent event;
                         event.type = EventType::dodged;
                         event.timeUs = t0Us;
@@ -1049,7 +1053,10 @@ bool RaceSession::tick() {
                 journalAdd(command);
                 if (command.value == "withdraw") {  // Leaves the track, no debris.
                     crew.status = CrewStatus::withdrawn;
-                    crew.dnfReason = DnfReason::withdrawn;
+                    // Horses without a driver taken off by the owner: the crew
+                    // was already out by the driver's injury or death.
+                    crew.dnfReason = crew.riderless ? crew.riderlessDnf : DnfReason::withdrawn;
+                    crew.riderless = false;
                     crew.speed = 0.0;
                     crew.toLane.reset();
                     crew.driftLane.reset();
@@ -1349,6 +1356,9 @@ bool RaceSession::tick() {
     TouchMap touching;
     for (const auto& r : rears) {
         if (crews_[r.follower].status != CrewStatus::racing) continue;
+        const auto& leaderCrew = crews_[r.leader];
+        // A crew that left the track (riderless at the line) is no longer there.
+        if (leaderCrew.status != CrewStatus::racing && leaderCrew.status != CrewStatus::finished && !leaderCrew.wreck) continue;
         const bool debris = crews_[r.leader].wreck;
         const double leaderSpeed = debris ? 0.0 : plans[r.leader].motion.endSpeedMps;
         // From the speed left at the leader's rear even under full braking.
@@ -1993,6 +2003,7 @@ void RaceSession::injure(std::size_t crewIndex, std::size_t actorIndex, const Ha
     auto& actor = actors_[actorIndex];
     // A crew that finished or withdrew this tick is out of harm's way.
     if (actor.dead || crew.status == CrewStatus::finished || crew.status == CrewStatus::withdrawn) return;
+    if (crew.status != CrewStatus::racing && !crew.wreck) return;  // Left the track riderless.
     // NaN counts as no risk; an infinite answer as the largest one.
     auto sane = [](double v) { return std::isnan(v) ? 0.0 : std::clamp(v, 0.0, 1e6); };
     InjuryRiskInput risk;
@@ -2086,6 +2097,7 @@ void RaceSession::becomeRiderless(Crew& crew, bool died, std::int64_t atUs) {
     crew.pendingAggression.reset();
     crew.retryAtTick.reset();
     crew.decisionDue = false;
+    crew.controlFocus = 0.0;
     RaceEvent event;
     event.type = EventType::crew_riderless;
     event.timeUs = atUs;
@@ -2312,7 +2324,8 @@ void RaceSession::refreshCapabilities() {
         auto capability = formulas_->crewCapability(input);
         // A spent driver: a serious penalty to everything (ExhaustionPenalty).
         const auto& driver = actors_[crew.driver].profile;
-        const double driverShare = driver.maxStamina > 0.0 ? driver.stamina / driver.maxStamina : 0.0;
+        // Without a driver (riderless) there is no driver to tire.
+        const double driverShare = crew.riderless ? 1.0 : driver.maxStamina > 0.0 ? driver.stamina / driver.maxStamina : 0.0;
         const auto penalty = formulas_->exhaustionPenalty({driverShare});
         auto factor = [](double f) { return std::isfinite(f) ? std::clamp(f, 0.0, 1.0) : 1.0; };
         capability.topSpeedMps *= factor(penalty.topSpeedFactor);
@@ -2340,7 +2353,7 @@ void RaceSession::refreshCapabilities() {
 
 // StaminaUse (P3): from the actual motion of the tick, for the driver and each horse.
 void RaceSession::spendStamina(Crew& crew, double startSpeed, double endSpeed, double distance, double seconds) {
-    for (std::size_t m = 0; m <= crew.horses.size(); ++m) {
+    for (std::size_t m = crew.riderless ? 1 : 0; m <= crew.horses.size(); ++m) {  // No driver at the reins when riderless.
         auto& profile = actors_[m == 0 ? crew.driver : crew.horses[m - 1]].profile;
         StaminaUseInput input;
         input.actor = &profile;
