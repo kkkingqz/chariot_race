@@ -711,6 +711,24 @@ void everyoneOut() {
     check(!events.empty() && events.back().type == EventType::completed &&
               events.size() >= 2 && events[events.size() - 2].type == EventType::race_stopped,
           "race_stopped comes right before completed");
+    // Every crew withdrawn by its owner also counts as everyone out.
+    auto gone = make(sideBySide(2), std::make_shared<Aggressor>("hold_pace"));
+    check(gone->submit({0, "crew.1", CommandKind::signal, "withdraw"}).accepted &&
+              gone->submit({0, "crew.2", CommandKind::signal, "withdraw"}).accepted,
+          "both withdrawals accepted");
+    runAll(*gone);
+    check(gone->outcome() && gone->outcome()->result == RaceResult::stoppedByCrash,
+          "every crew withdrawn: stopped, nobody finished");
+    // One crew finishes and the others go out: the race is finished.
+    auto one = make(sideBySide(3), std::make_shared<Aggressor>("hold_pace"));
+    one->advance(5);
+    check(one->submit({0, "crew.1", CommandKind::signal, "withdraw"}).accepted &&
+              one->submit({0, "crew.2", CommandKind::signal, "withdraw"}).accepted,
+          "two withdrawals accepted");
+    runAll(*one);
+    check(one->outcome() && one->outcome()->result == RaceResult::finished &&
+              eventsOf(*one, EventType::race_stopped).empty(),
+          "one finisher: finished, no race_stopped");
 }
 
 int main() {

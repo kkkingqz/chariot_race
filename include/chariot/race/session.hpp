@@ -36,8 +36,10 @@ enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, com
 enum class CrewStatus : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
 enum class FaultReason : std::uint8_t { none, tickGuard };
 enum class DnfReason : std::uint8_t { none, wreck, componentFailure, injury, death, withdrawn, raceStopped };
-// How a completed race ended (owner, 2026-12-22): every crew finished or went
-// out, or the race was stopped because debris left no way through.
+// How a completed race ended (owner, 2026-12-22): finished when at least one
+// crew finished and no crew is racing; stopped by a crash when debris left no
+// way through (RaceStoppage) or every crew crashed or went out (withdrawals by
+// the owner included) and nobody finished.
 enum class RaceResult : std::uint8_t { finished, stoppedByCrash };
 enum class EventType : std::uint8_t {
     started, section_entered, lap_completed, finish_crossed, completed, faulted,
