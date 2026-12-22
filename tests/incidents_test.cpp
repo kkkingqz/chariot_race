@@ -409,6 +409,65 @@ void determinism() {
     check(aggressive > 0 && harmed > 0, "aggression and injuries happen in the sweep");
 }
 
+// Owner 2026-12-22: a dodge costs speed (DodgeSpeed formula); the driver
+// spends Stamina on the reins and manoeuvres, and a spent driver is a serious
+// penalty to the whole crew (ExhaustionPenalty formula).
+void dodgeAndDriverStamina() {
+    class LatePress final : public ICrewPolicy {
+    public:
+        CrewIntent decide(const DecisionContext& c) const override {
+            if (c.crewId == "crew.1" && c.tick >= 30 && c.rivalBesideSide)
+                return intentFromAction(*findAction(*c.catalog, "press", ActorRole::driver), c);
+            CrewIntent intent;
+            intent.targetSpeedMps = c.topSpeedMps * 0.9;
+            return intent;
+        }
+    };
+    auto input = sideBySide(3);
+    input.crews[2].startLane = 2;
+    input.crews[2].startRow = 0;
+    Setup s;
+    s.checks.controlLossFromSeverityMps = 1.0;
+    s.checks.wreckFromSeverityMps = 1e9;
+    s.checks.slideContact = false;  // Everyone alongside gets out of the way.
+    auto race = make(input, std::make_shared<LatePress>(), s);
+    race->advance(30);
+    race->submit({0, "crew.1", CommandKind::signal, "hold"});  // Makes the next decision due.
+    double before = 0.0, after = 0.0;
+    bool dodged = false;
+    for (int t = 0; t < 20 && !dodged; ++t) {
+        before = crewOf(race->view(), "crew.3").speedMps;
+        race->advance(1);
+        for (const auto& e : eventsOf(*race, EventType::dodged)) dodged = dodged || e.crewId == "crew.3";
+        after = crewOf(race->view(), "crew.3").speedMps;
+    }
+    check(dodged, "the crew alongside dodges a slide");
+    check(after < before, "a dodge costs speed");
+
+    // A driver with almost no Stamina: spent within a few ticks, then the
+    // crew is slower and handles worse than its twin.
+    auto tired = sideBySide();
+    for (auto& c : tired.characters)
+        if (c.characterId == tired.crews[0].driverId) c.currentStamina = 0.05;
+    auto a = make(tired, std::make_shared<Aggressor>("hold_pace"));
+    auto b = make(sideBySide(), std::make_shared<Aggressor>("hold_pace"));
+    a->advance(20);
+    b->advance(20);
+    const auto ta = crewOf(a->view(), "crew.1");
+    const auto tb = crewOf(b->view(), "crew.1");
+    check(ta.actors[0].stamina == 0.0 && ta.driverExhausted, "the driver's Stamina runs out and does not recover");
+    check(ta.topSpeedMps < 0.8 * tb.topSpeedMps && ta.handling < 0.8 * tb.handling &&
+          ta.accelerationMps2 < 0.8 * tb.accelerationMps2, "a spent driver is a serious penalty to the crew");
+    check(tb.actors[0].stamina < 100.0 && !tb.driverExhausted, "the reins cost the driver Stamina");
+    // Manoeuvres cost more: a pressing driver spends more than a calm one.
+    auto p = make(sideBySide(), std::make_shared<Aggressor>("press"));
+    auto q = make(sideBySide(), std::make_shared<Aggressor>("hold_pace"));
+    p->advance(3);
+    q->advance(3);
+    check(crewOf(p->view(), "crew.1").actors[0].stamina < crewOf(q->view(), "crew.1").actors[0].stamina,
+          "a manoeuvre costs the driver Stamina");
+}
+
 } // namespace
 
 int main() {
@@ -422,6 +481,7 @@ int main() {
     death();
     withdraw();
     catalogues();
+    dodgeAndDriverStamina();
     determinism();
     std::cout << checks << " checks; " << failures << " failures\n";
     return failures == 0 ? 0 : 1;

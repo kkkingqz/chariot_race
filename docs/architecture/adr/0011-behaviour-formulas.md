@@ -21,7 +21,7 @@ The formula-tuning stage replaces `BaselineFormulas` or its settings without tou
 ## Contract/version impact
 Public API: `formulas.hpp`, `SessionPorts`, `RaceSession::create(input, rules, ports)`. Ruleset fields removed: laneChangeFailSpeedFactor, sideContactSeverityMps, contactSpeedFactorHitter, contactSpeedFactorHit, controlLossSpeedFactor.
 
-P4 (ADR-0013) adds RaceStateStart, RaceStateUpdate and CrewDynamics to the same port; P5 (ADR-0014) adds InjuryRisk, FatalityRisk and StrikeImpact.
+P4 (ADR-0013) adds RaceStateStart, RaceStateUpdate and CrewDynamics to the same port; P5 (ADR-0014) adds InjuryRisk, FatalityRisk and StrikeImpact; the owner's answers of 2026-12-22 add ExhaustionPenalty and DodgeSpeed and a driver branch of StaminaUse (reins, manoeuvres, slides).
 
 ## Verification and open questions
 Tests: a different ControlLossSpeed setting changes how far a crew without control slows; all earlier scenarios unchanged with the baseline.

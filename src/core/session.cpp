@@ -63,6 +63,7 @@ int eventRank(EventType type) {
         case EventType::actor_incapacitated: return 2;
         case EventType::actor_died: return 2;
         case EventType::crew_withdrawn: return 2;
+        case EventType::dodged: return 2;
         case EventType::faulted: return 5;
     }
     return 6;
@@ -137,6 +138,7 @@ std::string_view toString(EventType value) noexcept {
         case EventType::actor_incapacitated: return "actor_incapacitated";
         case EventType::actor_died: return "actor_died";
         case EventType::crew_withdrawn: return "crew_withdrawn";
+        case EventType::dodged: return "dodged";
     }
     return "unknown";
 }
@@ -519,6 +521,7 @@ CheckCrew RaceSession::checkCrew(const Crew& crew) const {
     view.speedMps = crew.speed;
     view.sectionIndex = crew.section;
     view.sectionKind = input_.track.sections[crew.section].kind;
+    view.driverExhausted = crew.driverExhausted;
     return view;
 }
 
@@ -763,6 +766,23 @@ void RaceSession::resolveSideContacts(std::int64_t t0Us) {
                     }
                     // A slide's contact belongs to the loss of control that caused it.
                     if (touches) contact(hitter, hit, kind, severity, t0Us, sliding ? intruder.controlIncident : 0);
+                    else if (sliding && crews_[hit].status == CrewStatus::racing && crews_[hit].controlLostUntilUs < 0) {
+                        // The crew alongside got out of the way: it pays with speed
+                        // (DodgeSpeed formula) and the driver's effort.
+                        auto& dodger = crews_[hit];
+                        DodgeSpeedInput dodge{dodger.speed, severity, dodger.capability.handling};
+                        dodger.speed = safeSpeed(formulas_->dodgeSpeed(dodge), dodger.speed);
+                        ++dodger.tickManoeuvres;
+                        RaceEvent event;
+                        event.type = EventType::dodged;
+                        event.timeUs = t0Us;
+                        event.crewId = dodger.crewId;
+                        event.otherCrewId = intruder.crewId;
+                        event.lap = dodger.lap;
+                        event.lane = dodger.lane;
+                        event.incidentId = intruder.controlIncident;
+                        emit(event);
+                    }
                     markTouching(sideTouching_, i, j, lane);
                     continue;
                 }
@@ -847,6 +867,7 @@ void RaceSession::startLaneChanges(std::int64_t t0Us) {
         check.mode = request.mode;
         check.onTurn = track_.turnRadius(crew.section, crew.lane) > 0.0;
         check.attempt = static_cast<std::uint32_t>(crew.changeAttempts++);
+        ++crew.tickManoeuvres;  // The driver makes the attempt (driver Stamina).
         if (!checks_->laneChangeAttempt(check).succeeds) {
             crew.speed = safeSpeed(formulas_->laneChangeSetbackSpeed({"failed", crew.speed}), crew.speed);
             fail("failed");
@@ -1033,7 +1054,10 @@ bool RaceSession::tick() {
             }
         }
         signalQueue_.clear();
-        for (auto& crew : crews_) crew.tickSeverity = 0.0;
+        for (auto& crew : crews_) {
+            crew.tickSeverity = 0.0;
+            crew.tickManoeuvres = 0;
+        }
 
         refreshCapabilities();
 
@@ -1773,6 +1797,7 @@ void RaceSession::resolveAggression(std::int64_t t0Us) {
         check.attacker = checkCrew(crew);
         check.target = checkCrew(target);
         check.kind = act.act == AggressionAct::press ? AggressionKind::press : AggressionKind::strike;
+        ++crew.tickManoeuvres;
         const bool lands = checks_->aggression(check).lands;
         RaceEvent event;
         event.type = EventType::aggression;
@@ -2035,6 +2060,16 @@ void RaceSession::refreshCapabilities() {
         input.runningGear = &crew.runningGear;
         input.harness = &crew.harness;
         auto capability = formulas_->crewCapability(input);
+        // A spent driver: a serious penalty to everything (ExhaustionPenalty).
+        const auto& driver = actors_[crew.driver].profile;
+        const double driverShare = driver.maxStamina > 0.0 ? driver.stamina / driver.maxStamina : 0.0;
+        const auto penalty = formulas_->exhaustionPenalty({driverShare});
+        auto factor = [](double f) { return std::isfinite(f) ? std::clamp(f, 0.0, 1.0) : 1.0; };
+        capability.topSpeedMps *= factor(penalty.topSpeedFactor);
+        capability.accelerationMps2 *= factor(penalty.accelerationFactor);
+        capability.handling *= factor(penalty.handlingFactor);
+        capability.coordination *= factor(penalty.coordinationFactor);
+        crew.driverExhausted = driverShare <= 0.0;
         // Safe ranges: speed within the hard guard, a small positive acceleration
         // so that a crew can always move off, handling positive.
         auto finite = [](double v, double fallback) { return std::isfinite(v) ? v : fallback; };
@@ -2065,6 +2100,10 @@ void RaceSession::spendStamina(Crew& crew, double startSpeed, double endSpeed, d
         input.seconds = seconds;
         input.crewTopSpeedMps = crew.capability.topSpeedMps;
         input.horsesInCrew = static_cast<std::uint32_t>(crew.horses.size());
+        if (m == 0) {
+            input.manoeuvres = crew.tickManoeuvres;
+            input.outOfControl = crew.controlLostUntilUs >= 0;
+        }
         const double used = formulas_->staminaUse(input);
         if (std::isfinite(used)) profile.stamina = std::clamp(profile.stamina - std::max(0.0, used), 0.0, profile.maxStamina);
     }
@@ -2147,6 +2186,7 @@ RaceView RaceSession::view() const {
         c.signal = crew.signal;
         c.panic = crew.panic;
         c.controlFocus = crew.controlFocus;
+        c.driverExhausted = crew.driverExhausted;
         view.crews.push_back(std::move(c));
     }
     return view;
@@ -2199,6 +2239,7 @@ std::uint64_t RaceSession::digest() const {
         d.add(crew.capability.handling);
         d.add(crew.actionId);
         d.add(crew.decisions);
+        d.add(static_cast<std::uint64_t>(crew.driverExhausted));
         d.add(static_cast<std::uint64_t>(crew.failedComponent ? static_cast<int>(*crew.failedComponent) + 1 : 0));
         d.add(crew.controlFocus);
         d.add(crew.signal.value_or("-"));

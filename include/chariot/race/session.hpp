@@ -41,7 +41,8 @@ enum class EventType : std::uint8_t {
     lane_change_started, lane_change_completed, lane_change_failed,
     contact, control_lost, control_regained, crew_wrecked,
     decision_taken, horse_refused, horse_panicked,
-    aggression, component_failed, injury_sustained, actor_incapacitated, actor_died, crew_withdrawn
+    aggression, component_failed, injury_sustained, actor_incapacitated, actor_died, crew_withdrawn,
+    dodged
 };
 
 struct RaceEvent {
@@ -59,7 +60,8 @@ struct RaceEvent {
     // (inward, outward). horse_panicked: empty. aggression: cut, press, strike,
     // press_avoided, strike_avoided. component_failed: frame, running_gear,
     // harness. injury_sustained: the injury ID. crew_wrecked (P5): also
-    // component, injury. crew_withdrawn: owner.
+    // component, injury. crew_withdrawn: owner. dodged: the crew that got out
+    // of the way of a slide (otherCrewId: the sliding crew).
     std::string reason;
     StableId otherCrewId;           // contact: the other crew (or the wreck's crew).
     std::uint64_t incidentId{};     // contact and its consequences share one incident.
@@ -112,6 +114,7 @@ struct CrewView {
     std::optional<StableId> signal; // The owner's latest signal: push, hold, careful.
     bool panic{};                   // The team bolted (CrewDynamics) until the next decision.
     double controlFocus{};
+    bool driverExhausted{};         // The driver's Stamina is spent: ExhaustionPenalty applies.
 };
 
 struct RaceView {
@@ -343,6 +346,8 @@ private:
         std::uint64_t decisions{};             // Decisions taken: the key of their random draws.
         std::optional<AggressionIntent> pendingAggression;  // Press or strike, resolved at stage 3.
         std::optional<ComponentKind> failedComponent;
+        std::uint32_t tickManoeuvres{};        // Driver efforts this tick (driver Stamina).
+        bool driverExhausted{};
         double unfocusedHandling{1.0};         // CrewCapability handling before control focus.
     };
 

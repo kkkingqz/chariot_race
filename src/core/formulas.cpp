@@ -102,7 +102,17 @@ double BaselineFormulas::staminaUse(const StaminaUseInput& input) const {
     if (input.seconds <= 0.0) return 0.0;
     if (!input.actor) return 0.0;
     const double endurance = 1.0 - settings_.enduranceSaving * (static_cast<double>(input.actor->attributes.endurance) - 3.0);
-    if (input.actor->role == ActorRole::driver) return settings_.driverStaminaPerSecond * input.seconds * endurance;
+    if (input.actor->role == ActorRole::driver) {
+        const double speedShare = input.crewTopSpeedMps > 0.0 && input.seconds > 0.0
+                                      ? std::clamp(input.distanceMeters / input.seconds / input.crewTopSpeedMps, 0.0, settings_.maxEffort)
+                                      : 0.0;
+        const double extraHorses = input.horsesInCrew > 1 ? static_cast<double>(input.horsesInCrew - 1) : 0.0;
+        const double reins = settings_.driverStaminaPerSecond * (1.0 + settings_.driverStaminaPerExtraHorse * extraHorses) *
+                             ((1.0 - settings_.driverStaminaSpeedShare) + settings_.driverStaminaSpeedShare * speedShare);
+        const double used = reins * input.seconds + settings_.driverStaminaPerManoeuvre * input.manoeuvres +
+                            (input.outOfControl ? settings_.driverStaminaOutOfControlPerSecond * input.seconds : 0.0);
+        return used * std::max(settings_.minEnduranceFactor, endurance);
+    }
     const double speed = input.distanceMeters / input.seconds;
     const double effort = input.crewTopSpeedMps > 0.0 ? std::clamp(speed / input.crewTopSpeedMps, 0.0, settings_.maxEffort) : 0.0;
     const double gained = std::max(0.0, input.endSpeedMps - input.startSpeedMps);
@@ -202,6 +212,25 @@ RaceStates BaselineFormulas::strikeImpact(const StrikeImpactInput& input) const 
     out.excitement += settings_.strikeExcitement * scale;
     for (double* v : {&out.fear, &out.willToWin, &out.excitement, &out.pain}) *v = std::clamp(*v, 0.0, 100.0);
     return out;
+}
+
+ExhaustionPenalty BaselineFormulas::exhaustionPenalty(const ExhaustionPenaltyInput& input) const {
+    ExhaustionPenalty out;
+    const double threshold = std::max(1e-9, settings_.exhaustionBelowShare);
+    if (!(input.driverStaminaShare < threshold)) return out;
+    const double depth = 1.0 - std::clamp(input.driverStaminaShare / threshold, 0.0, 1.0);  // 0 at threshold, 1 at zero.
+    auto toward = [&](double exhausted) { return 1.0 - (1.0 - exhausted) * depth; };
+    out.topSpeedFactor = toward(settings_.exhaustedTopSpeed);
+    out.accelerationFactor = toward(settings_.exhaustedAcceleration);
+    out.handlingFactor = toward(settings_.exhaustedHandling);
+    out.coordinationFactor = toward(settings_.exhaustedCoordination);
+    return out;
+}
+
+double BaselineFormulas::dodgeSpeed(const DodgeSpeedInput& input) const {
+    const double keep = std::clamp(settings_.dodgeKeep - settings_.dodgeKeepPerSeverityMps * input.avoidedSeverityMps / std::max(0.1, input.handling),
+                                   settings_.dodgeMinKeep, 1.0);
+    return input.speedMps * keep;
 }
 
 } // namespace chariot::race

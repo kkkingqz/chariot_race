@@ -47,6 +47,12 @@ Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, valid
 - Outcome (schema 2): `actors[]` add `incapacitated`, `dead`; `injuries[]`, `deaths[]`, `equipment[]` (final conditions and the broken component); `dnfReason` for every crew that did not finish.
 - View: per actor `injuries`, `incapacitated`, `dead`.
 
+## Owner answers 2026-12-22 (P3 questions)
+- A crew that gets out of the way of a slide (SlideContact: no contact) pays with speed by the DodgeSpeed formula and the driver's effort; event `dodged` (crewId: the dodger, otherCrewId: the sliding crew).
+- A horse's effort is measured against the crew's current, tired top speed (as before).
+- The driver spends Stamina on the reins (more with more horses and speed), on manoeuvres (lane change attempts, aggression, dodges) and on fighting a slide; it never recovers during a race. At zero the ExhaustionPenalty formula cuts top speed, acceleration, handling and coordination; checks see `driverExhausted`; the view shows it.
+- Skills: about 15 for drivers and horses, some shared; the proposal is in SKILLS_PROPOSAL.md for the formula stage.
+
 ## Schema 2 input (lane model, ADR-0007)
 Adds `track.laneCount` (1..32), per-section open `laneCount` (≤ track lanes), turn `innerRadiusMeters` and `laneSpacingMeters` (positive, turns only), and `crews[].startRow` (0..63). Start slots (row, lane) are unique; lane must be open in the first section; rows must fit on the lap (checked at create with the ruleset's crew length). Schema 1 stays valid.
 
