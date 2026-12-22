@@ -506,6 +506,7 @@ int presentRace(RaceInput input, Ruleset rules, const RunOptions& options, const
     while (running(session)) {
         if (session.status() == SessionStatus::waiting_for_input) {
             std::cerr << "present: the race waits for a player decision\n";
+            if (sinceShown > 0) show(); // the stream ends on the state it stopped in
             paced.end(chariot::presentation::SessionProjection::end(session.status()));
             return 1;
         }

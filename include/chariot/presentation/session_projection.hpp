@@ -60,8 +60,8 @@ private:
     };
     std::map<StableId, Mark> contact_;
     std::map<StableId, Mark> refusal_;
-    // Who leads each pair of racing crews (first ID < second ID): true when
-    // the first leads. Changes only past pass_margin_m.
+    // Who leads each pair of racing crews, keyed (a, b) in RaceView crew order
+    // (input order, stable): true when a leads. Changes only past pass_margin_m.
     std::map<std::pair<StableId, StableId>, bool> leads_;
 };
 

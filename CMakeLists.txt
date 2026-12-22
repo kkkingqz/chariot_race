@@ -266,7 +266,9 @@ if(BUILD_TESTING)
         endif()
         # Stage V6: a real race shown as race-presentation/1.
         set(PRESENT_ARGS present;${FX}/lanes/oval_v4.json;--rules;${FX}/rules/baseline.json;--policy;utility;--scope;debug;--every;5)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # The race core keeps its own float settings (ADR-0009), so the golden
+        # is pinned to the platform it was made on: Linux x86_64.
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             add_test(NAME cli-present-race-golden COMMAND ${CMAKE_COMMAND}
                      "-DCMD=$<TARGET_FILE:race-cli>;${PRESENT_ARGS};--out;${CMAKE_CURRENT_BINARY_DIR}/oval_race.jsonl"
                      -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/oval_race.jsonl

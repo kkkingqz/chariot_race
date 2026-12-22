@@ -53,7 +53,7 @@ tools/build_appimage.sh                    # out/appimage/RaceViewer-<верси
 tools/build_appimage.sh --version 0.1.0    # своя метка версии в имени файла
 ```
 
-Скрипт собирает `race-cli` (CMake, Release) и просмотрщик (`flutter build linux --release`), кладёт в AppDir бандл, `race-cli` и `fixtures/`, затем упаковывает его `appimagetool` 1.9.0 (скачивается и сверяется по sha256). Кроме сборочных зависимостей выше нужны `curl` и `desktop-file-validate` (пакет `desktop-file-utils`). GTK 3 и glibc берутся из системы, поэтому образ запускается там, где glibc не старше, чем на машине сборки; для широкого охвата собирайте на старом дистрибутиве (например, Ubuntu 22.04).
+Скрипт собирает `race-cli` (CMake, Release) и просмотрщик (`flutter build linux --release`), кладёт в AppDir бандл, `race-cli` и `fixtures/`, затем упаковывает его `appimagetool` 1.9.0. И `appimagetool`, и среда запуска AppImage (runtime) скачиваются и сверяются по sha256; runtime выходит только как сменяемая сборка `continuous`, поэтому, когда она обновится, проверка остановит сборку: тогда обновите `RUNTIME_SHA256` в скрипте или передайте свой файл через `--runtime-file`. `race-cli` собирается со статическим libstdc++. Кроме сборочных зависимостей выше нужны `curl` и `desktop-file-validate` (пакет `desktop-file-utils`). GTK 3 и glibc берутся из системы, поэтому образ запускается там, где glibc не старше, чем на машине сборки; для широкого охвата собирайте на старом дистрибутиве (например, Ubuntu 22.04).
 
 ```sh
 ./RaceViewer-*.AppImage                   # встроенная запись

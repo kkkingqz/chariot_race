@@ -7,7 +7,7 @@
 #   RaceViewer.AppImage --run race-cli ...   any race_viewer arguments; race-cli is on PATH
 set -eu
 HERE=$(dirname "$(readlink -f "$0")")
-APPDIR=${APPDIR:-$HERE}
+APPDIR=$HERE # not an inherited APPDIR: it may belong to another AppImage
 PATH="$APPDIR/usr/bin:$PATH"
 export PATH
 DATA="$APPDIR/usr/share/chariot-race"
