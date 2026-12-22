@@ -242,6 +242,72 @@ void fixedObstacle() {
     check(hit.session->outcome().has_value(), "the race with hits completes");
 }
 
+// Holds its lane and asks for a speed above every surface limit.
+class HoldLane final : public ICrewPolicy {
+public:
+    CrewIntent decide(const DecisionContext&) const override {
+        CrewIntent intent;
+        intent.targetSpeedMps = 17.0;
+        return intent;
+    }
+};
+
+// Crossings of the log by crews that never change lanes: each crew on lanes
+// 0 and 1 must cross it once a lap, wherever it lies and whatever the tick.
+std::size_t crossingsWith(double atFraction, std::size_t logSection, std::uint32_t tickUs = 100'000) {
+    auto input = fixtures::surfacesDemoInput();
+    auto log = input.track.sections[3];
+    input.track.sections.erase(input.track.sections.begin() + 3);
+    log.obstacles[0].atFraction = atFraction;
+    input.track.sections.insert(input.track.sections.begin() + static_cast<std::ptrdiff_t>(logSection), log);
+    input.tickDurationUs = tickUs;
+    input.maxTicks = 6000ULL * 100'000 / tickUs;
+    auto run = make(input, {}, std::make_shared<HoldLane>());
+    runAll(*run.session);
+    if (run.session->status() != SessionStatus::completed) return 0;
+    return run.spy->crossings.size();
+}
+
+void obstacleEdges() {
+    const auto input = fixtures::surfacesDemoInput();
+    std::size_t inner = 0;
+    for (const auto& crew : input.crews) inner += crew.startLane <= 1 ? 1 : 0;
+    const auto expected = inner * input.track.laps;
+    check(crossingsWith(0.5, 3) == expected, "a log mid-section is crossed once a lap per crew on its lanes");
+    check(crossingsWith(0.0, 3) == expected, "a log at the start of its section is crossed");
+    check(crossingsWith(1.0, 3) == expected, "a log at the end of its section is crossed (as the crew leaves it)");
+    // The log at the very end of the lap: the last crossing comes in the tick
+    // the crew finishes, whatever the tick length.
+    // Crews of the second grid row on lanes 0 and 1 stand in the last section
+    // behind the line, so they also cross it on their way to the start line.
+    std::size_t secondRow = 0;
+    for (const auto& crew : input.crews) secondRow += crew.startLane <= 1 && crew.startRow > 0 ? 1 : 0;
+    bool finishing = true;
+    for (const std::uint32_t tick : {50'000u, 100'000u, 200'000u})
+        for (const double at : {0.99, 0.999, 1.0})
+            finishing = finishing && crossingsWith(at, 4, tick) == expected + secondRow;
+    check(finishing, "an obstacle crossed in the finishing tick is still resolved, for every tick length");
+    // Section 0, where the start grid stands behind the line (lap -1).
+    check(crossingsWith(0.3, 0) == expected, "a log in the first section is crossed once a lap, grid included");
+
+    // Crossing speed: the speed at the moment of the crossing, at most the
+    // approach speed plus the margin for a crew that noticed it.
+    auto run = make(fixtures::surfacesDemoInput(), {}, std::make_shared<HoldLane>());
+    runAll(*run.session);
+    bool atMoment = !run.spy->crossings.empty();
+    for (const auto& c : run.spy->crossings)
+        atMoment = atMoment && c.speedMps > 0.0 && c.speedMps <= c.approachSpeedMps + 0.05;
+    check(atMoment, "a crew that noticed the log reaches it at about the approach speed");
+    // Events at the end of the tick: times never go backwards.
+    bool ordered = true;
+    std::int64_t last = 0;
+    for (const auto& e : run.session->events()) {
+        ordered = ordered && e.timeUs >= last - static_cast<std::int64_t>(fixtures::surfacesDemoInput().tickDurationUs);
+        last = std::max(last, e.timeUs);
+    }
+    check(ordered, "surface events keep times within the tick");
+}
+
 void determinismAndOlderInputs() {
     auto a = make(fixtures::surfacesDemoInput());
     auto b = make(fixtures::surfacesDemoInput());
@@ -273,6 +339,7 @@ int main() {
     validation();
     roughGround();
     fixedObstacle();
+    obstacleEdges();
     determinismAndOlderInputs();
     std::cout << checkCount - failures << '/' << checkCount << " surface checks passed\n";
     return failures == 0 ? 0 : 1;

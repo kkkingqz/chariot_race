@@ -122,10 +122,10 @@ PresentationBegin _parseBegin(_Fields frame) {
 
     double? roughness;
     if (section.present('roughness')) {
+      // 0 means no roughness, as when the field is absent.
       final value = section.number('roughness');
-      roughness = value > 0 && value <= 1
-          ? value
-          : section.fail('roughness', 'must be in (0, 1]');
+      if (value < 0 || value > 1) section.fail('roughness', 'must be 0..1');
+      roughness = value > 0 ? value : null;
     }
     final obstacles = section.present('obstacles')
         ? section.objects('obstacles', (obstacle) {

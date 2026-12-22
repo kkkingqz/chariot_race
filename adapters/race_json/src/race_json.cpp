@@ -471,7 +471,7 @@ Parsed<RaceInput> parseRaceInput(std::string_view text) {
                             TrackObstacle obstacle;
                             if (!r.object(item, at, {"obstacleId", "atFraction", "lanes"})) continue;
                             r.string(item, at, "obstacleId", obstacle.obstacleId);
-                            r.number(item, at, "atFraction", obstacle.atFraction, false);
+                            r.number(item, at, "atFraction", obstacle.atFraction);
                             if (const auto* lanes = r.field(item, at, "lanes", true)) {
                                 if (!lanes->is_array()) r.fail(at + "/lanes", "expected an array");
                                 else for (std::size_t l = 0; l < lanes->size(); ++l) {

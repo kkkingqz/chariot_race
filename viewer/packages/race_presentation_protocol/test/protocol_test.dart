@@ -303,6 +303,12 @@ void main() {
       expect(section.obstacles.single.lanes, [0, 1]);
     });
 
+    test('roughness 0 counts as none', () {
+      final reader = PresentationStreamReader();
+      reader.readLine(begin(',"roughness":0'));
+      expect(reader.begin!.track.sections.single.roughness, isNull);
+    });
+
     test('older streams have no surfaces', () {
       final reader = PresentationStreamReader();
       reader.readLine(begin(''));
@@ -314,7 +320,7 @@ void main() {
     test('bad surfaces are refused', () {
       for (final extra in [
         ',"roughness":1.5',
-        ',"roughness":0',
+        ',"roughness":-0.1',
         ',"obstacles":[{"obstacleId":"o","atFraction":2,"lanes":[0]}]',
         ',"obstacles":[{"obstacleId":"o","atFraction":0.5,"lanes":[2]}]',
         ',"obstacles":[{"obstacleId":"o","atFraction":0.5,"lanes":[0,0]}]',

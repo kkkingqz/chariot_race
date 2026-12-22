@@ -22,7 +22,7 @@
         "laneCount": {"type": "integer", "minimum": 1, "maximum": 32},
         "innerRadiusMeters": {"type": "number", "exclusiveMinimum": 0},
         "laneSpacingMeters": {"type": "number", "exclusiveMinimum": 0},
-        "roughness": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "roughness": {"type": "number", "minimum": 0, "maximum": 1},
         "obstacles": {
           "type": "array",
           "items": {

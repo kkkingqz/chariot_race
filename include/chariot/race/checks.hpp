@@ -279,7 +279,8 @@ struct ControlRecoveryAnswer {
 // crew at its entry speed); a crew that braked to the RoughSpeed limit gets a
 // small shock. A lost crew slides as after a contact (ControlRecovery and
 // RegainLane apply). Asked once per crew and rough section on each lap, at the
-// end of the tick of the entry, for crews in control.
+// end of the tick of the entry, for crews in control that are not riderless.
+// A crew that starts the race inside a rough section is not asked for it.
 struct RoughGroundCheck {
     CheckFrame frame;
     CheckCrew crew;
@@ -294,7 +295,7 @@ struct RoughGroundAnswer {
 };
 
 // TrackObstacleNotice: a fixed obstacle of the track lies ahead, within the
-// lookahead, on a lane this crew is in or could move to. Does the driver see
+// lookahead, on some lane (the crew's own or any other). Does the driver see
 // it in time? A crew that saw it slows to the ObstacleApproachSpeed formula's
 // speed and its policy hears about it (it may steer to a clear lane); one that
 // did not runs on at speed. Asked once per crew, obstacle and lap.
@@ -314,14 +315,16 @@ struct TrackObstacleNoticeAnswer {
 // ObstacleClearSpeed formula's speed), or hit it (a contact of the
 // ObstacleImpact formula's severity, with its usual consequences: speed,
 // injuries, wear, perhaps a loss of control)? Asked at the end of the tick of
-// the crossing, crewId order.
+// the crossing, crewId order then crossing time; also for a crew that crossed
+// the finish line later in that tick (its speed and control then stay as they
+// are).
 struct ObstacleCrossingCheck {
     CheckFrame frame;
     CheckCrew crew;
     StableId obstacleId;
     std::uint32_t lane{};          // The lane it crossed the obstacle on.
     bool noticed{};                // TrackObstacleNotice answered yes for this lap.
-    double speedMps{};             // At the crossing.
+    double speedMps{};             // At the crossing (on the tick's motion profile).
     double approachSpeedMps{};     // ObstacleApproachSpeed formula for this crew.
 };
 enum class ObstacleCrossingOutcome : std::uint8_t { clear, hit };

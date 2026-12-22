@@ -464,7 +464,6 @@ private:
         const TrackObstacle* obstacle{};
         std::size_t section{};
     };
-    [[nodiscard]] std::vector<FixedObstacle> fixedObstacles() const;
     // Lap in which the crew next reaches this point of the track (its own lap
     // when the point is still ahead in it, else the next one).
     [[nodiscard]] std::int32_t occurrenceLap(const Crew& crew, std::size_t section, double atFraction) const;
@@ -477,7 +476,9 @@ private:
     [[nodiscard]] std::optional<double> hazardAhead(const Crew& crew) const;
     void noticeObstacles(std::int64_t t0Us);
     // A crew hits a fixed obstacle: a contact with no other crew.
-    void obstacleContact(std::size_t crew, const StableId& obstacleId, double severity, std::int64_t atUs);
+    // section: where the obstacle lies (for the lanes a slide may take).
+    void obstacleContact(std::size_t crew, const StableId& obstacleId, std::size_t section, double severity,
+                         std::int64_t atUs);
     [[nodiscard]] CheckFrame frame(std::int64_t atUs, std::uint64_t incident) const;
     [[nodiscard]] CheckCrew checkCrew(const Crew& crew) const;
     // Stops a crew as debris on its lanes. status/dnf: how it ends; harm: queue
@@ -542,6 +543,7 @@ private:
     std::map<std::pair<StableId, StableId>, bool> debrisSeen_;
     // NarrowingApproach answers per (crew, lap * sections + section).
     std::map<std::pair<StableId, std::int64_t>, bool> narrowingReact_;
+    std::vector<FixedObstacle> obstacles_;     // Fixed obstacles of the track (ADR-0018), track order.
     // TrackObstacleNotice answers per (crew, obstacle, lap) (ADR-0018).
     std::map<std::tuple<StableId, StableId, std::int32_t>, bool> obstacleSeen_;
     SessionStatus status_{SessionStatus::ready};
