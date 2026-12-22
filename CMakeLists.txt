@@ -25,6 +25,7 @@ add_library(race_core STATIC
     src/core/validate.cpp
     src/core/actions.cpp
     src/core/injuries.cpp
+    src/core/replay.cpp
     src/core/checks.cpp
     src/core/formulas.cpp
     src/core/rules.cpp
@@ -47,6 +48,13 @@ add_library(chariot::race_policies ALIAS race_policies)
 target_link_libraries(race_policies PUBLIC chariot::race_core)
 set_target_properties(race_policies PROPERTIES CXX_EXTENSIONS OFF)
 race_warnings(race_policies)
+
+# P6 fake world: an in-memory stand-in for the world owners (tests only).
+add_library(race_world_fake STATIC src/world_fake/world.cpp)
+add_library(chariot::race_world_fake ALIAS race_world_fake)
+target_link_libraries(race_world_fake PUBLIC chariot::race_core)
+set_target_properties(race_world_fake PROPERTIES CXX_EXTENSIONS OFF)
+race_warnings(race_world_fake)
 
 if(RACE_BUILD_JSON)
     add_library(race_json STATIC adapters/race_json/src/race_json.cpp)
@@ -90,6 +98,12 @@ if(BUILD_TESTING)
     target_include_directories(race-incident-tests PRIVATE fixtures)
     race_warnings(race-incident-tests)
     add_test(NAME incidents-p5 COMMAND race-incident-tests)
+
+    add_executable(race-integration-tests tests/integration_test.cpp)
+    target_link_libraries(race-integration-tests PRIVATE chariot::race_core chariot::race_policies chariot::race_world_fake)
+    target_include_directories(race-integration-tests PRIVATE fixtures)
+    race_warnings(race-integration-tests)
+    add_test(NAME integration-p6 COMMAND race-integration-tests)
 
     if(RACE_BUILD_JSON)
         add_executable(race-json-tests tests/json_test.cpp)
@@ -139,6 +153,25 @@ if(BUILD_TESTING)
                  -DEXPECTED=2 -P ${EXPECT})
         add_test(NAME cli-unsupported COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:race-cli>;run"
                  -DEXPECTED=2 -P ${EXPECT})
+        add_test(NAME cli-resume-and-replay COMMAND ${CMAKE_COMMAND} -DCLI=$<TARGET_FILE:race-cli>
+                 -DINPUT=${FX}/lanes/oval_v4_player.json -DRULES=${FX}/rules/baseline.json
+                 -DCOMMANDS=${FX}/lanes/oval_v4_player_journal.jsonl -DSTOP=300 -DWORK=${CMAKE_CURRENT_BINARY_DIR}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_resume.cmake)
+        add_test(NAME cli-batch COMMAND race-cli batch ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json
+                 --policy utility --seeds 1..5 --out ${CMAKE_CURRENT_BINARY_DIR}/batch_summary.json)
+        add_test(NAME cli-batch-player COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;batch;${FX}/lanes/oval_v4_player.json;--policy;utility;--seeds;1..3"
+                 -DEXPECTED=1 -P ${EXPECT})
+        add_test(NAME cli-batch-bad-seeds COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;batch;${FX}/lanes/oval_v4.json;--seeds;9..1"
+                 -DEXPECTED=2 -P ${EXPECT})
+        add_test(NAME cli-stop-without-checkpoint COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;run;${FX}/lanes/oval_v4.json;--stop-at;100"
+                 -DEXPECTED=2 -P ${EXPECT})
+        add_test(NAME cli-resume-wrong-input COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;resume;${FX}/lanes/oval_v4.json;--policy;utility;--checkpoint;${CMAKE_CURRENT_BINARY_DIR}/p6_checkpoint.json"
+                 -DEXPECTED=1 -P ${EXPECT})
+        set_tests_properties(cli-resume-wrong-input PROPERTIES DEPENDS cli-resume-and-replay)
         add_test(NAME cli-bad-number COMMAND ${CMAKE_COMMAND}
                  "-DCMD=$<TARGET_FILE:race-cli>;validate;${CMAKE_CURRENT_SOURCE_DIR}/tests/data/overflow_number.json"
                  -DEXPECTED=1 -P ${EXPECT})

@@ -53,6 +53,14 @@ Do not assume all P0 open questions solved by scaffolding. Detailed action catal
 - [x] Death by a chain of factors (FatalityRisk formula, FatalOutcome check).
 - [x] DNF rules (wreck, component failure, injury, death, withdrawal) and outcome facts (injuries, deaths, equipment).
 
+## Next practical tickets (P6) — done locally 2026-12-22
+- [x] Fingerprints of input, ruleset and catalogues; policy IDs (ADR-0015).
+- [x] One journal replay for the CLI, records and resume; replay record file with its digest (`race-cli replay`).
+- [x] Checkpoint and resume by re-simulation, between ticks and inside a pause; refusals for any difference (`race-cli run --stop-at --checkpoint`, `race-cli resume`).
+- [x] Batch over seeds with a per-crew summary (`race-cli batch`); parity with single runs.
+- [x] Fake world: snapshot, reserve, commit (idempotent, conflict, stale revision, rollback), abort.
+- [ ] Workbench or thin visualizer: the visualization branch (viewer) waits for the merge; JSON5 input stays a comment-tolerant JSON stand-in.
+
 ## Next practical tickets (P2D, decision rules)
 - [ ] Owner: refine the two-crews-into-one-lane scheme (driver and horse checks, contest).
 - [ ] For each check point: list the actor parameters and coefficients; replayable rolls (ADR-0009 domains).

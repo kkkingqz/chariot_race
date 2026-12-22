@@ -23,6 +23,7 @@ public:
     UtilityPolicy() = default;
     explicit UtilityPolicy(UtilitySettings settings) : settings_(settings) {}
     [[nodiscard]] CrewIntent decide(const DecisionContext& context) const override;
+    [[nodiscard]] std::string policyId() const override;
     [[nodiscard]] const UtilitySettings& settings() const noexcept { return settings_; }
 
 private:
@@ -32,6 +33,7 @@ private:
 class GreedyPolicy final : public ICrewPolicy {
 public:
     [[nodiscard]] CrewIntent decide(const DecisionContext& context) const override;
+    [[nodiscard]] std::string policyId() const override { return "greedy/1"; }
 };
 
 } // namespace chariot::race::policies

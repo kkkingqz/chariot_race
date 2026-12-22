@@ -68,6 +68,8 @@ std::string_view toString(IssueCode code) noexcept {
         case IssueCode::invalidPlan: return "invalid_plan";
         case IssueCode::invalidRelationship: return "invalid_relationship";
         case IssueCode::invalidInjury: return "invalid_injury";
+        case IssueCode::checkpointMismatch: return "checkpoint_mismatch";
+        case IssueCode::invalidBatch: return "invalid_batch";
         case IssueCode::invalidAttribute: return "invalid_attribute";
         case IssueCode::invalidComponent: return "invalid_component";
         case IssueCode::unknownComponentType: return "unknown_component_type";

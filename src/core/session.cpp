@@ -2,6 +2,7 @@
 
 #include "chariot/race/kinematics.hpp"
 #include "chariot/race/random.hpp"
+#include "chariot/race/replay.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -1985,6 +1986,48 @@ void RaceSession::updateRaceStates() {
         update(crew.driver);
         for (const auto h : crew.horses) update(h);
     }
+}
+
+Checkpoint RaceSession::checkpoint() const {
+    Checkpoint cp;
+    cp.raceId = input_.raceId;
+    cp.inputFingerprint = fingerprint(input_);
+    cp.rulesFingerprint = fingerprint(rules_);
+    cp.catalogFingerprint = fingerprint(*catalog_);
+    cp.injuriesFingerprint = fingerprint(*injuryCatalog_);
+    cp.policyId = policy_->policyId();
+    cp.tick = tick_;
+    cp.inTick = midTick_;
+    cp.journal = journal_;
+    cp.pendingSignals = signalQueue_;
+    cp.digest = digest();
+    return cp;
+}
+
+CreateResult RaceSession::resume(RaceInput input, Ruleset rules, SessionPorts ports, const Checkpoint& cp) {
+    auto created = create(std::move(input), std::move(rules), std::move(ports));
+    if (!created.session) return created;
+    auto& s = *created.session;
+    auto mismatch = [&](const char* field, std::string message) {
+        created.issues.push_back({IssueCode::checkpointMismatch, field, std::move(message)});
+    };
+    if (cp.schemaVersion != checkpoint_schema_version) mismatch("schemaVersion", "unsupported checkpoint schema");
+    if (cp.raceId != s.input_.raceId) mismatch("raceId", "another race");
+    if (cp.inputFingerprint != fingerprint(s.input_)) mismatch("inputFingerprint", "the input differs");
+    if (cp.rulesFingerprint != fingerprint(s.rules_)) mismatch("rulesFingerprint", "the ruleset differs");
+    if (cp.catalogFingerprint != fingerprint(*s.catalog_)) mismatch("catalogFingerprint", "the action catalogue differs");
+    if (cp.injuriesFingerprint != fingerprint(*s.injuryCatalog_)) mismatch("injuriesFingerprint", "the injury catalogue differs");
+    if (cp.policyId != s.policy_->policyId()) mismatch("policyId", "the policy differs");
+    if (created.issues.empty()) {
+        const auto replay = replayJournal(s, cp.journal, ReplayStop{cp.tick, cp.inTick});
+        if (!replay.ok) mismatch("journal", "the journal does not bring the race back to the checkpoint");
+        for (const auto& signal : cp.pendingSignals)
+            if (created.issues.empty() && !s.submit(signal).accepted) mismatch("pendingSignals", "a pending signal was refused");
+        if (created.issues.empty() && s.digest() != cp.digest)
+            mismatch("digest", "the re-run state differs (another build profile, formulas or checks?)");
+    }
+    if (!created.issues.empty()) created.session.reset();
+    return created;
 }
 
 void RaceSession::journalAdd(PlayerCommand command) {

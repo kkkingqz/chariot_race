@@ -1,7 +1,7 @@
 # Race API contract (draft v0.5)
 
 ## Status and scope
-Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, validate.hpp), Ruleset (rules.hpp), the session (session.hpp: create, advance, view, events, outcome, digest) with the policy port (policy.hpp), the race checks port (checks.hpp, ADR-0010) and the behaviour formulas port (formulas.hpp, ADR-0011); P2 lane changes, contacts, loss of control, wrecks and narrow sections; P3 actors, equipment, crew capability and Stamina (ADR-0012); P4 action catalogue, utility decisions, horse reactions, race states, player commands with waiting for input, owner signals, command journal and decision trace (ADR-0013); P5 aggression (cut, press, strike), component failures, injuries from a catalogue, death by a chain of factors, DNF rules and outcome facts (ADR-0014). Not yet available: decision rules behind the checks and the catalogues, tuned formulas (simple stand-ins only), checkpoint and batch runs. The rest of this document specifies them as targets for P6.
+Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, validate.hpp), Ruleset (rules.hpp), the session (session.hpp: create, advance, view, events, outcome, digest) with the policy port (policy.hpp), the race checks port (checks.hpp, ADR-0010) and the behaviour formulas port (formulas.hpp, ADR-0011); P2 lane changes, contacts, loss of control, wrecks and narrow sections; P3 actors, equipment, crew capability and Stamina (ADR-0012); P4 action catalogue, utility decisions, horse reactions, race states, player commands with waiting for input, owner signals, command journal and decision trace (ADR-0013); P5 aggression (cut, press, strike), component failures, injuries from a catalogue, death by a chain of factors, DNF rules and outcome facts (ADR-0014); P6 journal replay, checkpoint and resume by re-simulation, batch runs over seeds and a fake world adapter (ADR-0015). Not yet available: decision rules behind the checks and the catalogues, tuned formulas (simple stand-ins only), injuries carried in from the world. The sections marked target below describe the longer-term shape.
 
 ## Implemented P1 session
 - `RaceSession::create(RaceInput, Ruleset, shared_ptr<const ICrewPolicy>, shared_ptr<const IRaceChecks> = nullptr)`, or with `SessionPorts {policy, checks, formulas}` (ADR-0011), validates input and ruleset, places the start grid and returns issues instead of a session on any error. The Ruleset's ID and version must equal the input's `rulesetId`/`rulesetVersion` (`ruleset_mismatch`); a missing policy is `invalid_policy`. Issue paths use input indices, e.g. `crews[5].startRow`.
@@ -47,6 +47,12 @@ Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, valid
 - Outcome (schema 2): `actors[]` add `incapacitated`, `dead`; `injuries[]`, `deaths[]`, `equipment[]` (final conditions and the broken component); `dnfReason` for every crew that did not finish.
 - View: per actor `injuries`, `incapacitated`, `dead`.
 
+## Implemented P6 (replay, checkpoint, batch, fake world, ADR-0015)
+- `replay.hpp`: `fingerprint()` of input, ruleset, action catalogue and injury catalogue; `replayJournal(session, journal, stop?)` (signals before their tick, answers in their pause; result: ok, digest, first rejected command, unanswered crew, unused commands); `runBatch(BatchRequest{input, rules, seeds, ports factory})` and `summarize()` (per crew starts, wins, podiums, finishes, DNF by reason, mean place and finish time; totals). A batch refuses player crews (`invalid_batch`).
+- `ICrewPolicy::policyId()` names the policy and its settings; `RaceSession::checkpoint()` (race ID, fingerprints, policy ID, tick, inTick, applied journal, pending signals, digest; `checkpoint_schema_version = 1`) and `RaceSession::resume(input, rules, ports, checkpoint)`: re-runs the journal to the stop and requires the same digest; any difference gives `checkpoint_mismatch` issues and no session. Also `inTick()`, `policy()`, `rules()`, `injuryCatalog()`.
+- `race_world_fake` (outside the core): FakeWorld with snapshot, reserve, commit (idempotent by race ID; conflict, stale revision, rollback on an injected failure) and abort; see WORLD_INTEGRATION.md.
+- CLI: `run --record F`, `run --stop-at T --checkpoint F`, `resume <input> --checkpoint F [--commands]` (a full journal may be given; the part the checkpoint holds is skipped), `replay <record>`, `batch <input> --seeds A..B|a,b,c [--out]`.
+
 ## Owner answers 2026-12-22 (P3 questions)
 - A crew that gets out of the way of a slide (SlideContact: no contact) pays with speed by the DodgeSpeed formula and the driver's effort; event `dodged` (crewId: the dodger, otherCrewId: the sliding crew).
 - A horse's effort is measured against the crew's current, tired top speed (as before).
@@ -82,7 +88,7 @@ outcome() -> OutcomeOrError
 checkpoint() -> CheckpointOrError
 ```
 
-States: ready/running/waiting_for_input/completed/faulted/aborted. Starting valid input establishes state; advance bounded by integer logical ticks, must stop at unresolved input. Zero/bad budget semantics to specify. No host clocks/timing. Outcome only when completed; no partial/made-up result on fault. Checkpoint/resume later.
+States: ready/running/waiting_for_input/completed/faulted/aborted. Starting valid input establishes state; advance bounded by integer logical ticks, must stop at unresolved input. Zero/bad budget semantics to specify. No host clocks/timing. Outcome only when completed; no partial/made-up result on fault. Checkpoint/resume: implemented in P6 by re-simulation (see above).
 
 ## Command (target; P4 implements crew actions and signals, see above)
 race ID, unique command ID, actor/crew ID, decisionPoint ID and/or target tick, action kind/target, semantic mode direct driver vs owner signal. Validate actor/control authority, availability, tick/point, shape, duplication. Rejected command produces error reason, no hidden effect. Accepted action is intent/signal, not guaranteed movement success. Log accepted commands in stable order and version. Input query does not mutate state.

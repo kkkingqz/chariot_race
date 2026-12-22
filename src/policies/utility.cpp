@@ -3,6 +3,10 @@
 #include "chariot/race/actions.hpp"
 #include "chariot/race/random.hpp"
 
+#include <bit>
+#include <cstdint>
+#include <string>
+
 namespace chariot::race::policies {
 namespace {
 
@@ -30,6 +34,15 @@ CrewIntent choose(const DecisionContext& context, double tau) {
 
 CrewIntent UtilityPolicy::decide(const DecisionContext& context) const {
     return choose(context, settings_.temperature > 0.0 ? settings_.temperature : 1.0);
+}
+
+std::string UtilityPolicy::policyId() const {
+    // The temperature's bits, so that any change shows.
+    std::string id = "utility/1 tau=";
+    const auto bits = std::bit_cast<std::uint64_t>(settings_.temperature);
+    static const char* hex = "0123456789abcdef";
+    for (int i = 15; i >= 0; --i) id += hex[(bits >> (4 * i)) & 0xfu];
+    return id;
 }
 
 CrewIntent GreedyPolicy::decide(const DecisionContext& context) const { return choose(context, 0.0); }
