@@ -33,6 +33,20 @@ sealed class PresentationFrame {
   const PresentationFrame();
 }
 
+/// A fixed obstacle of the track (ADR-0018): it lies across [lanes] at
+/// [atFraction] of its section's length (the same share on every lane).
+final class TrackObstacle {
+  const TrackObstacle({
+    required this.obstacleId,
+    required this.atFraction,
+    required this.lanes,
+  });
+
+  final String obstacleId;
+  final double atFraction;
+  final List<int> lanes;
+}
+
 final class TrackSection {
   const TrackSection({
     required this.sectionId,
@@ -41,6 +55,8 @@ final class TrackSection {
     required this.laneCount,
     this.innerRadiusMeters,
     this.laneSpacingMeters,
+    this.roughness,
+    this.obstacles = const [],
   });
 
   final String sectionId;
@@ -56,6 +72,12 @@ final class TrackSection {
   /// radius of lane 0 and distance between lane centre lines.
   final double? innerRadiusMeters;
   final double? laneSpacingMeters;
+
+  /// Rough sections (ADR-0018): how rough the ground is, 0..1, when given.
+  final double? roughness;
+
+  /// Obstacle sections (ADR-0018): the obstacles lying on it, when given.
+  final List<TrackObstacle> obstacles;
 }
 
 final class TrackDefinition {

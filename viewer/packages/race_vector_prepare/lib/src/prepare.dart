@@ -166,7 +166,10 @@ final class RacePreparer {
       final start = starts[i];
       switch (section.kind) {
         case SectionKind.rough:
-          final step = 6 * _u;
+          // Rougher ground (ADR-0018) gets denser hatching: 6 units apart at
+          // roughness 0.5 (and when not given), 3 at 1, 12 near 0.
+          final roughness = section.roughness ?? 0.5;
+          final step = 6 * _u * 0.5 / math.max(0.25, roughness);
           for (
             var s = start + step / 2;
             s < start + section.lengthMeters;
@@ -317,16 +320,54 @@ final class RacePreparer {
       }
     }
 
-    // 8. Obstacles in the middle of their sections.
-    if (content.glyphs[GlyphIds.obstacle] case final obstacle?) {
-      for (var i = 0; i < begin.track.sections.length; i++) {
-        final section = begin.track.sections[i];
-        if (section.kind != SectionKind.obstacle) continue;
+    // 8. Obstacles: each fixed obstacle the race gives (ADR-0018) on every
+    // lane it lies on, at its point of the section: a block across the lane
+    // with the obstacle symbol; an obstacle section without obstacles keeps
+    // one symbol in its middle.
+    final obstacleGlyph = content.glyphs[GlyphIds.obstacle];
+    for (var i = 0; i < begin.track.sections.length; i++) {
+      final section = begin.track.sections[i];
+      if (section.kind != SectionKind.obstacle) continue;
+      if (section.obstacles.isEmpty) {
+        if (obstacleGlyph == null) continue;
         final pose = layout.poseAt(
           starts[i] + section.lengthMeters / 2,
           _bandInner + _bandWidth / 2,
         );
-        ops.add(_glyph(obstacle, pose.position, pose.heading, _symbolSize));
+        ops.add(
+          _glyph(obstacleGlyph, pose.position, pose.heading, _symbolSize),
+        );
+        continue;
+      }
+      for (final fixed in section.obstacles) {
+        final s = starts[i] + fixed.atFraction * section.lengthMeters;
+        for (final lane in fixed.lanes) {
+          final lateral = lane * _laneWidth;
+          final half = _laneWidth * 0.45;
+          ops.add(
+            PreparedPath(
+              [
+                MoveTo(layout.poseAt(s - 6 * _u, lateral - half).position),
+                LineTo(layout.poseAt(s + 6 * _u, lateral - half).position),
+                LineTo(layout.poseAt(s + 6 * _u, lateral + half).position),
+                LineTo(layout.poseAt(s - 6 * _u, lateral + half).position),
+                const ClosePath(),
+              ],
+              fill: _theme['glyph.obstacle'],
+              stroke: Stroke(_theme['glyph.obstacleEdge'], 0.8 * _u),
+            ),
+          );
+          if (obstacleGlyph == null) continue;
+          final pose = layout.poseAt(s, lateral);
+          ops.add(
+            _glyph(
+              obstacleGlyph,
+              pose.position,
+              pose.heading,
+              _symbolSize * 0.8,
+            ),
+          );
+        }
       }
     }
     return ops;
@@ -343,6 +384,7 @@ final class RacePreparer {
     'dodged': 'fx.neutral',
     'control_regained': 'fx.positive',
     'crew_left_track': 'fx.neutral',
+    'obstacle_cleared': 'fx.positive',
   };
 
   static bool _isOut(CrewState state) =>

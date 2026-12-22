@@ -35,7 +35,7 @@ ctest --test-dir build --output-on-failure
 ./build/race-cli validate-demo
 ./build/race-cli run fixtures/lanes/oval_v2.json --rules fixtures/rules/baseline.json \
     --script fixtures/lanes/oval_script.json --events events.jsonl
-./build/race-cli present fixtures/lanes/oval_v4.json --policy utility --scope debug --out race.jsonl
+./build/race-cli present fixtures/lanes/oval_v5.json --policy utility --scope debug --out race.jsonl
 ./build/race-cli present-demo --out demo.jsonl
 ./build/race-cli present-demo --pace 1     # в темпе заезда, для живого просмотра
 ```

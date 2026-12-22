@@ -43,7 +43,7 @@ path/to/race-cli present-demo --pace 1 | race_viewer --stdin
 Настоящий заезд вживую (этап V6):
 
 ```sh
-race_viewer --run path/to/race-cli present fixtures/lanes/oval_v4.json --policy utility --scope debug --pace 1
+race_viewer --run path/to/race-cli present fixtures/lanes/oval_v5.json --policy utility --scope debug --pace 1
 ```
 
 Повороты рисуются по радиусу дорожки 0 из потока, дорожки — как средние линии с шагом из потока, дорожки, которые секция закрывает, закрашены; у перестраивающегося экипажа пунктир показывает, куда он идёт. Панель отладки показывает по каждому экипажу дорожку, скорость и её предел, силы ведущего, последнее действие и флаги (заблокирован, потерял управление и т. п.).
@@ -60,7 +60,7 @@ tools/build_appimage.sh --version 0.1.0    # своя метка версии в
 ```sh
 ./RaceViewer-*.AppImage                   # встроенная запись
 ./RaceViewer-*.AppImage race.jsonl        # свой поток
-./RaceViewer-*.AppImage --live [pace]     # настоящий заезд вживую: встроенный race-cli на oval_v4
+./RaceViewer-*.AppImage --live [pace]     # настоящий заезд вживую: встроенный race-cli на oval_v5 (трасса с неровным участком и препятствием)
 ./RaceViewer-*.AppImage race-cli --help   # сам race-cli, без окна
 ```
 

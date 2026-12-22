@@ -2,7 +2,7 @@
 # AppImage entry point.
 #   RaceViewer.AppImage                      bundled demo recording
 #   RaceViewer.AppImage race.jsonl           a recorded stream
-#   RaceViewer.AppImage --live [pace]        live race: bundled race-cli on fixtures/lanes/oval_v4.json
+#   RaceViewer.AppImage --live [pace]        live race: bundled race-cli on fixtures/lanes/oval_v5.json
 #   RaceViewer.AppImage race-cli <args...>   the bundled race-cli itself, no window
 #   RaceViewer.AppImage --run race-cli ...   any race_viewer arguments; race-cli is on PATH
 set -eu
@@ -21,7 +21,7 @@ race-cli)
     # Relative paths keep the window title short; race-cli is found on PATH.
     cd "$DATA"
     exec "$APPDIR/usr/lib/race_viewer/race_viewer" --run race-cli present \
-        fixtures/lanes/oval_v4.json --rules fixtures/rules/baseline.json \
+        fixtures/lanes/oval_v5.json --rules fixtures/rules/baseline.json \
         --policy utility --scope debug --pace "$pace"
     ;;
 esac

@@ -193,4 +193,95 @@ void main() {
       base,
     );
   });
+
+  // G1 (ADR-0018): fixed obstacles on their lanes, denser hatching for
+  // rougher ground.
+  PresentationBegin surfaces({
+    double roughness = 0.5,
+    List<TrackObstacle> obstacles = const [],
+  }) => PresentationBegin(
+    raceId: 'r',
+    scope: Scope.public,
+    tickDurationUs: 100000,
+    track: TrackDefinition(
+      trackId: 't',
+      laps: 1,
+      laneCount: 4,
+      sections: [
+        TrackSection(
+          sectionId: 'rough',
+          kind: SectionKind.rough,
+          lengthMeters: 100,
+          laneCount: 4,
+          roughness: roughness,
+        ),
+        TrackSection(
+          sectionId: 'log',
+          kind: SectionKind.obstacle,
+          lengthMeters: 60,
+          laneCount: 4,
+          obstacles: obstacles,
+        ),
+        const TrackSection(
+          sectionId: 'turn',
+          kind: SectionKind.turn,
+          lengthMeters: 94.25,
+          laneCount: 4,
+          innerRadiusMeters: 30,
+          laneSpacingMeters: 1.5,
+        ),
+      ],
+    ),
+    crews: const [
+      CrewBegin(
+        crewId: 'c1',
+        driverId: 'd',
+        horseIds: ['h'],
+        startLane: 0,
+        controlMode: ControlMode.automatic,
+      ),
+    ],
+  );
+
+  test('a fixed obstacle is drawn on each lane it lies on', () {
+    int blocks(PresentationBegin b) {
+      final theme = const VectorContent().theme;
+      return RacePreparer(b, const VectorContent()).staticOps
+          .whereType<PreparedPath>()
+          .where((p) => p.fill == theme['glyph.obstacle'])
+          .length;
+    }
+
+    expect(blocks(surfaces()), 0);
+    final two = surfaces(
+      obstacles: const [
+        TrackObstacle(obstacleId: 'o', atFraction: 0.5, lanes: [0, 1]),
+      ],
+    );
+    expect(blocks(two), 2);
+    // The block on lane 1 sits one lane out from the block on lane 0, at
+    // half the section.
+    final preparer = RacePreparer(two, const VectorContent());
+    final start = preparer.layout.sectionStarts[1];
+    final lane0 = preparer.layout.poseAt(start + 30, 0).position;
+    final lane1 = preparer.layout.poseAt(start + 30, 1.5).position;
+    expect(distance(lane0, lane1), closeTo(1.5, 1e-9));
+  });
+
+  test('rougher ground is hatched more densely', () {
+    int hatches(double roughness) {
+      final theme = const VectorContent().theme;
+      return RacePreparer(surfaces(roughness: roughness), const VectorContent())
+          .staticOps
+          .whereType<PreparedPath>()
+          .where(
+            (p) =>
+                p.fill == null && p.stroke?.color == theme['arena.sand.hatch'],
+          )
+          .length;
+    }
+
+    expect(hatches(1.0), greaterThan(hatches(0.5)));
+    expect(hatches(0.5), greaterThan(hatches(0.25)));
+  });
 }

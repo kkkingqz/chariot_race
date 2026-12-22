@@ -1,4 +1,4 @@
-# Race API contract (draft v0.5)
+# Race API contract (draft v0.6)
 
 ## Status and scope
 Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, validate.hpp), Ruleset (rules.hpp), the session (session.hpp: create, advance, view, events, outcome, digest) with the policy port (policy.hpp), the race checks port (checks.hpp, ADR-0010) and the behaviour formulas port (formulas.hpp, ADR-0011); P2 lane changes, contacts, loss of control, wrecks and narrow sections; P3 actors, equipment, crew capability and Stamina (ADR-0012); P4 action catalogue, utility decisions, horse reactions, race states, player commands with waiting for input, owner signals, command journal and decision trace (ADR-0013); P5 aggression (cut, press, strike), component failures, injuries from a catalogue, death by a chain of factors, DNF rules and outcome facts (ADR-0014); P6 journal replay, checkpoint and resume by re-simulation, batch runs over seeds and a fake world adapter (ADR-0015). Not yet available: decision rules behind the checks and the catalogues, tuned formulas (simple stand-ins only), injuries carried in from the world. The sections marked target below describe the longer-term shape.
@@ -20,6 +20,11 @@ Implemented: typed inputs schema 1, 2 and 3 and validation (contracts.hpp, valid
 - At the finish a lane change or loss of control in progress simply ends, without an event.
 - Narrow sections: a lane closed ahead is braked for (stop and wait for a gap) once NarrowingApproach says the driver reacts in time; a crew that enters a closed lane, also by a slide or a change, wrecks (reason `narrow`).
 - View adds `targetLane`, `laneChangeProgress`, `driftLane`, `controlLost`, `wreck`.
+
+## Implemented G1 (section surfaces, ADR-0018)
+- Input schema 5: rough sections may carry `roughness` (0..1), obstacle sections carry `obstacles` (`obstacleId`, `atFraction`, `lanes`). Validation code `invalid_surface`.
+- Rough ground: a RoughSpeed limit braked for in advance; on entry the RoughGround check (with the RoughShock formula's jolt) may cost control (`control_lost` reason `rough`).
+- Fixed obstacles: TrackObstacleNotice once per crew, obstacle and lap within `obstacleLookaheadMeters`; a crew that noticed brakes to the ObstacleApproachSpeed formula's speed and its policy sees a hazard; at the obstacle the ObstacleCrossing check gives `obstacle_cleared` (ObstacleClearSpeed) or a `contact` reason `obstacle` with `obstacleId` and no `otherCrewId` (ObstacleImpact severity, usual consequences). Event schema 6.
 
 ## Implemented P3 (actors and performance, ADR-0012)
 - Schema 3 input: character attributes (strength, agility, endurance, temperament, intelligence, pride, will; 1..6; a missing one is 3), skills (ID -> 1..6; a missing skill counts as 3), traits; component types (frame, running_gear, harness) with known named parameters (CONTENT.md). Earlier schemas run with average actors and baseline equipment.

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:race_prepared_frame/race_prepared_frame.dart';
+import 'package:race_presentation_protocol/race_presentation_protocol.dart';
 import 'package:race_vector_prepare/race_vector_prepare.dart';
 import 'package:race_viewer/painter/prepared_frame_painter.dart';
 import 'package:race_viewer/painter/view_camera.dart';
@@ -155,6 +156,26 @@ void main() {
         zoom: zoom,
       );
       await paint(tester, 'race_light_lane_change', frame, camera);
+    });
+
+    // G1 (ADR-0018): the log across lanes 0 and 1 and the rough ground before it.
+    testWidgets('section surfaces, zoomed in', (tester) async {
+      final preparer = RacePreparer(race.begin!, VectorContent(glyphs: glyphs));
+      final sections = race.begin!.track.sections;
+      final log = sections.indexWhere((s) => s.kind == SectionKind.obstacle);
+      final frame = preparer.prepare(race.snapshots.first);
+      final at = preparer.layout
+          .poseAt(
+            preparer.layout.sectionStarts[log] + sections[log].lengthMeters / 2,
+            0.75,
+          )
+          .position;
+      const zoom = 12.0;
+      final camera = ViewCamera(
+        origin: Offset(at.x, at.y) - size.center(Offset.zero) / zoom,
+        zoom: zoom,
+      );
+      await paint(tester, 'race_light_surfaces', frame, camera);
     });
   });
 }

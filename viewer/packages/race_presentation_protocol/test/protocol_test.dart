@@ -280,4 +280,55 @@ void main() {
       expect(recording.snapshots, hasLength(1));
     });
   });
+
+  group('section surfaces (ADR-0018)', () {
+    String begin(String sectionExtra) =>
+        '{"kind":"begin","protocol":"race-presentation","schemaVersion":1,'
+        '"raceId":"r","tickDurationUs":100000,"track":{"trackId":"t","laps":1,'
+        '"sections":[{"sectionId":"s1","kind":"obstacle","lengthMeters":100,"laneCount":2$sectionExtra}]},'
+        '"crews":[{"crewId":"a","driverId":"d","horseIds":["h"],"startLane":0,'
+        '"controlMode":"automatic"}]}';
+
+    test('roughness and obstacles are read', () {
+      final reader = PresentationStreamReader();
+      reader.readLine(
+        begin(
+          ',"roughness":0.4,"obstacles":[{"obstacleId":"log","atFraction":0.25,"lanes":[0,1]}]',
+        ),
+      );
+      final section = reader.begin!.track.sections.single;
+      expect(section.roughness, 0.4);
+      expect(section.obstacles.single.obstacleId, 'log');
+      expect(section.obstacles.single.atFraction, 0.25);
+      expect(section.obstacles.single.lanes, [0, 1]);
+    });
+
+    test('older streams have no surfaces', () {
+      final reader = PresentationStreamReader();
+      reader.readLine(begin(''));
+      final section = reader.begin!.track.sections.single;
+      expect(section.roughness, isNull);
+      expect(section.obstacles, isEmpty);
+    });
+
+    test('bad surfaces are refused', () {
+      for (final extra in [
+        ',"roughness":1.5',
+        ',"roughness":0',
+        ',"obstacles":[{"obstacleId":"o","atFraction":2,"lanes":[0]}]',
+        ',"obstacles":[{"obstacleId":"o","atFraction":0.5,"lanes":[2]}]',
+        ',"obstacles":[{"obstacleId":"o","atFraction":0.5,"lanes":[0,0]}]',
+        ',"obstacles":[{"obstacleId":"o","atFraction":0.5,"lanes":[]}]',
+        ',"obstacles":[{"obstacleId":"o","atFraction":0.5,"lanes":[-1]}]',
+        ',"obstacles":[{"obstacleId":"o","atFraction":0.5,"lanes":[0]},'
+            '{"obstacleId":"o","atFraction":0.6,"lanes":[1]}]',
+      ]) {
+        expect(
+          errorOf([begin(extra)]),
+          ProtocolErrorCode.invalidFrame,
+          reason: extra,
+        );
+      }
+    });
+  });
 }

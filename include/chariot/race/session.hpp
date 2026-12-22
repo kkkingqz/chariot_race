@@ -30,7 +30,7 @@
 namespace chariot::race {
 
 inline constexpr std::uint32_t outcome_schema_version = 3;  // 2: injuries, deaths, components (P5); 3: result (race stopped by a crash).
-inline constexpr std::uint32_t event_schema_version = 5;    // 2: decisions (P4); 3: aggression and harm (P5); 4: horse initiative, riderless crews; 5: race_stopped.
+inline constexpr std::uint32_t event_schema_version = 6;    // 2: decisions (P4); 3: aggression and harm (P5); 4: horse initiative, riderless crews; 5: race_stopped; 6: obstacle_cleared, obstacleId, control_lost reason rough (ADR-0018).
 
 enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, completed, faulted, aborted };
 enum class CrewStatus : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
@@ -60,7 +60,7 @@ struct RaceEvent {
     StableId sectionId;             // section_entered only.
     std::int32_t lap{};             // Completed laps after the fact.
     std::optional<std::uint32_t> lane;  // lane_change_*: the target lane; control_lost, crew_wrecked: the lane slid into; control_regained: the lane it is in now.
-    // lane_change_failed: no_lane, lane_closed, no_room, failed, yielded, braked, lost_merge, contact.
+    // lane_change_failed: no_lane, lane_closed, no_room, failed, yielded, braked, lost_merge, contact, rough (ADR-0018).
     // contact: side, rear, merge, obstacle. crew_wrecked: control, narrow.
     // decision_taken: the driver's action ID. horse_refused: the refused change
     // (inward, outward). horse_panicked: empty. aggression: cut, press, strike,

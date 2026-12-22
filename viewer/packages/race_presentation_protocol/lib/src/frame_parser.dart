@@ -102,6 +102,7 @@ PresentationBegin _parseBegin(_Fields frame) {
   }
   final track = frame.object('track');
   final sectionIds = <String>{};
+  final obstacleIds = <String>{};
   final sections = track.objects('sections', (section) {
     final laneCount = section.integer('laneCount');
     if (laneCount < 1 || laneCount > 32) {
@@ -119,6 +120,40 @@ PresentationBegin _parseBegin(_Fields frame) {
       return value > 0 ? value : section.fail(key, 'must be positive');
     }
 
+    double? roughness;
+    if (section.present('roughness')) {
+      final value = section.number('roughness');
+      roughness = value > 0 && value <= 1
+          ? value
+          : section.fail('roughness', 'must be in (0, 1]');
+    }
+    final obstacles = section.present('obstacles')
+        ? section.objects('obstacles', (obstacle) {
+            final obstacleId = obstacle.id('obstacleId');
+            if (!obstacleIds.add(obstacleId)) {
+              obstacle.fail('obstacleId', 'duplicate obstacle');
+            }
+            final at = obstacle.number('atFraction');
+            if (at < 0 || at > 1) obstacle.fail('atFraction', 'must be 0..1');
+            final lanes = obstacle.integers('lanes');
+            if (lanes.isEmpty) {
+              obstacle.fail('lanes', 'needs at least one lane');
+            }
+            if (lanes.toSet().length != lanes.length) {
+              obstacle.fail('lanes', 'lanes must not repeat');
+            }
+            for (final lane in lanes) {
+              if (lane >= laneCount) {
+                obstacle.fail('lanes', 'must be open lanes of the section');
+              }
+            }
+            return TrackObstacle(
+              obstacleId: obstacleId,
+              atFraction: at,
+              lanes: lanes,
+            );
+          })
+        : const <TrackObstacle>[];
     return TrackSection(
       sectionId: sectionId,
       kind: section.enumValue('kind', _sectionKinds),
@@ -126,6 +161,8 @@ PresentationBegin _parseBegin(_Fields frame) {
       laneCount: laneCount,
       innerRadiusMeters: positive('innerRadiusMeters'),
       laneSpacingMeters: positive('laneSpacingMeters'),
+      roughness: roughness,
+      obstacles: obstacles,
     );
   });
   final trackLanes = track.present('laneCount')
@@ -384,6 +421,23 @@ final class _Fields {
         switch (value[i]) {
           final String text when text.isNotEmpty => text,
           _ => fail('$key[$i]', 'must be a non-empty string'),
+        },
+    ]);
+  }
+
+  List<int> integers(String key) {
+    final value = _required(key);
+    if (value is! List<Object?>) fail(key, 'must be an array');
+    return List.unmodifiable([
+      for (var i = 0; i < value.length; i++)
+        switch (value[i]) {
+          final int whole when whole >= 0 && whole <= maxExactInteger => whole,
+          final double real
+              when real.isFinite &&
+                  real >= 0 &&
+                  real == real.truncateToDouble() =>
+            real.toInt(),
+          _ => fail('$key[$i]', 'must be a non-negative integer'),
         },
     ]);
   }

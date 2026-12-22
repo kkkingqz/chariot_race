@@ -271,7 +271,7 @@ if(BUILD_TESTING)
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_demo_closed_reader.cmake)
         endif()
         # Stage V6: a real race shown as race-presentation/1.
-        set(PRESENT_ARGS present;${FX}/lanes/oval_v4.json;--rules;${FX}/rules/baseline.json;--policy;utility;--scope;debug;--every;5)
+        set(PRESENT_ARGS present;${FX}/lanes/oval_v5.json;--rules;${FX}/rules/baseline.json;--policy;utility;--scope;debug;--every;5)
         # The race core keeps its own float settings (ADR-0009), so the golden
         # is pinned to the platform it was made on: Linux x86_64.
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
