@@ -2,7 +2,7 @@
 """Records race-session/1 transcripts for the game window's tests (G4).
 
 Runs `race-cli serve` on the default roster and starts the quick setup the
-window picks (game/quick_setup.dart, seed 1). Two scenarios:
+window picks without asking (game/race_choice.dart RaceChoice.initial, seed 1). Two scenarios:
 - short: step 10, answer the decision with the best-rated action, step 10
   twice more;
 - full: "До решения" (steps of 50 until a decision) and the best-rated
@@ -30,8 +30,10 @@ def quick_setup(roster, seed=1):
     crews = min(len(roster["drivers"]), len(roster["horses"]) // per, len(roster["chariots"]),
                 race_type.get("maxCrews", 6), 6)
     track = roster["tracks"][0]
+    def strip(value, prefix):
+        return value[len(prefix):] if value.startswith(prefix) else value
     setup = {"kind": "race-setup", "schemaVersion": 1,
-             "raceId": f"race.quick.{race_type['raceTypeId']}.{track['trackId']}",
+             "raceId": f"race.{strip(race_type['raceTypeId'], 'race.')}.{strip(track['trackId'], 'track.')}",
              "raceTypeId": race_type["raceTypeId"], "trackId": track["trackId"], "seed": seed, "crews": []}
     for i in range(crews):
         driver = roster["drivers"][i]["characterId"]

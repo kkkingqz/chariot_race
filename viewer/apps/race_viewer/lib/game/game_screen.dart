@@ -12,7 +12,9 @@ import '../painter/view_camera.dart';
 import '../player/player_controller.dart';
 import 'crew_panels.dart';
 import 'game_texts.dart';
+import 'prestart_panel.dart';
 import 'quick_setup.dart';
+import 'race_choice.dart';
 
 /// Chooses the setup of the next race from the roster; null: none possible.
 typedef ChooseSetup = Map<String, Object?>? Function(
@@ -37,7 +39,11 @@ class GameScreen extends StatefulWidget {
     this.chooseSetup,
     this.hostExit,
     this.initialSpeed = 1,
+    this.initialSeed,
   });
+
+  /// The seed the pre-start window offers first; null: one from the clock.
+  final int? initialSeed;
 
   /// Playback speed at the start (× race time).
   final double initialSpeed;
@@ -46,7 +52,8 @@ class GameScreen extends StatefulWidget {
   final GlyphCatalog glyphs;
   final ValueNotifier<bool> darkMode;
 
-  /// Picks each race's setup; [quickSetup] until the pre-start window (G5).
+  /// Picks each race's setup without asking (tests, `--game --quick`); null:
+  /// the player chooses in the pre-start window (G5).
   final ChooseSetup? chooseSetup;
   final Future<int>? hostExit;
 
@@ -83,6 +90,13 @@ class GameScreenState extends State<GameScreen>
   final _sessionLog = <LogLine>[];
   Map<String, String> _chariots = const {};
   String _raceTitle = '';
+
+  /// The pre-start window is up (G5).
+  bool _choosing = false;
+  RaceChoice? _lastChoice;
+
+  /// Why the host refused the last start.
+  String? _startProblem;
   int _races = 0;
   int? _stepTicks;
   bool _runToDecision = false;
@@ -130,7 +144,13 @@ class GameScreenState extends State<GameScreen>
   void _sessionChanged() {
     if (!mounted) return;
     final status = _session.status;
-    if (status == GameStatus.idle && _races == 0) _startRace();
+    if (status == GameStatus.idle && _races == 0 && !_choosing) {
+      if (widget.chooseSetup != null) {
+        _startRace();
+      } else if (_session.roster != null) {
+        _choosing = true;
+      }
+    }
     _ensurePlayer();
     if (status != GameStatus.busy && status != GameStatus.ready) {
       _runToDecision = false;
@@ -188,6 +208,21 @@ class GameScreenState extends State<GameScreen>
           seed: DateTime.now().millisecondsSinceEpoch % 1000000,
         );
     final setup = choose(roster, _races);
+    _startWith(roster, setup);
+  }
+
+  /// Starts the race of the pre-start window's choice.
+  void _startChoice(RaceChoice choice) {
+    final roster = _session.roster;
+    if (roster == null || _session.status == GameStatus.busy) return;
+    _races++;
+    _lastChoice = choice;
+    _startProblem = null;
+    setState(() => _choosing = false);
+    _startWith(roster, choice.toSetup());
+  }
+
+  void _startWith(RosterSummary roster, Map<String, Object?>? setup) {
     if (setup == null) {
       _sessionLog.add(
         const LogLine(
@@ -290,6 +325,11 @@ class GameScreenState extends State<GameScreen>
         _sessionLog.add(
           LogLine(_shownTick, GameTexts.rejection(message), important: true),
         );
+        // A refused start goes back to the choice, with why.
+        if (message.cmd == 'start' && widget.chooseSetup == null) {
+          _startProblem = GameTexts.rejection(message);
+          _choosing = true;
+        }
       case SessionOutcome():
         // The outcome comes before the last pause: its tick is the race's end.
         final ticks = message.outcome['ticks'];
@@ -426,7 +466,46 @@ class GameScreenState extends State<GameScreen>
 
   void _newRace() {
     if (_session.status != GameStatus.finished) return;
-    _startRace();
+    if (widget.chooseSetup != null) {
+      _startRace();
+    } else {
+      setState(() => _choosing = true);
+    }
+  }
+
+  /// Back to the pre-start window in the middle of a race: starting another
+  /// race there ends this one, so ask first.
+  Future<void> _chooseAgain() async {
+    final open =
+        _session.status == GameStatus.ready ||
+        _session.status == GameStatus.deciding ||
+        _session.status == GameStatus.busy;
+    if (open) {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Выбрать другой заезд?'),
+          content: const Text(
+            'Если начать новый заезд, этот закончится. Пока вы выбираете, к нему можно вернуться.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('К выбору'),
+            ),
+          ],
+        ),
+      );
+      if (sure != true || !mounted) return;
+    }
+    setState(() {
+      _runToDecision = false;
+      _choosing = true;
+    });
   }
 
   void _toggleTheme() {
@@ -453,7 +532,7 @@ class GameScreenState extends State<GameScreen>
       focusNode: _keys,
       autofocus: true,
       onKeyEvent: (node, event) {
-        if (event is! KeyDownEvent || !node.hasPrimaryFocus) {
+        if (event is! KeyDownEvent || !node.hasPrimaryFocus || _choosing) {
           return KeyEventResult.ignored;
         }
         final key = event.logicalKey;
@@ -476,12 +555,28 @@ class GameScreenState extends State<GameScreen>
         appBar: AppBar(
           toolbarHeight: 44,
           title: Text(
-            player == null
+            _choosing
+                ? 'Гонка колесниц · выбор заезда'
+                : player == null
                 ? 'Гонка колесниц'
                 : 'Гонка колесниц · ${_raceTitle.isEmpty ? player.begin.raceId : _raceTitle}',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           actions: [
+            if (_choosing && player != null)
+              TextButton.icon(
+                key: const Key('back-to-race'),
+                onPressed: () => setState(() => _choosing = false),
+                icon: const Icon(Icons.arrow_back),
+                label: const Text('Вернуться к заезду'),
+              ),
+            if (!_choosing && player != null && widget.chooseSetup == null)
+              TextButton.icon(
+                key: const Key('choose-race'),
+                onPressed: _chooseAgain,
+                icon: const Icon(Icons.tune),
+                label: const Text('Выбор заезда'),
+              ),
             IconButton(
               tooltip: _dark ? 'Светлая тема' : 'Тёмная тема',
               icon: Icon(_dark ? Icons.light_mode : Icons.dark_mode),
@@ -489,7 +584,21 @@ class GameScreenState extends State<GameScreen>
             ),
           ],
         ),
-        body: player == null || names == null
+        body: _choosing && _session.roster != null
+            ? PreStartPanel(
+                key: ValueKey(_races),
+                initial:
+                    _lastChoice ??
+                    RaceChoice.initial(
+                      _session.roster!,
+                      seed:
+                          widget.initialSeed ??
+                          DateTime.now().millisecondsSinceEpoch % 1000000,
+                    ),
+                problem: _startProblem,
+                onStart: _startChoice,
+              )
+            : player == null || names == null
             ? _waiting()
             : Column(
                 children: [

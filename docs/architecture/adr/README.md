@@ -22,5 +22,6 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0019 Roster and race setup](0019-roster-and-race-setup.md)
 - [0020 Game session channel (race-session/1)](0020-game-session-channel.md)
 - [0021 Game window and player scope](0021-game-window.md)
+- [0022 Pre-start window](0022-pre-start-window.md)
 - [Template](template.md)
 

@@ -11,14 +11,16 @@ import 'package:race_vector_prepare/race_vector_prepare.dart';
 import 'app.dart';
 import 'content/asset_content.dart';
 import 'game/game_app.dart';
+import 'game/quick_setup.dart';
 
 /// race_viewer                         bundled demo race (oval_race.jsonl)
 /// race_viewer `stream.jsonl`          a recorded stream
 /// race_viewer --stdin                 live: frames from standard input
 /// race_viewer --run `host` `args...`  live: starts the host, reads its stdout
-/// race_viewer --game `host` `args...` the game window (G4): starts a game host
-///                                     (`race-cli serve <roster> ...`) and plays
-///                                     a race against it (race-session/1)
+/// race_viewer --game `host` `args...` the game window (G4, G5): starts a game
+///                                     host (`race-cli serve <roster> ...`); the
+///                                     race is chosen in the pre-start window
+/// race_viewer --game --quick ...      the same, the race chosen without asking
 ///
 /// The viewer only reads and draws. Closing it stops reading; the host keeps
 /// its race (ADR-0005, ADR-0006). A source that cannot be opened is shown as
@@ -63,7 +65,7 @@ final class ViewerSource {
 }
 
 const usage =
-    'race_viewer [stream.jsonl | --stdin | --run <host> [args...] | --game <host> [args...]]';
+    'race_viewer [stream.jsonl | --stdin | --run <host> [args...] | --game [--quick] <host> [args...]]';
 
 /// Starts the game host and returns the game window, or a window that says
 /// why the host could not start.
@@ -74,6 +76,8 @@ Future<Widget> openGame(List<String> args, GlyphCatalog glyphs) async {
     sourceProblem: text,
     glyphs: glyphs,
   );
+  final quick = args.isNotEmpty && args.first == '--quick';
+  if (quick) args = args.sublist(1);
   if (args.isEmpty) return failed('Не указан хост игры. $usage');
   final Process process;
   try {
@@ -88,7 +92,17 @@ Future<Widget> openGame(List<String> args, GlyphCatalog glyphs) async {
     output: process.stdout,
     send: process.stdin.writeln,
   );
-  return GameApp(session: session, glyphs: glyphs, hostExit: process.exitCode);
+  return GameApp(
+    session: session,
+    glyphs: glyphs,
+    hostExit: process.exitCode,
+    chooseSetup: quick
+        ? (roster, race) => quickSetup(
+            roster,
+            seed: DateTime.now().millisecondsSinceEpoch % 1000000,
+          )
+        : null,
+  );
 }
 
 /// Memory a live recording may take before its oldest frames are let go

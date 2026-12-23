@@ -3,8 +3,9 @@
 #   RaceViewer.AppImage                      bundled demo recording
 #   RaceViewer.AppImage race.jsonl           a recorded stream
 #   RaceViewer.AppImage --live [pace]        live race: bundled race-cli on fixtures/lanes/oval_v5.json
-#   RaceViewer.AppImage --game               the game window: a race against the bundled race-cli serve
-#                                            on fixtures/roster/default_roster.json5
+#   RaceViewer.AppImage --game [--quick]     the game: the pre-start window, then a race against the
+#                                            bundled race-cli serve on fixtures/roster/default_roster.json5
+#                                            (--quick: the race chosen without asking)
 #   RaceViewer.AppImage race-cli <args...>   the bundled race-cli itself, no window
 #   RaceViewer.AppImage --run race-cli ...   any race_viewer arguments; race-cli is on PATH
 set -eu
@@ -27,8 +28,11 @@ race-cli)
         --policy utility --scope debug --pace "$pace"
     ;;
 --game)
+    quick=
+    if [ "${2:-}" = --quick ]; then quick=--quick; fi
     cd "$DATA"
-    exec "$APPDIR/usr/lib/race_viewer/race_viewer" --game race-cli serve \
+    # shellcheck disable=SC2086 # empty or one word
+    exec "$APPDIR/usr/lib/race_viewer/race_viewer" --game $quick race-cli serve \
         fixtures/roster/default_roster.json5 --rules fixtures/rules/baseline.json
     ;;
 esac

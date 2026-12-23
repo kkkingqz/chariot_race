@@ -13,6 +13,7 @@ class GameApp extends StatelessWidget {
     this.chooseSetup,
     this.hostExit,
     this.initialSpeed = 1,
+    this.initialSeed,
     ValueNotifier<bool>? darkMode,
   }) : darkMode = darkMode ?? ValueNotifier<bool>(false);
 
@@ -21,6 +22,7 @@ class GameApp extends StatelessWidget {
   final ChooseSetup? chooseSetup;
   final Future<int>? hostExit;
   final double initialSpeed;
+  final int? initialSeed;
   final ValueNotifier<bool> darkMode;
 
   @override
@@ -46,6 +48,7 @@ class GameApp extends StatelessWidget {
         chooseSetup: chooseSetup,
         hostExit: hostExit,
         initialSpeed: initialSpeed,
+        initialSeed: initialSeed,
       ),
     ),
   );
