@@ -38,6 +38,8 @@ def main():
             policy_objects.append(obj)
         world = out / "world_fake.o"
         run(CXX + FLAGS + ["-c", ROOT / "src/world_fake/world.cpp", "-o", world])
+        roster = out / "roster.o"
+        run(CXX + FLAGS + ["-c", ROOT / "src/roster/roster.cpp", "-o", roster])
         adapter = out / "race_json.o"
         json_flags = ["-I", ROOT / "adapters/race_json/include", "-isystem", ROOT / "third_party"]
         run(CXX + FLAGS + json_flags + ["-c", ROOT / "adapters/race_json/src/race_json.cpp", "-o", adapter])
@@ -57,14 +59,16 @@ def main():
         run(CXX + FLAGS + fixtures + [ROOT / "tests/integration_test.cpp", world, *objects, *policy_objects,
             "-o", out / "integration"])
         run(CXX + FLAGS + fixtures + json_flags + [f"-DCHARIOT_SOURCE_DIR=\"{ROOT}\"", ROOT / "tests/json_test.cpp",
-            adapter, *policy_objects, *objects, "-o", out / "json"])
+            adapter, roster, *policy_objects, *objects, "-o", out / "json"])
+        run(CXX + FLAGS + json_flags + [f"-DCHARIOT_SOURCE_DIR=\"{ROOT}\"", ROOT / "tests/roster_test.cpp",
+            adapter, roster, *policy_objects, *objects, "-o", out / "roster"])
         run(CXX + FLAGS + fixtures + jsonl_flags + [ROOT / "tests/presentation_test.cpp", jsonl, presentation, *objects,
             "-o", out / "presentation"])
         run(CXX + FLAGS + fixtures + jsonl_flags + [ROOT / "tests/projection_test.cpp", jsonl, presentation, projection,
             *policy_objects, *objects, "-o", out / "projection"])
-        run(CXX + FLAGS + fixtures + json_flags + jsonl_flags + [ROOT / "apps/race_cli/main.cpp", adapter, jsonl,
+        run(CXX + FLAGS + fixtures + json_flags + jsonl_flags + [ROOT / "apps/race_cli/main.cpp", adapter, roster, jsonl,
             presentation, projection, *policy_objects, *objects, "-o", out / "race-cli"])
-        for test in ("contracts", "session", "decisions", "incidents", "surfaces", "integration", "json", "presentation", "projection"):
+        for test in ("contracts", "session", "decisions", "incidents", "surfaces", "integration", "json", "roster", "presentation", "projection"):
             run([out / test])
         cli = out / "race-cli"
         run([cli, "--help"])

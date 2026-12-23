@@ -15,3 +15,5 @@ Synthetic inputs, not balanced racing content.
 - `presentation/scripted_demo.hpp` + `presentation/scripted_demo.jsonl` — a hand-scripted race-presentation/1 stream (speeds and lateral moves written by hand; no rules, decisions or physics) and its golden output, refreshed with `race-cli present-demo --out fixtures/presentation/scripted_demo.jsonl` after an intended change.
 
 New fixtures should state the intended scenario and assumptions.
+- `roster/default_roster.json5` — тестовый состав по умолчанию (G2, ADR-0019): 8 возниц, 24 лошади с именами, 8 колесниц, большой овал с неровным участком и бревном, малый овал с сужением, три типа гонки (1, 2, 4 лошади). Характеристики случайные, не баланс.
+- `roster/default_setup.json5` — тестовый выбор заезда: биги на большом овале, шесть экипажей, первым правит игрок; `race-cli build` собирает из них вход заезда.

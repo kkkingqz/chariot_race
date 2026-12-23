@@ -1,0 +1,25 @@
+# ADR 0019 — Roster and race setup
+Status: accepted-for-prototype
+Date: 2026-12-23
+
+## Context and evidence
+Owner, 2026-12-22 (game UI task): "before the start, a window to choose who takes part and the race type"; asked where participants come from: "from a file; for now create a default test file". Stage G2 of the plan agreed the same day (G1 surfaces, G2 roster file, G3 two-way channel, G4 race window, G5 pre-start window); race type = the GDD §19 category (1, 2 or 4 horses).
+The race core takes one immutable RaceInput (RACE_API.md); the world of the school that would own characters and equipment does not exist yet (WORLD_INTEGRATION.md).
+
+## Decision
+- **New library `race_roster`** (include/chariot/race_roster, src/roster), depending on race_core only. It is a stand-in for the world: the race still sees only RaceInput.
+- **Roster** (document kind `race-roster`, schema 1): `rosterId`; `drivers` and `horses` (the race's character fields plus a display `name`; the role comes from the list, so there is no `role` field); `chariots` (`chariotId`, `name`, frame, running gear and harness type IDs); `componentTypes` (as in RaceInput); `tracks` (a TrackDefinition with a `name`; its `laps` is the default); `raceTypes` (`raceTypeId`, `name`, `category` 1/2/4, optional `laps`, optional `maxCrews`); `relationships` (as in RaceInput). `validateRoster` checks IDs (characters unique across both lists), references and kinds of component types, character values, relationships, and every track with the race's own track rules (input schema 5, so surfaces are allowed).
+- **Race setup** (document kind `race-setup`, schema 1): `raceId`, `raceTypeId`, `trackId`, optional `laps`, `seed`, optional `tickDurationUs` (100000), optional `maxTicks` (0: worked out), optional `rulesetId`/`rulesetVersion` (baseline, 1), and `crews` (optional `crewId`, `driverId`, `horseIds`, `chariotId`, optional `controlMode` (automatic), optional `plan`, optional `startLane` + `startRow` together).
+- **buildRaceInput(roster, setup)** gives an input of schema 5: the race type's category, the chosen track; laps from the setup, else the race type, else the track; the crews in setup order with crew ID `crew.` + the driver ID without a leading `driver.` when none is given; characters per crew (driver, then horses); only the component types and relationships the race uses; crews without a slot fill the free grid slots in order (lanes inward to outward, then the next row back); maxTicks when not given = ten times the ticks the distance takes at 3 m/s on the outermost lane, at least 600. Refusals: unknown race type, track, driver, horse, chariot; wrong horse count for the category; a driver, horse or chariot in two crews; a crew ID twice; a start slot with only one of lane and row, or a lane the track does not have; more crews than the race type allows; no crews; then everything race::validateInput refuses (code `invalid_input` with the race's own issue).
+- **JSON adapter**: `parseRoster`, `parseRaceSetup`, `writeRaceSetup` (JSON5 allowed, unknown fields refused, as for every other file). Section, character, component type and relationship readers are now shared by race inputs and rosters.
+- **CLI**: `race-cli roster <roster>` checks a roster and lists its tracks and race types; `race-cli build <roster> <setup> [--out input.json]` writes the built race input.
+- **Default files**: fixtures/roster/default_roster.json5 (8 drivers, 24 horses with names, 8 chariots, 6 component types, the big oval with rough ground and a log and a small oval with a narrowing, singles / bigas / quadrigas, a few relationships; random attributes, not balance) and fixtures/roster/default_setup.json5 (bigas on the big oval, six crews, the first driven by the player).
+
+## Alternatives
+Putting names into RaceInput: the race does not need them, and the presentation can take them from the roster when the window shows the race (G3/G4). A separate "pick list" file per crew: one setup document is what the pre-start window (G5) will write. Validating tracks with their own code in the roster: reusing the race's validation keeps one set of track rules.
+
+## Contract/version impact
+New library and documents; RaceInput and the race core are unchanged. The JSON adapter now links race_roster.
+
+## Verification
+tests/roster_test.cpp (default roster valid and complete, names and roles; default setup builds and passes race validation, category, track, default laps, crew order and IDs, grid filling, characters, only used component types and relationships, tick guard; the built race runs to completion with the utility policy; every race type builds on every track; laps precedence, setup tick/guard/seed, explicit slots kept with the others filling around them, given crew IDs kept; each refusal; roster checks for IDs, chariot component types and kinds, track rules with the roster's field path, surfaces, empty lists, relationships, Stamina, attributes; setup JSON round trip, no role field in a roster, unknown fields and a wrong kind refused); CTest `cli-roster`, `cli-build`, `cli-build-validates`.

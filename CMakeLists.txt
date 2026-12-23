@@ -73,13 +73,21 @@ target_link_libraries(race_world_fake PUBLIC chariot::race_core)
 set_target_properties(race_world_fake PROPERTIES CXX_EXTENSIONS OFF)
 race_warnings(race_world_fake)
 
+# G2 roster and race setup (ADR-0019): a pool of drivers, horses, chariots,
+# tracks and race types, and a setup that picks a race from it.
+add_library(race_roster STATIC src/roster/roster.cpp)
+add_library(chariot::race_roster ALIAS race_roster)
+target_link_libraries(race_roster PUBLIC chariot::race_core)
+set_target_properties(race_roster PROPERTIES CXX_EXTENSIONS OFF)
+race_warnings(race_roster)
+
 if(RACE_BUILD_JSON)
     add_library(race_json STATIC adapters/race_json/src/race_json.cpp)
     add_library(chariot::race_json ALIAS race_json)
     target_include_directories(race_json PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/adapters/race_json/include>)
     target_include_directories(race_json SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
-    target_link_libraries(race_json PUBLIC chariot::race_core chariot::race_policies)
+    target_link_libraries(race_json PUBLIC chariot::race_core chariot::race_policies chariot::race_roster)
     set_target_properties(race_json PROPERTIES CXX_EXTENSIONS OFF)
     race_warnings(race_json)
 endif()
@@ -174,6 +182,12 @@ if(BUILD_TESTING)
         target_compile_definitions(race-json-tests PRIVATE CHARIOT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
         race_warnings(race-json-tests)
         add_test(NAME json-adapter COMMAND race-json-tests)
+
+        add_executable(race-roster-tests tests/roster_test.cpp)
+        target_link_libraries(race-roster-tests PRIVATE chariot::race_json chariot::race_roster)
+        target_compile_definitions(race-roster-tests PRIVATE CHARIOT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        race_warnings(race-roster-tests)
+        add_test(NAME roster-g2 COMMAND race-roster-tests)
     endif()
 
     if(RACE_BUILD_CLI)
@@ -193,6 +207,11 @@ if(BUILD_TESTING)
         add_test(NAME cli-run-injuries COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json
                  --policy utility --injuries ${FX}/catalog/injuries.json)
         add_test(NAME cli-validate-decisions-file COMMAND race-cli validate ${FX}/lanes/oval_v4.json)
+        add_test(NAME cli-roster COMMAND race-cli roster ${FX}/roster/default_roster.json5)
+        add_test(NAME cli-build COMMAND race-cli build ${FX}/roster/default_roster.json5 ${FX}/roster/default_setup.json5
+                 --out ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
+        add_test(NAME cli-build-validates COMMAND race-cli validate ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
+        set_tests_properties(cli-build-validates PROPERTIES DEPENDS cli-build)
         add_test(NAME cli-run-utility COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json
                  --policy utility --catalog ${FX}/catalog/starter.json --trace ${CMAKE_CURRENT_BINARY_DIR}/trace.jsonl
                  --events ${CMAKE_CURRENT_BINARY_DIR}/events_p4.jsonl)

@@ -19,5 +19,6 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0016 Horses' own decisions, riderless crews, signals until cancelled](0016-horse-initiative-riderless-signals.md)
 - [0017 Race stopped by a crash, JSON5 input, bounded live recording](0017-race-stoppage-json5-live-memory.md)
 - [0018 Section surfaces: rough ground and fixed obstacles](0018-section-surfaces.md)
+- [0019 Roster and race setup](0019-roster-and-race-setup.md)
 - [Template](template.md)
 

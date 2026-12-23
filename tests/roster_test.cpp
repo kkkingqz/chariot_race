@@ -1,0 +1,268 @@
+// G2 tests (ADR-0019): roster validation, building a race input from a
+// roster and a setup (grid, laps, characters, equipment, relationships),
+// refusals, the default files and their JSON round trip.
+
+#include "chariot/race/session.hpp"
+#include "chariot/race/validate.hpp"
+#include "chariot/race_json/race_json.hpp"
+#include "chariot/race_policies/utility.hpp"
+#include "chariot/race_roster/roster.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <set>
+#include <sstream>
+#include <string>
+#include <string_view>
+
+using namespace chariot;
+using roster::RosterIssueCode;
+
+namespace {
+
+int failures = 0;
+int checkCount = 0;
+
+void check(bool condition, std::string_view scenario) {
+    ++checkCount;
+    if (!condition) {
+        ++failures;
+        std::cerr << "FAILED: " << scenario << '\n';
+    }
+}
+
+std::string readFixture(const std::string& name) {
+    std::ifstream file(std::string(CHARIOT_SOURCE_DIR) + "/fixtures/" + name, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    return buffer.str();
+}
+
+roster::Roster defaultRoster() {
+    auto parsed = race::json::parseRoster(readFixture("roster/default_roster.json5"));
+    for (const auto& i : parsed.issues) std::cerr << "  roster " << i.path << ": " << i.message << '\n';
+    return parsed.value.value_or(roster::Roster{});
+}
+
+roster::RaceSetup defaultSetup() {
+    auto parsed = race::json::parseRaceSetup(readFixture("roster/default_setup.json5"));
+    for (const auto& i : parsed.issues) std::cerr << "  setup " << i.path << ": " << i.message << '\n';
+    return parsed.value.value_or(roster::RaceSetup{});
+}
+
+template<class Issues>
+bool has(const Issues& issues, RosterIssueCode code) {
+    return std::any_of(issues.begin(), issues.end(), [&](const roster::RosterIssue& i) { return i.code == code; });
+}
+
+void defaultFiles() {
+    const auto pool = defaultRoster();
+    const auto setup = defaultSetup();
+    const auto issues = roster::validateRoster(pool);
+    for (const auto& i : issues) std::cerr << "  " << roster::toString(i.code) << " " << i.field << ": " << i.message << '\n';
+    check(issues.empty(), "the default roster is valid");
+    check(pool.drivers.size() == 8 && pool.horses.size() == 24 && pool.chariots.size() == 8 && pool.tracks.size() == 2 &&
+              pool.raceTypes.size() == 3,
+          "the default roster holds 8 drivers, 24 horses, 8 chariots, 2 tracks, 3 race types");
+    check(!pool.drivers[0].name.empty() && pool.drivers[0].character.role == race::ActorRole::driver &&
+              pool.horses[0].character.role == race::ActorRole::horse,
+          "names are read, roles come from the list");
+    const auto built = roster::buildRaceInput(pool, setup);
+    for (const auto& i : built.issues) std::cerr << "  " << roster::toString(i.code) << " " << i.field << ": " << i.message << '\n';
+    check(built.ok(), "the default setup builds");
+    if (!built.ok()) return;
+    const auto& in = *built.input;
+    check(race::validateInput(in).ok(), "the built input passes race validation");
+    check(in.schemaVersion == race::input_schema_version_sections && in.category == race::Category::two &&
+              in.track.trackId == "track.big_oval" && in.track.laps == 2,
+          "schema 5, the race type's category, the track and its default laps");
+    check(in.crews.size() == 6 && in.crews[0].crewId == "crew.cassius" && in.crews[0].controlMode == race::ControlMode::player_driver,
+          "crews in setup order, crew IDs from the drivers, the player crew kept");
+    bool grid = true;
+    for (std::size_t i = 0; i < in.crews.size(); ++i)
+        grid = grid && in.crews[i].startLane == i % 4 && in.crews[i].startRow == i / 4;
+    check(grid, "crews without a slot fill the grid: lanes inward to outward, then the next row");
+    check(in.characters.size() == 6 * 3 && in.characters[0].characterId == "driver.cassius" &&
+              in.characters[1].characterId == "horse.ventus",
+          "characters: each crew's driver, then its horses");
+    std::set<race::StableId> types;
+    for (const auto& t : in.componentTypes) types.insert(t.typeId);
+    std::set<race::StableId> used;
+    for (const auto& c : in.crews) used.insert({c.frameTypeId, c.runningGearTypeId, c.harnessTypeId});
+    check(types == used, "only the component types the chariots use");
+    std::set<race::StableId> racing;
+    for (const auto& c : in.characters) racing.insert(c.characterId);
+    bool relations = true;
+    for (const auto& r : in.relationships) relations = relations && racing.count(r.fromId) && racing.count(r.toId);
+    check(relations && !in.relationships.empty() && in.relationships.size() < pool.relationships.size(),
+          "only relationships between characters in the race");
+    check(in.maxTicks >= 600, "a tick guard is worked out when the setup gives none");
+
+    // It runs: all crews automatic, with the utility policy, to the end.
+    auto automatic = setup;
+    for (auto& c : automatic.crews) c.controlMode = race::ControlMode::automatic;
+    const auto runnable = roster::buildRaceInput(pool, automatic);
+    if (runnable.ok()) {
+        race::SessionPorts ports;
+        ports.policy = std::make_shared<race::policies::UtilityPolicy>();
+        auto created = race::RaceSession::create(*runnable.input, {}, ports);
+        check(created.session != nullptr, "the built race starts");
+        if (created.session) {
+            created.session->advance(runnable.input->maxTicks);
+            check(created.session->status() == race::SessionStatus::completed, "the built race completes");
+        }
+    }
+    // Every race type on every track builds with enough crews.
+    bool all = true;
+    for (const auto& type : pool.raceTypes)
+        for (const auto& track : pool.tracks) {
+            roster::RaceSetup s;
+            s.raceId = "race.all";
+            s.raceTypeId = type.raceTypeId;
+            s.trackId = track.track.trackId;
+            const auto horses = static_cast<std::size_t>(type.category);
+            for (std::size_t c = 0; c < 4; ++c) {
+                roster::SetupCrew crew;
+                crew.driverId = pool.drivers[c].character.characterId;
+                for (std::size_t h = 0; h < horses; ++h) crew.horseIds.push_back(pool.horses[c * horses + h].character.characterId);
+                crew.chariotId = pool.chariots[c].chariotId;
+                s.crews.push_back(crew);
+            }
+            const auto b = roster::buildRaceInput(pool, s);
+            for (const auto& i : b.issues) std::cerr << "  " << type.raceTypeId << "/" << track.track.trackId << " " << i.field << ": " << i.message << '\n';
+            all = all && b.ok();
+        }
+    check(all, "every race type builds on every track");
+}
+
+void lapsAndSlots() {
+    const auto pool = defaultRoster();
+    auto setup = defaultSetup();
+    auto withType = pool;
+    withType.raceTypes[1].laps = 4;
+    check(roster::buildRaceInput(withType, setup).input->track.laps == 4, "the race type's laps beat the track's");
+    setup.laps = 1;
+    check(roster::buildRaceInput(withType, setup).input->track.laps == 1, "the setup's laps beat both");
+    setup = defaultSetup();
+    setup.maxTicks = 1234;
+    setup.tickDurationUs = 50'000;
+    setup.seed = 99;
+    const auto b = roster::buildRaceInput(pool, setup);
+    check(b.ok() && b.input->maxTicks == 1234 && b.input->tickDurationUs == 50'000 && b.input->seed == 99,
+          "tick, guard and seed come from the setup");
+    // Explicit slots are kept; the others fill around them.
+    setup = defaultSetup();
+    setup.crews[2].startLane = 0;
+    setup.crews[2].startRow = 0;
+    const auto slots = roster::buildRaceInput(pool, setup);
+    check(slots.ok(), "a setup with one explicit slot builds");
+    if (slots.ok()) {
+        const auto& crews = slots.input->crews;
+        check(crews[2].startLane == 0 && crews[2].startRow == 0 && crews[0].startLane == 1 && crews[1].startLane == 2 &&
+                  crews[3].startLane == 3 && crews[4].startRow == 1 && crews[4].startLane == 0,
+              "explicit slots stay, the others take the free slots in order");
+    }
+    // The setup's crewId wins over the driver's.
+    setup = defaultSetup();
+    setup.crews[0].crewId = "crew.player";
+    check(roster::buildRaceInput(pool, setup).input->crews[0].crewId == "crew.player", "a given crew ID is kept");
+}
+
+void refusals() {
+    const auto pool = defaultRoster();
+    auto refused = [&](const std::function<void(roster::RaceSetup&)>& change, RosterIssueCode code) {
+        auto setup = defaultSetup();
+        change(setup);
+        const auto b = roster::buildRaceInput(pool, setup);
+        return !b.ok() && has(b.issues, code);
+    };
+    check(refused([](auto& s) { s.raceTypeId = "race.none"; }, RosterIssueCode::unknownRaceType), "unknown race type");
+    check(refused([](auto& s) { s.trackId = "track.none"; }, RosterIssueCode::unknownTrack), "unknown track");
+    check(refused([](auto& s) { s.crews[1].driverId = "driver.none"; }, RosterIssueCode::unknownDriver), "unknown driver");
+    check(refused([](auto& s) { s.crews[1].horseIds[0] = "horse.none"; }, RosterIssueCode::unknownHorse), "unknown horse");
+    check(refused([](auto& s) { s.crews[1].horseIds[0] = "driver.titus"; }, RosterIssueCode::unknownHorse), "a driver is no horse");
+    check(refused([](auto& s) { s.crews[1].chariotId = "chariot.none"; }, RosterIssueCode::unknownChariot), "unknown chariot");
+    check(refused([](auto& s) { s.crews[1].horseIds.pop_back(); }, RosterIssueCode::wrongHorseCount), "too few horses for the type");
+    check(refused([](auto& s) { s.crews[1].driverId = s.crews[0].driverId; }, RosterIssueCode::usedTwice), "a driver twice");
+    check(refused([](auto& s) { s.crews[1].horseIds[0] = s.crews[0].horseIds[0]; }, RosterIssueCode::usedTwice), "a horse twice");
+    check(refused([](auto& s) { s.crews[1].chariotId = s.crews[0].chariotId; }, RosterIssueCode::usedTwice), "a chariot twice");
+    check(refused([](auto& s) { s.crews[1].crewId = "crew.cassius"; }, RosterIssueCode::duplicateId), "a crew ID twice");
+    check(refused([](auto& s) { s.crews[1].startLane = 2; }, RosterIssueCode::invalidStart), "lane without row");
+    check(refused([](auto& s) { s.crews[1].startLane = 9; s.crews[1].startRow = 0; }, RosterIssueCode::invalidStart), "no such lane");
+    check(refused([](auto& s) { s.crews.clear(); }, RosterIssueCode::invalidSetup), "no crews");
+    check(refused([](auto& s) { s.schemaVersion = 2; }, RosterIssueCode::unsupportedSchema), "setup schema");
+    check(refused([](auto& s) {
+              s.crews[1].startLane = 0; s.crews[1].startRow = 0; s.crews[0].startLane = 0; s.crews[0].startRow = 0;
+          }, RosterIssueCode::invalidInput),
+          "the race's own checks still apply (two crews in one slot)");
+    auto limited = pool;
+    limited.raceTypes[1].maxCrews = 3;
+    const auto many = roster::buildRaceInput(limited, defaultSetup());
+    check(!many.ok() && has(many.issues, RosterIssueCode::tooManyCrews), "the race type's largest field");
+}
+
+void rosterChecks() {
+    auto broken = [](const std::function<void(roster::Roster&)>& change, RosterIssueCode code) {
+        auto pool = defaultRoster();
+        change(pool);
+        return has(roster::validateRoster(pool), code);
+    };
+    check(broken([](auto& r) { r.horses[1].character.characterId = r.drivers[0].character.characterId; },
+                 RosterIssueCode::duplicateId), "character IDs are unique across drivers and horses");
+    check(broken([](auto& r) { r.chariots[1].chariotId = r.chariots[0].chariotId; }, RosterIssueCode::duplicateId), "chariot IDs");
+    check(broken([](auto& r) { r.chariots[0].frameTypeId = "frame.none"; }, RosterIssueCode::unknownComponentType),
+          "a chariot names known component types");
+    check(broken([](auto& r) { r.chariots[0].frameTypeId = "gear.standard"; }, RosterIssueCode::wrongComponentKind),
+          "of the right kind");
+    check(broken([](auto& r) { r.tracks[0].track.sections[0].lengthMeters = -5.0; }, RosterIssueCode::invalidTrack),
+          "tracks follow the race's track rules");
+    check(broken([](auto& r) { r.tracks[0].track.sections[3].obstacles.clear(); }, RosterIssueCode::invalidTrack),
+          "including the surface rules");
+    check(broken([](auto& r) { r.tracks.clear(); }, RosterIssueCode::invalidTrack), "at least one track");
+    check(broken([](auto& r) { r.raceTypes.clear(); }, RosterIssueCode::invalidRaceType), "at least one race type");
+    check(broken([](auto& r) { r.relationships[0].toId = "nobody"; }, RosterIssueCode::invalidRelationship),
+          "relationships join roster characters");
+    check(broken([](auto& r) { r.drivers[0].character.currentStamina = 500.0; }, RosterIssueCode::invalidCharacter),
+          "Stamina within its maximum");
+    check(broken([](auto& r) { r.horses[0].character.attributes.strength = 9; }, RosterIssueCode::invalidCharacter),
+          "attributes 1..6");
+    auto pool = defaultRoster();
+    pool.tracks[0].track.sections[0].lengthMeters = -5.0;
+    const auto issues = roster::validateRoster(pool);
+    check(std::any_of(issues.begin(), issues.end(), [](const auto& i) { return i.field.rfind("tracks[0].sections[0]", 0) == 0; }),
+          "a track issue names the roster's track and section");
+}
+
+void json() {
+    auto setup = defaultSetup();
+    setup.crews[1].startLane = 3;
+    setup.crews[1].startRow = 0;
+    setup.laps = 5;
+    const auto text = race::json::writeRaceSetup(setup);
+    const auto again = race::json::parseRaceSetup(text);
+    check(again.ok() && race::json::writeRaceSetup(*again.value) == text, "a setup round-trips");
+    auto roleField = readFixture("roster/default_roster.json5");
+    const std::string name = "\"name\": \"Кассий\"";
+    roleField.replace(roleField.find(name), name.size(), "\"role\": \"driver\"");
+    check(!race::json::parseRoster(roleField).ok(), "a roster character has no role field (the list gives it)");
+    auto unknown = readFixture("roster/default_setup.json5");
+    unknown.replace(unknown.find("\"seed\""), 6, "\"sead\"");
+    check(!race::json::parseRaceSetup(unknown).ok(), "unknown setup fields are refused");
+    auto wrongKind = readFixture("roster/default_setup.json5");
+    wrongKind.replace(wrongKind.find("race-setup"), 10, "race-input");
+    check(!race::json::parseRaceSetup(wrongKind).ok(), "a setup says it is one");
+}
+
+} // namespace
+
+int main() {
+    defaultFiles();
+    lapsAndSlots();
+    refusals();
+    rosterChecks();
+    json();
+    std::cout << checkCount - failures << '/' << checkCount << " roster checks passed\n";
+    return failures == 0 ? 0 : 1;
+}

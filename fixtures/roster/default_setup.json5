@@ -1,0 +1,62 @@
+// Тестовый выбор заезда по умолчанию (этап G2): биги на большом овале, шесть
+// экипажей; первым правит игрок. Места на старте не заданы — экипажи встают
+// по порядку: дорожки изнутри наружу, потом следующий ряд.
+{
+  "kind": "race-setup",
+  "schemaVersion": 1,
+  "raceId": "race.default.biga",
+  "raceTypeId": "race.biga",
+  "trackId": "track.big_oval",
+  "seed": 7,
+  "crews": [
+    {
+      "driverId": "driver.cassius",
+      "horseIds": [
+        "horse.ventus",
+        "horse.aquila"
+      ],
+      "chariotId": "chariot.1",
+      "controlMode": "player_driver"
+    },
+    {
+      "driverId": "driver.marcus",
+      "horseIds": [
+        "horse.ferrox",
+        "horse.nox"
+      ],
+      "chariotId": "chariot.2"
+    },
+    {
+      "driverId": "driver.lucius",
+      "horseIds": [
+        "horse.aurora",
+        "horse.tonitrus"
+      ],
+      "chariotId": "chariot.3"
+    },
+    {
+      "driverId": "driver.gaius",
+      "horseIds": [
+        "horse.celer",
+        "horse.fulgur"
+      ],
+      "chariotId": "chariot.4"
+    },
+    {
+      "driverId": "driver.titus",
+      "horseIds": [
+        "horse.luna",
+        "horse.ignis"
+      ],
+      "chariotId": "chariot.5"
+    },
+    {
+      "driverId": "driver.decimus",
+      "horseIds": [
+        "horse.boreas",
+        "horse.zephyrus"
+      ],
+      "chariotId": "chariot.6"
+    }
+  ]
+}

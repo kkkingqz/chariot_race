@@ -10,6 +10,7 @@
 #include "chariot/race/rules.hpp"
 #include "chariot/race/session.hpp"
 #include "chariot/race_policies/scripted.hpp"
+#include "chariot/race_roster/roster.hpp"
 
 #include <optional>
 #include <string>
@@ -76,5 +77,12 @@ struct ReplayRecord {
 [[nodiscard]] std::string writeTraceLine(const DecisionTrace& trace);       // No newline.
 // A pending decision for an interactive host (race-cli play), no newline.
 [[nodiscard]] std::string writePendingLine(const PendingDecision& pending);
+
+// G2 (ADR-0019): a roster (kind "race-roster", schema 1) and a race setup
+// (kind "race-setup", schema 1). Checked by roster::validateRoster and
+// roster::buildRaceInput after parsing.
+[[nodiscard]] Parsed<roster::Roster> parseRoster(std::string_view text);
+[[nodiscard]] Parsed<roster::RaceSetup> parseRaceSetup(std::string_view text);
+[[nodiscard]] std::string writeRaceSetup(const roster::RaceSetup& setup);
 
 } // namespace chariot::race::json

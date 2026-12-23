@@ -5,6 +5,7 @@
 #include "chariot/race_json/race_json.hpp"
 #include "chariot/race_policies/scripted.hpp"
 #include "chariot/race_policies/utility.hpp"
+#include "chariot/race_roster/roster.hpp"
 #include "demo_input.hpp"
 #include "lanes_input.hpp"
 #include "paced_presenter.hpp"
@@ -96,6 +97,9 @@ void help() {
               << "  race-cli replay <replay.json>          re-run a record and check its digest\n"
               << "  race-cli batch <input.json> --seeds 1..100 [--rules] [--policy] [--catalog] [--injuries] [--out]\n"
               << "  race-cli run-demo [--out outcome.json] [--events events.jsonl]\n"
+              << "  race-cli roster <roster.json>          check a roster (G2) and list what it holds\n"
+              << "  race-cli build <roster.json> <setup.json> [--out input.json]\n"
+              << "      builds the race input of a setup from a roster (stdout unless --out)\n"
               << "  race-cli present <input.json> [--rules] [--policy] [--script] [--catalog] [--injuries]\n"
               << "               [--out stream.jsonl] [--pace speed] [--every ticks] [--scope public|debug]\n"
               << "      runs the race and writes it as race-presentation/1 (stdout unless --out),\n"
@@ -593,6 +597,49 @@ int main(int argc, char* argv[]) {
         std::cout << "input valid: " << input->raceId << ", schema " << input->schemaVersion
                   << ", crews=" << input->crews.size() << "\n";
         return 0;
+    }
+    if (args.size() == 2 && args[0] == "roster") {
+        const auto pool = load<chariot::roster::Roster>(std::string(args[1]), json::parseRoster);
+        if (!pool) return 1;
+        const auto issues = chariot::roster::validateRoster(*pool);
+        for (const auto& issue : issues)
+            std::cerr << chariot::roster::toString(issue.code) << " at " << issue.field << ": " << issue.message << '\n';
+        if (!issues.empty()) return 1;
+        std::cout << "roster valid: " << pool->rosterId << ", drivers=" << pool->drivers.size()
+                  << ", horses=" << pool->horses.size() << ", chariots=" << pool->chariots.size() << "\n";
+        for (const auto& t : pool->tracks)
+            std::cout << "track " << t.track.trackId << " (" << t.name << "), laps " << t.track.laps
+                      << ", sections " << t.track.sections.size() << "\n";
+        for (const auto& r : pool->raceTypes)
+            std::cout << "race type " << r.raceTypeId << " (" << r.name << "), horses "
+                      << static_cast<unsigned>(r.category) << "\n";
+        return 0;
+    }
+    if ((args.size() == 3 || args.size() == 5) && args[0] == "build") {
+        if (args.size() == 5 && args[3] != "--out") { help(); return 2; }
+        const auto pool = load<chariot::roster::Roster>(std::string(args[1]), json::parseRoster);
+        const auto setup = load<chariot::roster::RaceSetup>(std::string(args[2]), json::parseRaceSetup);
+        if (!pool || !setup) return 1;
+        auto issues = chariot::roster::validateRoster(*pool);
+        if (issues.empty()) {
+            auto built = chariot::roster::buildRaceInput(*pool, *setup);
+            issues = std::move(built.issues);
+            if (built.ok()) {
+                const auto text = json::writeRaceInput(*built.input);
+                if (args.size() == 5) {
+                    if (!writeFile(std::string(args[4]), text)) {
+                        std::cerr << "cannot write " << args[4] << '\n';
+                        return 1;
+                    }
+                } else {
+                    std::cout << text;
+                }
+                return 0;
+            }
+        }
+        for (const auto& issue : issues)
+            std::cerr << chariot::roster::toString(issue.code) << " at " << issue.field << ": " << issue.message << '\n';
+        return 1;
     }
     if (!args.empty() && args[0] == "run-demo") {
         const auto options = parseOptions(args, 1, false);

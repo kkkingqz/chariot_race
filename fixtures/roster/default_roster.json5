@@ -1,0 +1,800 @@
+// Тестовый состав по умолчанию (этап G2, ADR-0019). Файл можно править:
+// это JSON5 (комментарии, запятые в конце, ключи без кавычек).
+// Не игровой баланс: характеристики выбраны случайно (1..6, 3 — средне).
+{
+  "kind": "race-roster",
+  "schemaVersion": 1,
+  "rosterId": "roster.default",
+  "drivers": [
+    {
+      "characterId": "driver.cassius",
+      "name": "Кассий",
+      "currentStamina": 100.0,
+      "maxStamina": 100.0,
+      "attributes": {
+        "strength": 2,
+        "agility": 4,
+        "endurance": 2,
+        "temperament": 3,
+        "intelligence": 5,
+        "pride": 5,
+        "will": 5
+      },
+      "skills": {
+        "driving": 3
+      },
+      "traits": [
+        "trait.steady"
+      ]
+    },
+    {
+      "characterId": "driver.marcus",
+      "name": "Марк",
+      "currentStamina": 100.0,
+      "maxStamina": 100.0,
+      "attributes": {
+        "strength": 2,
+        "agility": 4,
+        "endurance": 2,
+        "temperament": 5,
+        "intelligence": 2,
+        "pride": 5,
+        "will": 4
+      },
+      "skills": {
+        "driving": 3
+      },
+      "traits": [
+        "trait.reckless"
+      ]
+    },
+    {
+      "characterId": "driver.lucius",
+      "name": "Луций",
+      "currentStamina": 100.0,
+      "maxStamina": 100.0,
+      "attributes": {
+        "strength": 4,
+        "agility": 5,
+        "endurance": 2,
+        "temperament": 4,
+        "intelligence": 2,
+        "pride": 4,
+        "will": 4
+      },
+      "skills": {
+        "driving": 5
+      },
+      "traits": [
+        "trait.proud"
+      ]
+    },
+    {
+      "characterId": "driver.gaius",
+      "name": "Гай",
+      "currentStamina": 100.0,
+      "maxStamina": 100.0,
+      "attributes": {
+        "strength": 4,
+        "agility": 2,
+        "endurance": 4,
+        "temperament": 4,
+        "intelligence": 5,
+        "pride": 5,
+        "will": 2
+      },
+      "skills": {
+        "driving": 5
+      }
+    },
+    {
+      "characterId": "driver.titus",
+      "name": "Тит",
+      "currentStamina": 100.0,
+      "maxStamina": 100.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 2,
+        "endurance": 5,
+        "temperament": 5,
+        "intelligence": 5,
+        "pride": 4,
+        "will": 5
+      },
+      "skills": {
+        "driving": 5
+      }
+    },
+    {
+      "characterId": "driver.decimus",
+      "name": "Децим",
+      "currentStamina": 100.0,
+      "maxStamina": 100.0,
+      "attributes": {
+        "strength": 2,
+        "agility": 3,
+        "endurance": 3,
+        "temperament": 2,
+        "intelligence": 2,
+        "pride": 5,
+        "will": 5
+      },
+      "skills": {
+        "driving": 3
+      }
+    },
+    {
+      "characterId": "driver.quintus",
+      "name": "Квинт",
+      "currentStamina": 100.0,
+      "maxStamina": 100.0,
+      "attributes": {
+        "strength": 3,
+        "agility": 2,
+        "endurance": 5,
+        "temperament": 5,
+        "intelligence": 4,
+        "pride": 5,
+        "will": 4
+      },
+      "skills": {
+        "driving": 5
+      }
+    },
+    {
+      "characterId": "driver.sextus",
+      "name": "Секст",
+      "currentStamina": 100.0,
+      "maxStamina": 100.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 5,
+        "endurance": 3,
+        "temperament": 4,
+        "intelligence": 4,
+        "pride": 2,
+        "will": 2
+      },
+      "skills": {
+        "driving": 3
+      }
+    }
+  ],
+  "horses": [
+    {
+      "characterId": "horse.ventus",
+      "name": "Вентус",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 5,
+        "endurance": 4,
+        "temperament": 3,
+        "intelligence": 4,
+        "pride": 5,
+        "will": 5
+      }
+    },
+    {
+      "characterId": "horse.aquila",
+      "name": "Аквила",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 5,
+        "endurance": 2,
+        "temperament": 4,
+        "intelligence": 4,
+        "pride": 5,
+        "will": 2
+      }
+    },
+    {
+      "characterId": "horse.ferrox",
+      "name": "Феррокс",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 4,
+        "endurance": 5,
+        "temperament": 3,
+        "intelligence": 5,
+        "pride": 5,
+        "will": 2
+      }
+    },
+    {
+      "characterId": "horse.nox",
+      "name": "Нокс",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 4,
+        "agility": 5,
+        "endurance": 4,
+        "temperament": 2,
+        "intelligence": 3,
+        "pride": 5,
+        "will": 3
+      }
+    },
+    {
+      "characterId": "horse.aurora",
+      "name": "Аурора",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 2,
+        "endurance": 2,
+        "temperament": 2,
+        "intelligence": 5,
+        "pride": 2,
+        "will": 3
+      }
+    },
+    {
+      "characterId": "horse.tonitrus",
+      "name": "Тонитрус",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 3,
+        "agility": 2,
+        "endurance": 2,
+        "temperament": 4,
+        "intelligence": 4,
+        "pride": 3,
+        "will": 2
+      }
+    },
+    {
+      "characterId": "horse.celer",
+      "name": "Целер",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 4,
+        "agility": 5,
+        "endurance": 3,
+        "temperament": 3,
+        "intelligence": 5,
+        "pride": 3,
+        "will": 4
+      }
+    },
+    {
+      "characterId": "horse.fulgur",
+      "name": "Фульгур",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 2,
+        "agility": 5,
+        "endurance": 3,
+        "temperament": 3,
+        "intelligence": 4,
+        "pride": 5,
+        "will": 5
+      }
+    },
+    {
+      "characterId": "horse.luna",
+      "name": "Луна",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 3,
+        "agility": 3,
+        "endurance": 5,
+        "temperament": 2,
+        "intelligence": 2,
+        "pride": 5,
+        "will": 2
+      }
+    },
+    {
+      "characterId": "horse.ignis",
+      "name": "Игнис",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 2,
+        "agility": 4,
+        "endurance": 4,
+        "temperament": 2,
+        "intelligence": 2,
+        "pride": 5,
+        "will": 4
+      }
+    },
+    {
+      "characterId": "horse.boreas",
+      "name": "Борей",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 4,
+        "agility": 5,
+        "endurance": 4,
+        "temperament": 2,
+        "intelligence": 5,
+        "pride": 5,
+        "will": 3
+      }
+    },
+    {
+      "characterId": "horse.zephyrus",
+      "name": "Зефир",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 3,
+        "agility": 3,
+        "endurance": 5,
+        "temperament": 4,
+        "intelligence": 5,
+        "pride": 3,
+        "will": 2
+      }
+    },
+    {
+      "characterId": "horse.argent",
+      "name": "Аргент",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 2,
+        "endurance": 3,
+        "temperament": 3,
+        "intelligence": 2,
+        "pride": 2,
+        "will": 5
+      }
+    },
+    {
+      "characterId": "horse.stella",
+      "name": "Стелла",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 3,
+        "agility": 5,
+        "endurance": 2,
+        "temperament": 3,
+        "intelligence": 3,
+        "pride": 3,
+        "will": 3
+      }
+    },
+    {
+      "characterId": "horse.fortuna",
+      "name": "Фортуна",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 3,
+        "agility": 5,
+        "endurance": 4,
+        "temperament": 5,
+        "intelligence": 5,
+        "pride": 2,
+        "will": 5
+      }
+    },
+    {
+      "characterId": "horse.victor",
+      "name": "Виктор",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 4,
+        "agility": 3,
+        "endurance": 4,
+        "temperament": 3,
+        "intelligence": 4,
+        "pride": 5,
+        "will": 5
+      }
+    },
+    {
+      "characterId": "horse.tiber",
+      "name": "Тибр",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 4,
+        "endurance": 5,
+        "temperament": 3,
+        "intelligence": 4,
+        "pride": 5,
+        "will": 5
+      }
+    },
+    {
+      "characterId": "horse.nimbus",
+      "name": "Нимбус",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 2,
+        "agility": 4,
+        "endurance": 2,
+        "temperament": 3,
+        "intelligence": 3,
+        "pride": 2,
+        "will": 2
+      }
+    },
+    {
+      "characterId": "horse.sagitta",
+      "name": "Сагитта",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 4,
+        "endurance": 5,
+        "temperament": 3,
+        "intelligence": 2,
+        "pride": 4,
+        "will": 3
+      }
+    },
+    {
+      "characterId": "horse.ferox",
+      "name": "Ферокс",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 4,
+        "agility": 3,
+        "endurance": 2,
+        "temperament": 4,
+        "intelligence": 3,
+        "pride": 4,
+        "will": 4
+      }
+    },
+    {
+      "characterId": "horse.callida",
+      "name": "Каллида",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 3,
+        "agility": 2,
+        "endurance": 4,
+        "temperament": 2,
+        "intelligence": 5,
+        "pride": 3,
+        "will": 2
+      }
+    },
+    {
+      "characterId": "horse.merula",
+      "name": "Мерула",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 2,
+        "agility": 4,
+        "endurance": 3,
+        "temperament": 2,
+        "intelligence": 4,
+        "pride": 4,
+        "will": 2
+      }
+    },
+    {
+      "characterId": "horse.pyrus",
+      "name": "Пирус",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 4,
+        "agility": 4,
+        "endurance": 3,
+        "temperament": 4,
+        "intelligence": 4,
+        "pride": 2,
+        "will": 2
+      }
+    },
+    {
+      "characterId": "horse.velox",
+      "name": "Велокс",
+      "currentStamina": 110.0,
+      "maxStamina": 110.0,
+      "attributes": {
+        "strength": 5,
+        "agility": 4,
+        "endurance": 5,
+        "temperament": 2,
+        "intelligence": 2,
+        "pride": 2,
+        "will": 3
+      }
+    }
+  ],
+  "chariots": [
+    {
+      "chariotId": "chariot.1",
+      "name": "Лёгкая красная",
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard"
+    },
+    {
+      "chariotId": "chariot.2",
+      "name": "Лёгкая синяя",
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.racing",
+      "harnessTypeId": "harness.standard"
+    },
+    {
+      "chariotId": "chariot.3",
+      "name": "Тяжёлая зелёная",
+      "frameTypeId": "frame.heavy",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard"
+    },
+    {
+      "chariotId": "chariot.4",
+      "name": "Тяжёлая белая",
+      "frameTypeId": "frame.heavy",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.tight"
+    },
+    {
+      "chariotId": "chariot.5",
+      "name": "Гоночная золотая",
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.racing",
+      "harnessTypeId": "harness.tight"
+    },
+    {
+      "chariotId": "chariot.6",
+      "name": "Гоночная серая",
+      "frameTypeId": "frame.heavy",
+      "runningGearTypeId": "gear.racing",
+      "harnessTypeId": "harness.tight"
+    },
+    {
+      "chariotId": "chariot.7",
+      "name": "Учебная",
+      "frameTypeId": "frame.heavy",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard"
+    },
+    {
+      "chariotId": "chariot.8",
+      "name": "Старая",
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.tight"
+    }
+  ],
+  "componentTypes": [
+    {
+      "typeId": "frame.light",
+      "kind": "frame",
+      "parameters": {
+        "durability": 0.8,
+        "handling": 1.05,
+        "massKg": 130.0
+      }
+    },
+    {
+      "typeId": "frame.heavy",
+      "kind": "frame",
+      "parameters": {
+        "durability": 1.4,
+        "handling": 0.95,
+        "massKg": 190.0
+      }
+    },
+    {
+      "typeId": "gear.standard",
+      "kind": "running_gear",
+      "parameters": {
+        "durability": 1.0,
+        "handling": 1.0,
+        "rollingDrag": 0.02
+      }
+    },
+    {
+      "typeId": "gear.racing",
+      "kind": "running_gear",
+      "parameters": {
+        "durability": 0.8,
+        "handling": 1.1,
+        "rollingDrag": 0.01
+      }
+    },
+    {
+      "typeId": "harness.standard",
+      "kind": "harness",
+      "parameters": {
+        "control": 1.0,
+        "durability": 1.0,
+        "transfer": 1.0
+      }
+    },
+    {
+      "typeId": "harness.tight",
+      "kind": "harness",
+      "parameters": {
+        "control": 1.15,
+        "durability": 0.9,
+        "transfer": 1.05
+      }
+    }
+  ],
+  "tracks": [
+    {
+      "trackId": "track.big_oval",
+      "name": "Большой овал",
+      "laps": 2,
+      "laneCount": 4,
+      "sections": [
+        {
+          "sectionId": "straight.home",
+          "kind": "straight",
+          "lengthMeters": 120.0,
+          "laneCount": 4
+        },
+        {
+          "sectionId": "turn.north",
+          "kind": "turn",
+          "lengthMeters": 94.25,
+          "laneCount": 4,
+          "innerRadiusMeters": 30.0,
+          "laneSpacingMeters": 1.5
+        },
+        {
+          "sectionId": "rough.back",
+          "kind": "rough",
+          "lengthMeters": 60.0,
+          "laneCount": 4,
+          "roughness": 0.6
+        },
+        {
+          "sectionId": "obstacle.back",
+          "kind": "obstacle",
+          "lengthMeters": 60.0,
+          "laneCount": 4,
+          "obstacles": [
+            {
+              "obstacleId": "log.back",
+              "atFraction": 0.5,
+              "lanes": [
+                0,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "sectionId": "turn.south",
+          "kind": "turn",
+          "lengthMeters": 94.25,
+          "laneCount": 4,
+          "innerRadiusMeters": 30.0,
+          "laneSpacingMeters": 1.5
+        }
+      ]
+    },
+    {
+      "trackId": "track.small_oval",
+      "name": "Малый овал",
+      "laps": 3,
+      "laneCount": 4,
+      "sections": [
+        {
+          "sectionId": "straight.home",
+          "kind": "straight",
+          "lengthMeters": 80.0,
+          "laneCount": 4
+        },
+        {
+          "sectionId": "turn.north",
+          "kind": "turn",
+          "lengthMeters": 62.83,
+          "laneCount": 4,
+          "innerRadiusMeters": 20.0,
+          "laneSpacingMeters": 1.5
+        },
+        {
+          "sectionId": "narrow.back",
+          "kind": "narrow",
+          "lengthMeters": 40.0,
+          "laneCount": 3
+        },
+        {
+          "sectionId": "straight.back",
+          "kind": "straight",
+          "lengthMeters": 40.0,
+          "laneCount": 4
+        },
+        {
+          "sectionId": "turn.south",
+          "kind": "turn",
+          "lengthMeters": 62.83,
+          "laneCount": 4,
+          "innerRadiusMeters": 20.0,
+          "laneSpacingMeters": 1.5
+        }
+      ]
+    }
+  ],
+  "raceTypes": [
+    {
+      "raceTypeId": "race.single",
+      "name": "Одиночки (1 лошадь)",
+      "category": 1,
+      "maxCrews": 8
+    },
+    {
+      "raceTypeId": "race.biga",
+      "name": "Биги (2 лошади)",
+      "category": 2,
+      "maxCrews": 8
+    },
+    {
+      "raceTypeId": "race.quadriga",
+      "name": "Квадриги (4 лошади)",
+      "category": 4,
+      "maxCrews": 6
+    }
+  ],
+  "relationships": [
+    {
+      "fromId": "driver.cassius",
+      "toId": "driver.marcus",
+      "affection": -2,
+      "trust": -2,
+      "respect": 1
+    },
+    {
+      "fromId": "driver.marcus",
+      "toId": "driver.cassius",
+      "affection": -1,
+      "trust": -1,
+      "respect": 1
+    },
+    {
+      "fromId": "driver.lucius",
+      "toId": "driver.gaius",
+      "affection": 2,
+      "trust": 2,
+      "respect": 1
+    },
+    {
+      "fromId": "driver.gaius",
+      "toId": "driver.lucius",
+      "affection": 1,
+      "trust": 1,
+      "respect": 1
+    },
+    {
+      "fromId": "driver.titus",
+      "toId": "driver.decimus",
+      "affection": -3,
+      "trust": -3,
+      "respect": 1
+    },
+    {
+      "fromId": "driver.quintus",
+      "toId": "driver.sextus",
+      "affection": 1,
+      "trust": 1,
+      "respect": 1
+    }
+  ]
+}
