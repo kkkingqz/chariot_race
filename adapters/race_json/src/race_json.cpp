@@ -740,6 +740,57 @@ Parsed<policies::ScriptedPlan> parseScriptedPlan(std::string_view text) {
     return result;
 }
 
+namespace {
+ordered_json sectionJson(const TrackSection& s) {
+    ordered_json section;
+    section["sectionId"] = s.sectionId;
+    section["kind"] = nameOf(sectionKinds, s.kind);
+    section["lengthMeters"] = s.lengthMeters;
+    section["laneCount"] = s.laneCount;
+    if (s.innerRadiusMeters != 0.0 || s.laneSpacingMeters != 0.0) {
+        section["innerRadiusMeters"] = s.innerRadiusMeters;
+        section["laneSpacingMeters"] = s.laneSpacingMeters;
+    }
+    if (s.roughness != 0.0) section["roughness"] = s.roughness;
+    if (!s.obstacles.empty()) {
+        section["obstacles"] = ordered_json::array();
+        for (const auto& o : s.obstacles)
+            section["obstacles"].push_back({{"obstacleId", o.obstacleId}, {"atFraction", o.atFraction}, {"lanes", o.lanes}});
+    }
+    return section;
+}
+
+ordered_json characterJson(const CharacterSnapshot& a, bool actorsSchema, bool withRole) {
+    ordered_json actor{{"characterId", a.characterId}};
+    if (withRole) actor["role"] = nameOf(roles, a.role);
+    actor["currentStamina"] = a.currentStamina;
+    actor["maxStamina"] = a.maxStamina;
+    if (actorsSchema) {
+        const auto& t = a.attributes;
+        actor["attributes"] = {{"strength", t.strength}, {"agility", t.agility}, {"endurance", t.endurance},
+                               {"temperament", t.temperament}, {"intelligence", t.intelligence},
+                               {"pride", t.pride}, {"will", t.will}};
+        if (!a.skills.empty()) {
+            ordered_json skills = ordered_json::object();
+            for (const auto& [skill, level] : a.skills) skills[skill] = level;
+            actor["skills"] = std::move(skills);
+        }
+        if (!a.traits.empty()) actor["traits"] = a.traits;
+    }
+    return actor;
+}
+
+ordered_json componentTypeJson(const ComponentType& type) {
+    ordered_json parameters = ordered_json::object();
+    for (const auto& [name, value] : type.parameters) parameters[name] = value;
+    return {{"typeId", type.typeId}, {"kind", nameOf(componentKinds, type.kind)}, {"parameters", std::move(parameters)}};
+}
+
+ordered_json relationshipJson(const Relationship& r) {
+    return {{"fromId", r.fromId}, {"toId", r.toId}, {"affection", r.affection}, {"trust", r.trust}, {"respect", r.respect}};
+}
+} // namespace
+
 std::string writeRaceInput(const RaceInput& in) {
     ordered_json d;
     d["schemaVersion"] = in.schemaVersion;
@@ -755,43 +806,12 @@ std::string writeRaceInput(const RaceInput& in) {
     track["laps"] = in.track.laps;
     if (in.schemaVersion >= input_schema_version_lanes) track["laneCount"] = in.track.laneCount;
     track["sections"] = ordered_json::array();
-    for (const auto& s : in.track.sections) {
-        ordered_json section;
-        section["sectionId"] = s.sectionId;
-        section["kind"] = nameOf(sectionKinds, s.kind);
-        section["lengthMeters"] = s.lengthMeters;
-        section["laneCount"] = s.laneCount;
-        if (s.innerRadiusMeters != 0.0 || s.laneSpacingMeters != 0.0) {
-            section["innerRadiusMeters"] = s.innerRadiusMeters;
-            section["laneSpacingMeters"] = s.laneSpacingMeters;
-        }
-        if (s.roughness != 0.0) section["roughness"] = s.roughness;
-        if (!s.obstacles.empty()) {
-            section["obstacles"] = ordered_json::array();
-            for (const auto& o : s.obstacles)
-                section["obstacles"].push_back({{"obstacleId", o.obstacleId}, {"atFraction", o.atFraction}, {"lanes", o.lanes}});
-        }
-        track["sections"].push_back(std::move(section));
-    }
+    for (const auto& s : in.track.sections) track["sections"].push_back(sectionJson(s));
     d["track"] = std::move(track);
     d["characters"] = ordered_json::array();
     const bool actorsSchema = in.schemaVersion >= input_schema_version_actors;
     for (const auto& a : in.characters) {
-        ordered_json actor{{"characterId", a.characterId}, {"role", nameOf(roles, a.role)},
-                           {"currentStamina", a.currentStamina}, {"maxStamina", a.maxStamina}};
-        if (actorsSchema) {
-            const auto& t = a.attributes;
-            actor["attributes"] = {{"strength", t.strength}, {"agility", t.agility}, {"endurance", t.endurance},
-                                   {"temperament", t.temperament}, {"intelligence", t.intelligence},
-                                   {"pride", t.pride}, {"will", t.will}};
-            if (!a.skills.empty()) {
-                ordered_json skills = ordered_json::object();
-                for (const auto& [skill, level] : a.skills) skills[skill] = level;
-                actor["skills"] = std::move(skills);
-            }
-            if (!a.traits.empty()) actor["traits"] = a.traits;
-        }
-        d["characters"].push_back(std::move(actor));
+        d["characters"].push_back(characterJson(a, actorsSchema, true));
     }
     d["crews"] = ordered_json::array();
     for (const auto& c : in.crews) {
@@ -810,18 +830,11 @@ std::string writeRaceInput(const RaceInput& in) {
     }
     if (actorsSchema) {
         d["componentTypes"] = ordered_json::array();
-        for (const auto& type : in.componentTypes) {
-            ordered_json parameters = ordered_json::object();
-            for (const auto& [name, value] : type.parameters) parameters[name] = value;
-            d["componentTypes"].push_back({{"typeId", type.typeId}, {"kind", nameOf(componentKinds, type.kind)},
-                                           {"parameters", std::move(parameters)}});
-        }
+        for (const auto& type : in.componentTypes) d["componentTypes"].push_back(componentTypeJson(type));
     }
     if (in.schemaVersion >= input_schema_version_decisions) {
         d["relationships"] = ordered_json::array();
-        for (const auto& r : in.relationships)
-            d["relationships"].push_back({{"fromId", r.fromId}, {"toId", r.toId}, {"affection", r.affection},
-                                          {"trust", r.trust}, {"respect", r.respect}});
+        for (const auto& r : in.relationships) d["relationships"].push_back(relationshipJson(r));
     }
     return dumpSafe(d, 2) + "\n";
 }
@@ -1520,63 +1533,60 @@ Parsed<roster::Roster> parseRoster(std::string_view text) {
     return result;
 }
 
-Parsed<roster::RaceSetup> parseRaceSetup(std::string_view text) {
-    Parsed<roster::RaceSetup> result;
-    auto doc = parseText(text, result.issues);
-    if (!doc) return result;
-    Reader r;
+namespace {
+roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& path) {
     roster::RaceSetup out;
-    if (r.object(*doc, "", {"$comment", "kind", "schemaVersion", "raceId", "raceTypeId", "trackId", "laps", "seed",
+    if (r.object(node, path, {"$comment", "kind", "schemaVersion", "raceId", "raceTypeId", "trackId", "laps", "seed",
                             "tickDurationUs", "maxTicks", "rulesetId", "rulesetVersion", "crews"})) {
-        const json& d = *doc;
+        const json& d = node;
         std::string kind;
-        r.string(d, "", "kind", kind);
-        if (d.contains("kind") && kind != "race-setup") r.fail("/kind", "expected race-setup");
-        r.unsignedInt(d, "", "schemaVersion", out.schemaVersion);
-        r.string(d, "", "raceId", out.raceId);
-        r.string(d, "", "raceTypeId", out.raceTypeId);
-        r.string(d, "", "trackId", out.trackId);
+        r.string(d, path, "kind", kind);
+        if (d.contains("kind") && kind != "race-setup") r.fail(path + "/kind", "expected race-setup");
+        r.unsignedInt(d, path, "schemaVersion", out.schemaVersion);
+        r.string(d, path, "raceId", out.raceId);
+        r.string(d, path, "raceTypeId", out.raceTypeId);
+        r.string(d, path, "trackId", out.trackId);
         if (d.contains("laps")) {
             std::uint32_t laps = 0;
-            r.unsignedInt(d, "", "laps", laps);
+            r.unsignedInt(d, path, "laps", laps);
             out.laps = laps;
         }
-        r.unsignedInt(d, "", "seed", out.seed);
-        r.unsignedInt(d, "", "tickDurationUs", out.tickDurationUs, false);
-        r.unsignedInt(d, "", "maxTicks", out.maxTicks, false);
-        r.string(d, "", "rulesetId", out.rulesetId, false);
-        r.unsignedInt(d, "", "rulesetVersion", out.rulesetVersion, false);
-        if (const auto* c = r.field(d, "", "crews", true)) {
-            if (!c->is_array()) r.fail("/crews", "expected an array");
+        r.unsignedInt(d, path, "seed", out.seed);
+        r.unsignedInt(d, path, "tickDurationUs", out.tickDurationUs, false);
+        r.unsignedInt(d, path, "maxTicks", out.maxTicks, false);
+        r.string(d, path, "rulesetId", out.rulesetId, false);
+        r.unsignedInt(d, path, "rulesetVersion", out.rulesetVersion, false);
+        if (const auto* c = r.field(d, path, "crews", true)) {
+            if (!c->is_array()) r.fail(path + "/crews", "expected an array");
             else for (std::size_t i = 0; i < c->size(); ++i) {
-                const auto path = "/crews/" + std::to_string(i);
-                const auto& node = (*c)[i];
+                const auto crewPath = path + "/crews/" + std::to_string(i);
+                const auto& cnode = (*c)[i];
                 roster::SetupCrew crew;
-                if (r.object(node, path, {"crewId", "driverId", "horseIds", "chariotId", "controlMode", "plan",
+                if (r.object(cnode, crewPath, {"crewId", "driverId", "horseIds", "chariotId", "controlMode", "plan",
                                           "startLane", "startRow"})) {
-                    r.string(node, path, "crewId", crew.crewId, false);
-                    if (node.contains("crewId") && crew.crewId.empty()) r.fail(path + "/crewId", "must not be empty (leave it out for the default)");
-                    r.string(node, path, "driverId", crew.driverId);
-                    if (const auto* h = r.field(node, path, "horseIds", true)) {
-                        if (!h->is_array()) r.fail(path + "/horseIds", "expected an array");
+                    r.string(cnode, crewPath, "crewId", crew.crewId, false);
+                    if (cnode.contains("crewId") && crew.crewId.empty()) r.fail(crewPath + "/crewId", "must not be empty (leave it out for the default)");
+                    r.string(cnode, crewPath, "driverId", crew.driverId);
+                    if (const auto* h = r.field(cnode, crewPath, "horseIds", true)) {
+                        if (!h->is_array()) r.fail(crewPath + "/horseIds", "expected an array");
                         else for (std::size_t j = 0; j < h->size(); ++j) {
                             if ((*h)[j].is_string()) crew.horseIds.push_back((*h)[j].get<std::string>());
-                            else r.fail(path + "/horseIds/" + std::to_string(j), "expected a string");
+                            else r.fail(crewPath + "/horseIds/" + std::to_string(j), "expected a string");
                         }
                     }
-                    r.string(node, path, "chariotId", crew.chariotId);
+                    r.string(cnode, crewPath, "chariotId", crew.chariotId);
                     std::string mode;
-                    r.string(node, path, "controlMode", mode, false);
+                    r.string(cnode, crewPath, "controlMode", mode, false);
                     if (!mode.empty() && !enumFrom(mode, controlModes, crew.controlMode))
-                        r.fail(path + "/controlMode", "unknown control mode");
-                    if (const auto* p = r.field(node, path, "plan", false); p && r.object(*p, path + "/plan", {"pace", "risk"})) {
-                        r.number(*p, path + "/plan", "pace", crew.plan.pace, false);
-                        r.signedInt(*p, path + "/plan", "risk", crew.plan.risk, false);
+                        r.fail(crewPath + "/controlMode", "unknown control mode");
+                    if (const auto* p = r.field(cnode, crewPath, "plan", false); p && r.object(*p, crewPath + "/plan", {"pace", "risk"})) {
+                        r.number(*p, crewPath + "/plan", "pace", crew.plan.pace, false);
+                        r.signedInt(*p, crewPath + "/plan", "risk", crew.plan.risk, false);
                     }
                     for (auto [key, slot] : {std::pair{"startLane", &crew.startLane}, std::pair{"startRow", &crew.startRow}}) {
-                        if (!node.contains(key)) continue;
+                        if (!cnode.contains(key)) continue;
                         std::uint32_t value = 0;
-                        r.unsignedInt(node, path, key, value);
+                        r.unsignedInt(cnode, crewPath, key, value);
                         *slot = value;
                     }
                 }
@@ -1584,9 +1594,57 @@ Parsed<roster::RaceSetup> parseRaceSetup(std::string_view text) {
             }
         }
     }
+    return out;
+}
+} // namespace
+
+Parsed<roster::RaceSetup> parseRaceSetup(std::string_view text) {
+    Parsed<roster::RaceSetup> result;
+    auto doc = parseText(text, result.issues);
+    if (!doc) return result;
+    Reader r;
+    auto out = readRaceSetup(r, *doc, "");
     result.issues = std::move(r.issues);
     if (result.issues.empty()) result.value = std::move(out);
     return result;
+}
+
+std::string writeRoster(const roster::Roster& roster, bool oneLine) {
+    ordered_json d;
+    d["kind"] = "race-roster";
+    d["schemaVersion"] = roster.schemaVersion;
+    d["rosterId"] = roster.rosterId;
+    for (const auto& [key, list] : {std::pair{"drivers", &roster.drivers}, std::pair{"horses", &roster.horses}}) {
+        d[key] = ordered_json::array();
+        for (const auto& c : *list) {
+            auto entry = characterJson(c.character, true, false);
+            entry["name"] = c.name;
+            d[key].push_back(std::move(entry));
+        }
+    }
+    d["chariots"] = ordered_json::array();
+    for (const auto& c : roster.chariots)
+        d["chariots"].push_back({{"chariotId", c.chariotId}, {"name", c.name}, {"frameTypeId", c.frameTypeId},
+                                 {"runningGearTypeId", c.runningGearTypeId}, {"harnessTypeId", c.harnessTypeId}});
+    d["componentTypes"] = ordered_json::array();
+    for (const auto& t : roster.componentTypes) d["componentTypes"].push_back(componentTypeJson(t));
+    d["tracks"] = ordered_json::array();
+    for (const auto& t : roster.tracks) {
+        ordered_json track{{"trackId", t.track.trackId}, {"name", t.name}, {"laps", t.track.laps},
+                           {"laneCount", t.track.laneCount}, {"sections", ordered_json::array()}};
+        for (const auto& s : t.track.sections) track["sections"].push_back(sectionJson(s));
+        d["tracks"].push_back(std::move(track));
+    }
+    d["raceTypes"] = ordered_json::array();
+    for (const auto& r : roster.raceTypes) {
+        ordered_json type{{"raceTypeId", r.raceTypeId}, {"name", r.name}, {"category", static_cast<unsigned>(r.category)}};
+        if (r.laps > 0) type["laps"] = r.laps;
+        if (r.maxCrews > 0) type["maxCrews"] = r.maxCrews;
+        d["raceTypes"].push_back(std::move(type));
+    }
+    d["relationships"] = ordered_json::array();
+    for (const auto& r : roster.relationships) d["relationships"].push_back(relationshipJson(r));
+    return oneLine ? dumpSafe(d, -1) : dumpSafe(d, 2) + "\n";
 }
 
 std::string writeRaceSetup(const roster::RaceSetup& setup) {
@@ -1616,6 +1674,135 @@ std::string writeRaceSetup(const roster::RaceSetup& setup) {
         d["crews"].push_back(std::move(crew));
     }
     return dumpSafe(d, 2) + "\n";
+}
+
+
+// ---- G3: race-session/1 (ADR-0020) ------------------------------------------
+
+Parsed<SessionCommand> parseSessionCommand(std::string_view line) {
+    Parsed<SessionCommand> result;
+    auto doc = parseText(line, result.issues);
+    if (!doc) return result;
+    Reader r;
+    SessionCommand out;
+    const json& d = *doc;
+    if (!d.is_object()) {
+        r.fail("/", "expected an object");
+    } else {
+        std::string cmd;
+        r.string(d, "", "cmd", cmd);
+        if (cmd == "start") {
+            out.kind = SessionCommandKind::start;
+            if (r.object(d, "", {"cmd", "setup"}))
+                if (const auto* setup = r.field(d, "", "setup", true)) out.setup = readRaceSetup(r, *setup, "/setup");
+        } else if (cmd == "step") {
+            out.kind = SessionCommandKind::step;
+            if (r.object(d, "", {"cmd", "ticks"})) {
+                r.unsignedInt(d, "", "ticks", out.ticks);
+                if (d.contains("ticks") && out.ticks == 0) r.fail("/ticks", "a step runs at least one tick");
+            }
+        } else if (cmd == "action" || cmd == "signal") {
+            out.kind = cmd == "action" ? SessionCommandKind::action : SessionCommandKind::signal;
+            if (r.object(d, "", {"cmd", "crewId", "value"})) {
+                r.string(d, "", "crewId", out.crewId);
+                r.string(d, "", "value", out.value);
+            }
+        } else if (cmd == "quit") {
+            out.kind = SessionCommandKind::quit;
+            r.object(d, "", {"cmd"});
+        } else if (d.contains("cmd")) {
+            r.fail("/cmd", "unknown command");
+        }
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) result.value = std::move(out);
+    return result;
+}
+
+std::string writeSessionCommand(const SessionCommand& c) {
+    ordered_json d;
+    switch (c.kind) {
+        case SessionCommandKind::start:
+            d["cmd"] = "start";
+            if (c.setup) d["setup"] = ordered_json::parse(writeRaceSetup(*c.setup));
+            break;
+        case SessionCommandKind::step:
+            d["cmd"] = "step";
+            d["ticks"] = c.ticks;
+            break;
+        case SessionCommandKind::action:
+        case SessionCommandKind::signal:
+            d["cmd"] = c.kind == SessionCommandKind::action ? "action" : "signal";
+            d["crewId"] = c.crewId;
+            d["value"] = c.value;
+            break;
+        case SessionCommandKind::quit: d["cmd"] = "quit"; break;
+    }
+    return dumpSafe(d, -1);
+}
+
+std::string writeSessionHello(const roster::Roster& roster, std::uint64_t stepTicks) {
+    ordered_json d;
+    d["kind"] = "session.hello";
+    d["protocol"] = "race-session";
+    d["schemaVersion"] = session_schema_version;
+    d["stepTicks"] = stepTicks;
+    d["roster"] = ordered_json::parse(writeRoster(roster, true));
+    return dumpSafe(d, -1);
+}
+
+std::string writeSessionStarted(const RaceInput& input, const std::vector<StableId>& playerCrews) {
+    ordered_json d;
+    d["kind"] = "session.started";
+    d["raceId"] = input.raceId;
+    d["tickDurationUs"] = input.tickDurationUs;
+    d["playerCrews"] = playerCrews;
+    return dumpSafe(d, -1);
+}
+
+std::string writeSessionDecision(const PendingDecision& p) {
+    ordered_json d;
+    d["kind"] = "session.decision";
+    d["tick"] = p.tick;
+    d["crewId"] = p.crewId;
+    d["options"] = ordered_json::array();
+    for (const auto& e : p.options) {
+        auto o = evaluationJson(e, false);
+        o.erase("probability");
+        d["options"].push_back(std::move(o));
+    }
+    return dumpSafe(d, -1);
+}
+
+std::string writeSessionPaused(std::uint64_t tick, std::string_view reason) {
+    ordered_json d;
+    d["kind"] = "session.paused";
+    d["tick"] = tick;
+    d["reason"] = std::string(reason);
+    return dumpSafe(d, -1);
+}
+
+std::string writeSessionAccepted(std::string_view command) {
+    ordered_json d;
+    d["kind"] = "session.accepted";
+    d["cmd"] = std::string(command);
+    return dumpSafe(d, -1);
+}
+
+std::string writeSessionRejected(std::string_view command, std::string_view reason, const std::vector<std::string>& issues) {
+    ordered_json d;
+    d["kind"] = "session.rejected";
+    d["cmd"] = std::string(command);
+    d["reason"] = std::string(reason);
+    if (!issues.empty()) d["issues"] = issues;
+    return dumpSafe(d, -1);
+}
+
+std::string writeSessionOutcome(const RaceOutcome& outcome) {
+    ordered_json d;
+    d["kind"] = "session.outcome";
+    d["outcome"] = ordered_json::parse(writeOutcome(outcome));
+    return dumpSafe(d, -1);
 }
 
 } // namespace chariot::race::json

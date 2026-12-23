@@ -66,9 +66,16 @@ def main():
             "-o", out / "presentation"])
         run(CXX + FLAGS + fixtures + jsonl_flags + [ROOT / "tests/projection_test.cpp", jsonl, presentation, projection,
             *policy_objects, *objects, "-o", out / "projection"])
-        run(CXX + FLAGS + fixtures + json_flags + jsonl_flags + [ROOT / "apps/race_cli/main.cpp", adapter, roster, jsonl,
+        host = out / "game_host.o"
+        run(CXX + FLAGS + json_flags + jsonl_flags + ["-ffp-contract=off", "-c", ROOT / "apps/race_cli/game_host.cpp",
+            "-o", host])
+        run(CXX + FLAGS + fixtures + json_flags + jsonl_flags + [ROOT / "apps/race_cli/main.cpp", host, adapter, roster, jsonl,
             presentation, projection, *policy_objects, *objects, "-o", out / "race-cli"])
-        for test in ("contracts", "session", "decisions", "incidents", "surfaces", "integration", "json", "roster", "presentation", "projection"):
+        run(CXX + FLAGS + json_flags + jsonl_flags + ["-I", ROOT / "apps/race_cli", "-isystem", ROOT / "third_party",
+            f"-DCHARIOT_SOURCE_DIR=\"{ROOT}\"", ROOT / "tests/game_host_test.cpp", host, adapter, roster, jsonl,
+            presentation, projection, *policy_objects, *objects, "-o", out / "game_host"])
+        for test in ("contracts", "session", "decisions", "incidents", "surfaces", "integration", "json", "roster", "presentation", "projection",
+                     "game_host"):
             run([out / test])
         cli = out / "race-cli"
         run([cli, "--help"])
@@ -88,6 +95,13 @@ def main():
             json.loads(line)
         run([cli, "run", *player, "--record", out / "record.json"])
         run([cli, "replay", out / "record.json"])
+        served = subprocess.run([str(cli), "serve", str(ROOT / "fixtures/roster/default_roster.json5"), "--rules",
+                                 str(ROOT / "fixtures/rules/baseline.json")],
+                                input=(ROOT / "fixtures/session/default_commands.jsonl").read_text(encoding="utf-8"),
+                                capture_output=True, text=True, check=True)
+        replies = [json.loads(line) for line in served.stdout.splitlines()]
+        assert replies[0]["kind"] == "session.hello" and replies[-1] == {"kind": "session.accepted", "cmd": "quit"}
+        assert not any(r["kind"] == "session.rejected" for r in replies)
         run([cli, "run", *player, "--stop-at", "300", "--checkpoint", out / "checkpoint.json"])
         run([cli, "resume", *player, "--checkpoint", out / "checkpoint.json", "--out", out / "outcome_resumed.json"])
         if (out / "outcome_p4.json").read_text() != (out / "outcome_resumed.json").read_text():

@@ -1,0 +1,419 @@
+import 'dart:convert';
+
+/// race-session/1 (stage G3, ADR-0020, docs/contracts/SESSION.md): the
+/// commands a game window sends to `race-cli serve`, one JSON object per
+/// line, and the session messages the host answers with between the
+/// race-presentation/1 frames of each race.
+
+/// A command to the host. [encode] gives its line without the newline.
+sealed class SessionCommand {
+  const SessionCommand();
+
+  /// The `cmd` name, as in the host's replies (session.accepted,
+  /// session.rejected).
+  String get name;
+  Map<String, Object?> toJson();
+  String encode() => jsonEncode(toJson());
+}
+
+/// Starts a race from [setup], a race-setup document (kind "race-setup",
+/// docs/contracts/CONTENT.md) for the roster the host holds. A race in
+/// progress ends first (its stream ends as aborted).
+final class StartCommand extends SessionCommand {
+  const StartCommand(this.setup);
+  final Map<String, Object?> setup;
+  @override
+  String get name => 'start';
+  @override
+  Map<String, Object?> toJson() => {'cmd': 'start', 'setup': setup};
+}
+
+/// Runs up to [ticks] ticks (at least 1) with a snapshot after each; stops
+/// early at a player decision or the end of the race.
+final class StepCommand extends SessionCommand {
+  StepCommand(this.ticks) {
+    if (ticks < 1) throw ArgumentError.value(ticks, 'ticks', 'at least 1');
+  }
+  final int ticks;
+  @override
+  String get name => 'step';
+  @override
+  Map<String, Object?> toJson() => {'cmd': 'step', 'ticks': ticks};
+}
+
+/// The player's answer to a pending decision: a driver action.
+final class ActionCommand extends SessionCommand {
+  const ActionCommand(this.crewId, this.actionId);
+  final String crewId;
+  final String actionId;
+  @override
+  String get name => 'action';
+  @override
+  Map<String, Object?> toJson() => {
+    'cmd': 'action',
+    'crewId': crewId,
+    'value': actionId,
+  };
+}
+
+/// The owner's signal to a crew; it lasts until another one replaces it.
+enum OwnerSignal { push, hold, careful, none, withdraw }
+
+final class SignalCommand extends SessionCommand {
+  const SignalCommand(this.crewId, this.signal);
+  final String crewId;
+  final OwnerSignal signal;
+  @override
+  String get name => 'signal';
+  @override
+  Map<String, Object?> toJson() => {
+    'cmd': 'signal',
+    'crewId': crewId,
+    'value': signal.name,
+  };
+}
+
+/// Ends the session; an open race ends as aborted and the host exits.
+final class QuitCommand extends SessionCommand {
+  const QuitCommand();
+  @override
+  String get name => 'quit';
+  @override
+  Map<String, Object?> toJson() => {'cmd': 'quit'};
+}
+
+/// A session line that does not follow race-session/1.
+final class SessionProtocolException implements Exception {
+  const SessionProtocolException(this.message);
+  final String message;
+  @override
+  String toString() => 'SessionProtocolException: $message';
+}
+
+/// A message of the host (kind "session.*").
+sealed class SessionMessage {
+  const SessionMessage();
+}
+
+/// The first line of the session: the roster the host holds and the
+/// window's default step.
+final class SessionHello extends SessionMessage {
+  const SessionHello({
+    required this.schemaVersion,
+    required this.stepTicks,
+    required this.roster,
+  });
+  final int schemaVersion;
+  final int stepTicks;
+  final RosterSummary roster;
+}
+
+/// A race started; its race-presentation/1 stream (begin first) follows.
+final class SessionStarted extends SessionMessage {
+  const SessionStarted({
+    required this.raceId,
+    required this.tickDurationUs,
+    required this.playerCrews,
+  });
+  final String raceId;
+  final int tickDurationUs;
+
+  /// Crews whose driver the player controls (controlMode player_driver).
+  final List<String> playerCrews;
+}
+
+/// One option of a decision: a driver action and whether it is open now.
+final class DecisionOption {
+  const DecisionOption({
+    required this.actionId,
+    required this.available,
+    this.failed,
+    this.utility,
+  });
+  final String actionId;
+  final bool available;
+
+  /// The requirement that does not hold, when [available] is false.
+  final String? failed;
+
+  /// The policy's rating of the option (a hint for the player).
+  final double? utility;
+}
+
+/// A player crew's decision is due; the race waits for its action.
+final class SessionDecision extends SessionMessage {
+  const SessionDecision({
+    required this.tick,
+    required this.crewId,
+    required this.options,
+  });
+  final int tick;
+  final String crewId;
+  final List<DecisionOption> options;
+}
+
+enum PauseReason {
+  /// The step's ticks ran (or a race just started).
+  step,
+
+  /// A player decision waits.
+  decision,
+  completed,
+  faulted,
+}
+
+/// The host is waiting for the next command at [tick].
+final class SessionPaused extends SessionMessage {
+  const SessionPaused(this.tick, this.reason);
+  final int tick;
+  final PauseReason reason;
+}
+
+final class SessionAccepted extends SessionMessage {
+  const SessionAccepted(this.cmd);
+  final String cmd;
+}
+
+/// A command was refused; nothing changed. [reason] is a code
+/// (docs/contracts/SESSION.md), [issues] human-readable details.
+final class SessionRejected extends SessionMessage {
+  const SessionRejected(this.cmd, this.reason, this.issues);
+  final String cmd;
+  final String reason;
+  final List<String> issues;
+}
+
+/// The race's outcome document (race-outcome, RACE_API.md).
+final class SessionOutcome extends SessionMessage {
+  const SessionOutcome(this.outcome);
+  final Map<String, Object?> outcome;
+
+  /// The outcome's result: finished, stopped_by_crash...
+  String? get result => outcome['result'] as String?;
+}
+
+/// What a window needs of the roster to offer a race: names and choices.
+/// [raw] is the whole roster document.
+final class RosterSummary {
+  const RosterSummary({
+    required this.rosterId,
+    required this.drivers,
+    required this.horses,
+    required this.chariots,
+    required this.tracks,
+    required this.raceTypes,
+    required this.raw,
+  });
+  final String rosterId;
+  final List<RosterEntry> drivers;
+  final List<RosterEntry> horses;
+  final List<RosterEntry> chariots;
+  final List<RosterTrack> tracks;
+  final List<RosterRaceType> raceTypes;
+  final Map<String, Object?> raw;
+
+  /// The display name of a driver, horse or chariot; the ID when unknown.
+  String nameOf(String id) {
+    for (final list in [drivers, horses, chariots]) {
+      for (final entry in list) {
+        if (entry.id == id) return entry.name;
+      }
+    }
+    return id;
+  }
+}
+
+final class RosterEntry {
+  const RosterEntry(this.id, this.name);
+  final String id;
+  final String name;
+}
+
+final class RosterTrack {
+  const RosterTrack(this.trackId, this.name, this.laps, this.laneCount);
+  final String trackId;
+  final String name;
+  final int laps;
+  final int laneCount;
+}
+
+final class RosterRaceType {
+  const RosterRaceType(
+    this.raceTypeId,
+    this.name,
+    this.category, {
+    this.laps,
+    this.maxCrews,
+  });
+  final String raceTypeId;
+  final String name;
+
+  /// Horses per chariot: 1, 2 or 4.
+  final int category;
+  final int? laps;
+  final int? maxCrews;
+}
+
+/// The kind of a decoded line: a session message ("session.*") or not.
+bool isSessionKind(Object? kind) =>
+    kind is String && kind.startsWith('session.');
+
+/// Parses a decoded session line. Throws [SessionProtocolException].
+SessionMessage parseSessionMessage(Map<String, Object?> object) {
+  final kind = object['kind'];
+  switch (kind) {
+    case 'session.hello':
+      if (object['protocol'] != 'race-session') {
+        throw const SessionProtocolException(
+          'hello: protocol is not race-session',
+        );
+      }
+      final version = _int(object, 'schemaVersion');
+      if (version != 1) {
+        throw SessionProtocolException(
+          'hello: unsupported schemaVersion $version',
+        );
+      }
+      return SessionHello(
+        schemaVersion: version,
+        stepTicks: _int(object, 'stepTicks'),
+        roster: parseRosterSummary(_map(object, 'roster')),
+      );
+    case 'session.started':
+      return SessionStarted(
+        raceId: _string(object, 'raceId'),
+        tickDurationUs: _int(object, 'tickDurationUs'),
+        playerCrews: _strings(object, 'playerCrews'),
+      );
+    case 'session.decision':
+      return SessionDecision(
+        tick: _int(object, 'tick'),
+        crewId: _string(object, 'crewId'),
+        options: [
+          for (final option in _list(object, 'options'))
+            if (option is Map<String, Object?>)
+              DecisionOption(
+                actionId: _string(option, 'actionId'),
+                available: _bool(option, 'available'),
+                failed: option['failed'] as String?,
+                utility: (option['utility'] as num?)?.toDouble(),
+              )
+            else
+              throw const SessionProtocolException(
+                'decision: option is not an object',
+              ),
+        ],
+      );
+    case 'session.paused':
+      final reason = _string(object, 'reason');
+      final value = PauseReason.values.where((r) => r.name == reason);
+      if (value.isEmpty) {
+        throw SessionProtocolException('paused: unknown reason $reason');
+      }
+      return SessionPaused(_int(object, 'tick'), value.first);
+    case 'session.accepted':
+      return SessionAccepted(_string(object, 'cmd'));
+    case 'session.rejected':
+      return SessionRejected(
+        _string(object, 'cmd'),
+        _string(object, 'reason'),
+        object.containsKey('issues') ? _strings(object, 'issues') : const [],
+      );
+    case 'session.outcome':
+      return SessionOutcome(_map(object, 'outcome'));
+    default:
+      throw SessionProtocolException('unknown session message $kind');
+  }
+}
+
+RosterSummary parseRosterSummary(Map<String, Object?> roster) {
+  List<RosterEntry> entries(String key, String idKey) => [
+    for (final item in _list(roster, key))
+      if (item is Map<String, Object?>)
+        RosterEntry(
+          _string(item, idKey),
+          item['name'] as String? ?? _string(item, idKey),
+        )
+      else
+        throw SessionProtocolException('roster: $key holds a non-object'),
+  ];
+  return RosterSummary(
+    rosterId: _string(roster, 'rosterId'),
+    drivers: entries('drivers', 'characterId'),
+    horses: entries('horses', 'characterId'),
+    chariots: entries('chariots', 'chariotId'),
+    tracks: [
+      for (final item in _list(roster, 'tracks'))
+        if (item is Map<String, Object?>)
+          RosterTrack(
+            _string(item, 'trackId'),
+            item['name'] as String? ?? _string(item, 'trackId'),
+            _int(item, 'laps'),
+            _int(item, 'laneCount'),
+          )
+        else
+          throw const SessionProtocolException(
+            'roster: tracks holds a non-object',
+          ),
+    ],
+    raceTypes: [
+      for (final item in _list(roster, 'raceTypes'))
+        if (item is Map<String, Object?>)
+          RosterRaceType(
+            _string(item, 'raceTypeId'),
+            item['name'] as String? ?? _string(item, 'raceTypeId'),
+            _int(item, 'category'),
+            laps: item.containsKey('laps') ? _int(item, 'laps') : null,
+            maxCrews: item.containsKey('maxCrews')
+                ? _int(item, 'maxCrews')
+                : null,
+          )
+        else
+          throw const SessionProtocolException(
+            'roster: raceTypes holds a non-object',
+          ),
+    ],
+    raw: roster,
+  );
+}
+
+String _string(Map<String, Object?> o, String key) {
+  final value = o[key];
+  if (value is String) return value;
+  throw SessionProtocolException('$key: expected a string');
+}
+
+int _int(Map<String, Object?> o, String key) {
+  final value = o[key];
+  if (value is int) return value;
+  if (value is double && value.isFinite && value == value.truncateToDouble()) {
+    return value.toInt();
+  }
+  throw SessionProtocolException('$key: expected an integer');
+}
+
+bool _bool(Map<String, Object?> o, String key) {
+  final value = o[key];
+  if (value is bool) return value;
+  throw SessionProtocolException('$key: expected true or false');
+}
+
+List<Object?> _list(Map<String, Object?> o, String key) {
+  final value = o[key];
+  if (value is List<Object?>) return value;
+  throw SessionProtocolException('$key: expected an array');
+}
+
+Map<String, Object?> _map(Map<String, Object?> o, String key) {
+  final value = o[key];
+  if (value is Map<String, Object?>) return value;
+  throw SessionProtocolException('$key: expected an object');
+}
+
+List<String> _strings(Map<String, Object?> o, String key) => [
+  for (final item in _list(o, key))
+    if (item is String)
+      item
+    else
+      throw SessionProtocolException('$key: expected strings'),
+];

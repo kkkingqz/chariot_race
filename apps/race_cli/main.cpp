@@ -6,6 +6,7 @@
 #include "chariot/race_policies/scripted.hpp"
 #include "chariot/race_policies/utility.hpp"
 #include "chariot/race_roster/roster.hpp"
+#include "game_host.hpp"
 #include "demo_input.hpp"
 #include "lanes_input.hpp"
 #include "paced_presenter.hpp"
@@ -100,6 +101,12 @@ void help() {
               << "  race-cli roster <roster.json>          check a roster (G2) and list what it holds\n"
               << "  race-cli build <roster.json> <setup.json> [--out input.json]\n"
               << "      builds the race input of a setup from a roster (stdout unless --out)\n"
+              << "  race-cli serve <roster.json> [--rules] [--policy] [--catalog] [--injuries] [--step ticks]\n"
+              << "               [--scope public|debug]\n"
+              << "      the game host (G3): reads race-session/1 commands on stdin (start, step,\n"
+              << "      action, signal, quit), answers on stdout with session messages and each\n"
+              << "      race's race-presentation/1 frames; --step is the window's default step (10);\n"
+              << "      --scope public (default) hides hidden values, debug shows them\n"
               << "  race-cli present <input.json> [--rules] [--policy] [--script] [--catalog] [--injuries]\n"
               << "               [--out stream.jsonl] [--pace speed] [--every ticks] [--scope public|debug]\n"
               << "      runs the race and writes it as race-presentation/1 (stdout unless --out),\n"
@@ -708,6 +715,62 @@ int main(int argc, char* argv[]) {
             rules = std::move(*loaded);
         }
         return presentRace(std::move(*input), std::move(rules), *options, present);
+    }
+    if (args.size() >= 2 && args[0] == "serve") {
+        // --step and --scope belong to serve; --rules, --policy, --catalog and
+        // --injuries are run's inputs. The policy defaults to utility here.
+        std::uint64_t stepTicks = 10;
+        // Public by default: the window must not see rivals' hidden values.
+        auto scope = chariot::presentation::Scope::public_view;
+        std::vector<std::string_view> rest{args[0], args[1]};
+        bool policyGiven = false;
+        for (std::size_t i = 2; i < args.size(); i += 2) {
+            if (i + 1 >= args.size()) { help(); return 2; }
+            const auto value = args[i + 1];
+            if (args[i] == "--step") {
+                const auto step = parseUnsigned(value);
+                if (!step || *step == 0) { help(); return 2; }
+                stepTicks = *step;
+            } else if (args[i] == "--scope") {
+                if (value == "public") scope = chariot::presentation::Scope::public_view;
+                else if (value == "debug") scope = chariot::presentation::Scope::debug;
+                else { help(); return 2; }
+            } else if (args[i] == "--rules" || args[i] == "--policy" || args[i] == "--catalog" || args[i] == "--injuries") {
+                policyGiven = policyGiven || args[i] == "--policy";
+                rest.push_back(args[i]);
+                rest.push_back(value);
+            } else {
+                help();
+                return 2;
+            }
+        }
+        if (!policyGiven) {
+            rest.push_back("--policy");
+            rest.push_back("utility");
+        }
+        auto options = parseOptions(rest, 2, true);
+        if (!options) { help(); return 2; }
+        auto pool = load<chariot::roster::Roster>(std::string(args[1]), json::parseRoster);
+        if (!pool) return 1;
+        if (const auto issues = chariot::roster::validateRoster(*pool); !issues.empty()) {
+            for (const auto& issue : issues)
+                std::cerr << chariot::roster::toString(issue.code) << " at " << issue.field << ": " << issue.message << '\n';
+            return 1;
+        }
+        race_cli::GameHostOptions host;
+        if (options->rules) {
+            auto loaded = load<Ruleset>(*options->rules, json::parseRuleset);
+            if (!loaded) return 1;
+            host.rules = std::move(*loaded);
+        }
+        // Load the catalogues once: every race of the session shares them.
+        auto ports = buildPorts(*options, RaceInput{});
+        if (!ports) return 1;
+        host.stepTicks = stepTicks;
+        host.scope = scope;
+        host.ports = [shared = *ports](const RaceInput&) { return std::optional<SessionPorts>(shared); };
+        race_cli::GameHost game(std::move(*pool), std::move(host), std::cout);
+        return game.run(std::cin);
     }
     if (!args.empty() && args[0] == "present-demo") {
         std::optional<std::string> outPath;

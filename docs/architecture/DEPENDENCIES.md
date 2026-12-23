@@ -13,7 +13,9 @@ future reference-policies --> race_core/public ports
 race_presentation --> race_core/public (headers chariot/presentation/, ADR-0005)
 race_present_jsonl --> race_presentation + race_core/public (headers chariot/presentation_jsonl/)
 race-cli --> race_present_jsonl
-future viewer/ (Flutter, ADR-0006) --> race-presentation/1 stream only, no C++ link
+race-cli --> race_game_host
+race_game_host --> race_core + race_json + race_roster + race_present_jsonl
+viewer/ (Flutter, ADR-0006) --> race-presentation/1 and race-session/1 lines of a child process only (ADR-0020), no C++ link
 future workbench --> race_core/public + presentation
 future world-race integration --> race_core/public + world public APIs
 race_core --> C++20 standard library

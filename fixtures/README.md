@@ -14,6 +14,7 @@ Synthetic inputs, not balanced racing content.
 - `presentation/oval_race.jsonl` — the real race of `lanes/oval_v5.json` (since G1; `oval_v4.json` before) (utility, baseline), записанный `race-cli present … --scope debug --every 5`; golden-файл CTest `cli-present-race-golden` (Linux) и встроенное демо просмотрщика. Обновлять той же командой после намеренного изменения заезда или проекции.
 - `roster/default_roster.json5` — default test roster (G2, ADR-0019): 8 drivers and 24 horses with names, 8 chariots, the big oval with rough ground and a log, a small oval with a narrowing, three race types (1, 2, 4 horses). Random attributes, not balance.
 - `roster/default_setup.json5` — default test race setup: bigas on the big oval, six crews, the first driven by the player; `race-cli build` turns the two files into a race input.
+- `session/default_commands.jsonl` — race-session/1 commands (G3, ADR-0020) for `race-cli serve` with the default roster: start the default setup, a step of 10 ticks (it stops at the player's first decision), accelerate, a push signal, another step, quit (CTest `cli-serve`, smoke).
 - `presentation/scripted_demo.hpp` + `presentation/scripted_demo.jsonl` — a hand-scripted race-presentation/1 stream (speeds and lateral moves written by hand; no rules, decisions or physics) and its golden output, refreshed with `race-cli present-demo --out fixtures/presentation/scripted_demo.jsonl` after an intended change.
 
 New fixtures should state the intended scenario and assumptions.

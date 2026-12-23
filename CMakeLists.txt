@@ -115,9 +115,17 @@ if(RACE_BUILD_PRESENTATION)
 endif()
 
 if(RACE_BUILD_CLI)
+    # The game host (G3) is a small library so that tests drive it in memory.
+    add_library(race_game_host STATIC apps/race_cli/game_host.cpp)
+    target_include_directories(race_game_host PUBLIC apps/race_cli)
+    target_link_libraries(race_game_host PUBLIC chariot::race_core chariot::race_json chariot::race_roster
+                          chariot::race_present_jsonl)
+    race_warnings(race_game_host)
+    race_presentation_numbers(race_game_host)
+
     add_executable(race-cli apps/race_cli/main.cpp)
     target_link_libraries(race-cli PRIVATE chariot::race_core chariot::race_policies chariot::race_json
-                          chariot::race_present_jsonl)
+                          chariot::race_present_jsonl race_game_host)
     target_include_directories(race-cli PRIVATE fixtures)
     race_warnings(race-cli)
     race_presentation_numbers(race-cli)
@@ -191,6 +199,15 @@ if(BUILD_TESTING)
     endif()
 
     if(RACE_BUILD_CLI)
+        add_executable(race-game-host-tests tests/game_host_test.cpp)
+        target_link_libraries(race-game-host-tests PRIVATE race_game_host chariot::race_policies)
+        target_include_directories(race-game-host-tests SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+        target_compile_definitions(race-game-host-tests PRIVATE CHARIOT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        race_warnings(race-game-host-tests)
+        add_test(NAME game-host-g3 COMMAND race-game-host-tests)
+    endif()
+
+    if(RACE_BUILD_CLI)
         set(FX ${CMAKE_CURRENT_SOURCE_DIR}/fixtures)
         add_test(NAME cli-help COMMAND race-cli --help)
         add_test(NAME cli-validate-demo COMMAND race-cli validate-demo)
@@ -212,6 +229,15 @@ if(BUILD_TESTING)
                  --out ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
         add_test(NAME cli-build-validates COMMAND race-cli validate ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
         set_tests_properties(cli-build-validates PROPERTIES DEPENDS cli-build)
+        add_test(NAME cli-serve COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;serve;${FX}/roster/default_roster.json5;--rules;${FX}/rules/baseline.json"
+                 -DINPUT=${FX}/session/default_commands.jsonl -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/serve_session.cmake)
+        add_test(NAME cli-serve-usage COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;serve;${FX}/roster/default_roster.json5;--script;x.json" -DEXPECTED=2
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_exit.cmake)
+        add_test(NAME cli-serve-bad-roster COMMAND ${CMAKE_COMMAND}
+                 "-DCMD=$<TARGET_FILE:race-cli>;serve;${FX}/roster/default_setup.json5" -DEXPECTED=1
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_exit.cmake)
         add_test(NAME cli-build-refuses COMMAND race-cli build ${FX}/roster/default_roster.json5 ${FX}/lanes/oval_v5.json)
         set_tests_properties(cli-build-refuses PROPERTIES WILL_FAIL TRUE)
         add_test(NAME cli-run-utility COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json

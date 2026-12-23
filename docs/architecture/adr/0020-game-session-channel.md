@@ -1,0 +1,24 @@
+# ADR 0020 — Game session channel (race-session/1)
+Status: accepted-for-prototype
+Date: 2026-12-23
+
+## Context and evidence
+Owner, 2026-12-22 (game UI task): the race is turn-based, "a step advances a set number of ticks"; the step stops when the player's driver needs a decision; "the picture moves smoothly" within a step; the player chooses actions in the bottom panel; rivals' hidden psychology stays hidden. Plan stage G3: a two-way channel between the window and the simulation (start, step N ticks, action, signal), before the race window (G4) and the pre-start window (G5).
+Until now the window only read: race-presentation/1 is one way, from a host to a viewer (ADR-0005, ADR-0006), and `race-cli play` talks to a person on a terminal, not to a window.
+
+## Decision
+- **Protocol race-session/1** ([SESSION.md](../../contracts/SESSION.md)): JSON lines. The window writes commands `start` (a race-setup document, ADR-0019), `step` (`ticks` ≥ 1), `action` (`crewId`, action ID), `signal` (`crewId`, owner signal) and `quit`. The host writes `session.*` messages — `hello` (protocol, schema 1, the default step, the roster), `started` (race, tick length, player crews), `decision` (a player crew's options with availability, the failed requirement and the policy's rating), `paused` (tick, reason step/decision/completed/faulted), `accepted`, `rejected` (command, reason code, details), `outcome` (the race-outcome document) — and, between them, each race's own race-presentation/1 stream unchanged (`begin` … `end`). The two are told apart by `kind`.
+- **One final reply per command**, in command order: `paused` for start and step, `accepted` for action, signal and quit, `rejected` for any refusal. A refusal changes nothing. The window always knows when the host is waiting.
+- **Host `race-cli serve <roster>`**: one process for the whole game; it validates the roster at start, then builds each race with `buildRaceInput`. A step advances the race one tick at a time with a snapshot after each, so the window animates between whole ticks; it stops early at a player decision (`waiting_for_input`) or at the end of the race. A new `start` ends a race in progress (`end` reason `aborted`); so do `quit` and the end of stdin. The race runs exactly as without the host (same digest).
+- **Defaults**: policy `utility` for the rivals, the window's default step 10 ticks (1 s at 100 ms ticks, `--step`), scope `public` so frames carry no hidden values (`--scope debug` for development).
+- **Code**: `apps/race_cli/game_host.{hpp,cpp}` (`GameHost`, a small static library `race_game_host` so tests drive it in memory) and the JSON adapter's session codec (`parseSessionCommand`, `writeSessionCommand`, the `writeSession*` messages, `writeRoster`). The race-setup reader is shared by the setup file and the `start` command.
+- **Dart side**: `package:race_presentation_protocol/race_session.dart` — command classes, message parsing with a roster summary (names, tracks, race types), and `GameSession`: reads the host's output, keeps the session status (connecting, idle, busy, ready, deciding, finished, failed, closed), the pending decisions, the last pause, outcome and refusal, and the current race as a `RecordingView` fed line by line through the same reader as every stream. It sends commands through a callback, so it starts no process itself (the app does that in G4).
+
+## Alternatives
+A library call from Flutter into the race core (FFI): ties the window to the C++ build and breaks the process boundary of ADR-0006. A step that runs N ticks and shows only the last snapshot: the owner wants smooth motion, and one snapshot per tick is what the viewer already animates. Sending decisions inside snapshots: the presentation protocol stays a pure picture of the race (ADR-0005), decisions are the session's business. Debug scope by default: it would hand the window the rivals' hidden values.
+
+## Contract/version impact
+New protocol race-session/1 and CLI command `serve`; RaceInput, the race core, race-presentation/1 and the roster documents are unchanged. The JSON adapter gains the session codec and `writeRoster`; `race-cli` links the new `race_game_host` library.
+
+## Verification
+tests/game_host_test.cpp (hello and its roster, start, snapshots tick by tick, stop at the player's decision, refusals from the host and the race, action and signal, a full race to the end with outcome after `end`, the same digest as a direct run, a refused setup, a new race replacing one in progress, quit, end of input, blank lines, the command codec and roster round trip); CTest `game-host-g3`, `cli-serve`, `cli-serve-usage`, `cli-serve-bad-roster`; Dart `test/session_test.dart` (commands, messages, session status through a whole race, refusals, a replaced race, protocol errors, and a full race against the real `race-cli serve` when it is built).

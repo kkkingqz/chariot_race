@@ -84,5 +84,36 @@ struct ReplayRecord {
 [[nodiscard]] Parsed<roster::Roster> parseRoster(std::string_view text);
 [[nodiscard]] Parsed<roster::RaceSetup> parseRaceSetup(std::string_view text);
 [[nodiscard]] std::string writeRaceSetup(const roster::RaceSetup& setup);
+// A roster as a document, or as one line (no newline) to embed in a stream.
+[[nodiscard]] std::string writeRoster(const roster::Roster& roster, bool oneLine = false);
+
+// G3 (ADR-0020): race-session/1, the two-way line protocol between a game
+// window and `race-cli serve` (docs/contracts/SESSION.md). Commands come one
+// JSON object per line; the host answers with session messages (kind
+// "session.*") between the race-presentation/1 frames of each race.
+enum class SessionCommandKind : std::uint8_t { start, step, action, signal, quit };
+struct SessionCommand {
+    SessionCommandKind kind{SessionCommandKind::quit};
+    std::optional<roster::RaceSetup> setup;  // start
+    std::uint64_t ticks{};                   // step: at least 1
+    StableId crewId;                         // action, signal
+    std::string value;                       // action: action ID; signal: push, hold, careful, none, withdraw
+};
+[[nodiscard]] Parsed<SessionCommand> parseSessionCommand(std::string_view line);
+[[nodiscard]] std::string writeSessionCommand(const SessionCommand& command);  // One line, no newline.
+
+// Session messages, one line each, no newline.
+inline constexpr std::uint32_t session_schema_version = 1;
+[[nodiscard]] std::string writeSessionHello(const roster::Roster& roster, std::uint64_t stepTicks);
+[[nodiscard]] std::string writeSessionStarted(const RaceInput& input, const std::vector<StableId>& playerCrews);
+[[nodiscard]] std::string writeSessionDecision(const PendingDecision& pending);
+// reason: step (the step's ticks ran), decision (a player decision waits),
+// completed, faulted.
+[[nodiscard]] std::string writeSessionPaused(std::uint64_t tick, std::string_view reason);
+[[nodiscard]] std::string writeSessionAccepted(std::string_view command);
+// issues: human-readable lines (a refused setup lists its problems).
+[[nodiscard]] std::string writeSessionRejected(std::string_view command, std::string_view reason,
+                                               const std::vector<std::string>& issues = {});
+[[nodiscard]] std::string writeSessionOutcome(const RaceOutcome& outcome);
 
 } // namespace chariot::race::json
