@@ -148,11 +148,11 @@ struct FrameIssue {
 [[nodiscard]] std::uint64_t pacingDelayMicroseconds(std::uint64_t previousTick, std::uint64_t tick,
                                                     std::uint32_t tickDurationUs, double speed) noexcept;
 
-// Projection of a valid RaceInput: track and crews, crews ordered by crewId.
 // Whether a snapshot may carry hidden values for this crew: every crew in
 // debug scope, player crews (controlMode player_driver) in player scope.
 [[nodiscard]] bool hiddenValuesShown(const PresentationBegin& begin, const StableId& crewId) noexcept;
 
+// Projection of a valid RaceInput: track and crews, crews ordered by crewId.
 [[nodiscard]] PresentationBegin makeBegin(const race::RaceInput& input, Scope scope = Scope::public_view);
 
 // Shape checks of single frames against the begin frame. Ordering of revisions

@@ -82,6 +82,8 @@ Future<Widget> openGame(List<String> args, GlyphCatalog glyphs) async {
     return failed('Не удалось запустить ${args.first}: ${error.message}');
   }
   process.stderr.listen(stderr.add, onError: (Object _) {});
+  // Writing to a host that has gone fails; the session shows it as closed.
+  unawaited(process.stdin.done.catchError((Object _) {}));
   final session = GameSession(
     output: process.stdout,
     send: process.stdin.writeln,

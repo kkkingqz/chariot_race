@@ -257,9 +257,19 @@ void raceToTheEnd() {
     const auto outcome = std::find_if(lines.begin(), lines.end(), [](const json& l) { return l["kind"] == "session.outcome"; });
     check(end != lines.end() && (*end)["reason"] == "completed", "its stream ends as completed");
     check(outcome != lines.end() && end < outcome, "then the outcome follows");
-    if (outcome != lines.end())
+    if (outcome != lines.end()) {
         check((*outcome)["outcome"]["kind"] == "race-outcome" && (*outcome)["outcome"]["result"] == "finished",
               "the outcome is the race's outcome document");
+        const auto& doc = (*outcome)["outcome"];
+        check(doc["classification"].size() == 6, "the whole classification is public");
+        bool ownOnly = doc["actors"].size() == 3 && doc["equipment"].size() == 1 &&
+                       doc["equipment"][0]["crewId"] == "crew.cassius";
+        for (const auto& actor : doc["actors"]) {
+            const auto id = actor["characterId"].get<std::string>();
+            ownOnly = ownOnly && (id == "driver.cassius" || id == "horse.ventus" || id == "horse.aquila");
+        }
+        check(ownOnly, "the outcome keeps final Stamina and equipment of the player's crew only");
+    }
 
     // The same race run directly, with the same answers, ends the same way:
     // showing every tick does not change the race.
@@ -325,6 +335,19 @@ void refusalsAndRestart() {
 
     lines = h.send(R"({"cmd":"quit"})");
     check(lines.size() == 2 && lines[0]["kind"] == "end" && lines[1]["kind"] == "session.accepted", "quit ends the open race");
+}
+
+// Public scope: no hidden values at all, not even the player's.
+void publicScope() {
+    Harness h(presentation::Scope::public_view);
+    const auto lines = h.send(startLine(defaultSetup()));
+    const auto* begin = find(lines, "begin");
+    check(begin && (*begin)["scope"] == "public", "serve --scope public says so");
+    bool none = true;
+    for (const auto& l : lines)
+        if (l["kind"] == "snapshot")
+            for (const auto& crew : l["crews"]) none = none && !crew.contains("debug");
+    check(none, "public scope frames carry no hidden values");
 }
 
 // A race that runs out of ticks faults: its stream ends as faulted, no outcome.
@@ -446,6 +469,7 @@ int main() {
     raceToTheEnd();
     refusalsAndRestart();
     faultedRace();
+    publicScope();
     severalPlayers();
     runLoop();
     codec();

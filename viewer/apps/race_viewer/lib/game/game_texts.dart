@@ -42,6 +42,11 @@ abstract final class GameTexts {
     'cut_in': 'Подрезать',
     'press': 'Толкнуть',
     'strike': 'Удар хлыстом',
+    // Horses' own actions (shown, never chosen by the player).
+    'obey': 'Лошади слушаются',
+    'hold_back': 'Лошади сдерживаются',
+    'refuse_risky': 'Лошади отказываются рисковать',
+    'panic': 'Лошади в панике',
   };
 
   static String action(String id) => _actions[id] ?? id;
@@ -107,6 +112,14 @@ abstract final class GameTexts {
     };
   }
 
+  /// The race's result (race-outcome `result`).
+  static String result(String? result) => switch (result) {
+    'finished' => 'заезд завершён',
+    'stopped_by_crash' => 'заезд остановлен из-за аварии',
+    null => 'заезд закончился',
+    _ => result,
+  };
+
   static String rejection(SessionRejected rejected) {
     final reason = switch (rejected.reason) {
       'decision_pending' => 'сначала нужно решение',
@@ -115,6 +128,15 @@ abstract final class GameTexts {
       'crew_not_racing' => 'экипаж не в заезде',
       'already_answered' => 'решение уже принято',
       'invalid_setup' => 'выбор заезда не подходит',
+      'invalid_race' => 'заезд с таким выбором не собрать',
+      'invalid_command' => 'симуляция не поняла команду',
+      'ports_unavailable' => 'симуляция не может начать заезд',
+      'unknown_crew' => 'нет такого экипажа',
+      'not_waiting' => 'решения сейчас не ждут',
+      'no_decision_pending' => 'у экипажа нет решения',
+      'unknown_action' => 'нет такого действия',
+      'horse_action' => 'это действие лошадей',
+      'unknown_signal' => 'нет такого сигнала',
       _ => rejected.reason,
     };
     final details = rejected.issues.isEmpty

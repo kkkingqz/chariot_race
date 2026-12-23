@@ -33,6 +33,9 @@ Map<String, Object?>? quickSetup(RosterSummary roster, {int seed = 1}) {
     'crews': [
       for (var i = 0; i < crews; i++)
         {
+          // Explicit, so the window knows each crew's ID without the host's
+          // naming rule.
+          'crewId': _crewId(roster.drivers[i].id, i),
           'driverId': roster.drivers[i].id,
           'horseIds': [
             for (var h = 0; h < horsesPerCrew; h++)
@@ -43,4 +46,11 @@ Map<String, Object?>? quickSetup(RosterSummary roster, {int seed = 1}) {
         },
     ],
   };
+}
+
+String _crewId(String driverId, int index) {
+  final name = driverId.startsWith('driver.')
+      ? driverId.substring('driver.'.length)
+      : driverId;
+  return name.isEmpty ? 'crew.$index' : 'crew.$name';
 }

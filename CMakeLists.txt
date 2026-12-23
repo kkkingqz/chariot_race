@@ -327,6 +327,14 @@ if(BUILD_TESTING)
                      -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/oval_race.jsonl
                      -DGOLDEN=${FX}/presentation/oval_race.jsonl
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/present_race_golden.cmake)
+            # The game window's tests replay recorded sessions of the real host
+            # (G4); they must still match what the host answers today.
+            find_package(Python3 COMPONENTS Interpreter)
+            if(Python3_FOUND)
+                add_test(NAME game-transcripts-current
+                         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/viewer/tool/record_game_transcript.py
+                                 $<TARGET_FILE:race-cli> ${CMAKE_CURRENT_SOURCE_DIR}/viewer/apps/race_viewer/test/data --check)
+            endif()
         endif()
         add_test(NAME cli-present-race COMMAND race-cli present ${FX}/lanes/oval_v2.json --rules ${FX}/rules/baseline.json
                  --script ${FX}/lanes/oval_script.json --out ${CMAKE_CURRENT_BINARY_DIR}/oval_v2_race.jsonl)

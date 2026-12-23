@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""Records a race-session/1 transcript for the game window's tests (G4).
+"""Records race-session/1 transcripts for the game window's tests (G4).
 
-Runs `race-cli serve` on the default roster, starts the quick setup the
-window picks (game/quick_setup.dart, seed 1), then plays: step 10, answer
-the decision with the best-rated action, step 10 twice more. Writes one
-JSON object per line: {"cmd": <command or null for hello>, "reply": [lines]}.
+Runs `race-cli serve` on the default roster and starts the quick setup the
+window picks (game/quick_setup.dart, seed 1). Two scenarios:
+- short: step 10, answer the decision with the best-rated action, step 10
+  twice more;
+- full: "До решения" (steps of 50 until a decision) and the best-rated
+  answer until the race ends, then a new race with the same setup.
+Each file holds one JSON object per line: {"cmd": <command or null for
+hello>, "reply": [lines]}.
 
-  python3 viewer/tool/record_game_transcript.py build/race-cli \
-      viewer/apps/race_viewer/test/data/game_transcript.jsonl
+  python3 viewer/tool/record_game_transcript.py build/race-cli viewer/apps/race_viewer/test/data
+  python3 viewer/tool/record_game_transcript.py build/race-cli viewer/apps/race_viewer/test/data --check
+
+--check records into a temporary folder and fails when a file differs (the
+race or the host changed: record again and look at the tests).
 """
 import json
 import pathlib
@@ -27,7 +34,9 @@ def quick_setup(roster, seed=1):
              "raceId": f"race.quick.{race_type['raceTypeId']}.{track['trackId']}",
              "raceTypeId": race_type["raceTypeId"], "trackId": track["trackId"], "seed": seed, "crews": []}
     for i in range(crews):
-        crew = {"driverId": roster["drivers"][i]["characterId"],
+        driver = roster["drivers"][i]["characterId"]
+        name = driver[len("driver."):] if driver.startswith("driver.") else driver
+        crew = {"crewId": f"crew.{name}" if name else f"crew.{i}", "driverId": driver,
                 "horseIds": [roster["horses"][i * per + h]["characterId"] for h in range(per)],
                 "chariotId": roster["chariots"][i]["chariotId"]}
         if i == 0:
@@ -36,8 +45,7 @@ def quick_setup(roster, seed=1):
     return setup
 
 
-def main():
-    cli, out = sys.argv[1], pathlib.Path(sys.argv[2])
+def record(cli, scenario):
     host = subprocess.Popen([cli, "serve", str(ROOT / "fixtures/roster/default_roster.json5"), "--rules",
                              str(ROOT / "fixtures/rules/baseline.json")],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -60,20 +68,51 @@ def main():
         entries.append({"cmd": command, "reply": reply})
         return [json.loads(line) for line in reply]
 
+    def answer(reply):
+        decision = next(m for m in reply if m["kind"] == "session.decision")
+        best = max((o for o in decision["options"] if o["available"]), key=lambda o: o["utility"])
+        send({"cmd": "action", "crewId": decision["crewId"], "value": best["actionId"]})
+
     hello = host.stdout.readline().rstrip("\n")
     entries.append({"cmd": None, "reply": [hello]})
-    send({"cmd": "start", "setup": quick_setup(json.loads(hello)["roster"])})
-    reply = send({"cmd": "step", "ticks": 10})
-    decision = next(m for m in reply if m["kind"] == "session.decision")
-    best = max((o for o in decision["options"] if o["available"]), key=lambda o: o["utility"])
-    send({"cmd": "action", "crewId": decision["crewId"], "value": best["actionId"]})
-    for _ in range(2):
-        send({"cmd": "step", "ticks": 10})
+    setup = quick_setup(json.loads(hello)["roster"])
+    send({"cmd": "start", "setup": setup})
+    if scenario == "short":
+        answer(send({"cmd": "step", "ticks": 10}))
+        for _ in range(2):
+            send({"cmd": "step", "ticks": 10})
+    else:
+        while True:
+            reply = send({"cmd": "step", "ticks": 50})
+            reason = reply[-1].get("reason")
+            if reason == "decision":
+                answer(reply)
+            elif reason in ("completed", "faulted"):
+                break
+        send({"cmd": "start", "setup": setup})
     host.stdin.close()
     host.wait()
-    out.write_text("".join(json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in entries),
-                   encoding="utf-8")
-    print(f"{out}: {len(entries)} exchanges")
+    return "".join(json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in entries)
+
+
+FILES = {"short": "game_transcript.jsonl", "full": "game_full_transcript.jsonl"}
+
+
+def main():
+    cli, folder = sys.argv[1], pathlib.Path(sys.argv[2])
+    check = "--check" in sys.argv[3:]
+    stale = []
+    for scenario, name in FILES.items():
+        text = record(cli, scenario)
+        path = folder / name
+        if check:
+            if not path.exists() or path.read_text(encoding="utf-8") != text:
+                stale.append(name)
+        else:
+            path.write_text(text, encoding="utf-8")
+            print(f"{path}: {text.count(chr(10))} exchanges")
+    if stale:
+        raise SystemExit("stale transcripts (record them again): " + ", ".join(stale))
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -147,7 +148,23 @@ void GameHost::closeRace(chariot::presentation::EndReason reason) {
 void GameHost::finishIfOver() {
     if (!session_ || !over(session_->status()) || !raceOpen_) return;
     closeRace(chariot::presentation::SessionProjection::end(session_->status()).reason);
-    if (const auto outcome = session_->outcome()) line(json::writeSessionOutcome(*outcome));
+    if (auto outcome = session_->outcome()) {
+        // Outside debug scope the rivals' final Stamina and equipment stay
+        // hidden, as in the frames: only the player's crews keep them.
+        // Classification, injuries and deaths are public (badges, states).
+        if (options_.scope != chariot::presentation::Scope::debug) {
+            std::set<chariot::race::StableId> crews, actors;
+            for (const auto& crew : session_->input().crews) {
+                if (crew.controlMode != chariot::race::ControlMode::player_driver) continue;
+                crews.insert(crew.crewId);
+                actors.insert(crew.driverId);
+                actors.insert(crew.horseIds.begin(), crew.horseIds.end());
+            }
+            std::erase_if(outcome->actors, [&](const auto& a) { return actors.count(a.characterId) == 0; });
+            std::erase_if(outcome->equipment, [&](const auto& e) { return crews.count(e.crewId) == 0; });
+        }
+        line(json::writeSessionOutcome(*outcome));
+    }
     line(json::writeSessionPaused(session_->currentTick(),
                                   session_->status() == SessionStatus::completed ? "completed" : "faulted"));
 }

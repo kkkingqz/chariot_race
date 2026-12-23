@@ -156,7 +156,11 @@ class ParticipantsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final crews = names.ordered(snapshot);
-    final leader = crews.isEmpty ? 0.0 : crews.first.progressMeters;
+    // The gap counts among the crews still racing; the others show their state.
+    final racing = crews.where(
+      (c) => c.state == CrewState.racing && c.place == null,
+    );
+    final leader = racing.isEmpty ? null : racing.first;
     final small = theme.textTheme.bodySmall!.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
     );
@@ -175,7 +179,14 @@ class ParticipantsPanel extends StatelessWidget {
             itemBuilder: (context, i) {
               final crew = crews[i];
               final player = names.isPlayer(crew.crewId);
-              final gap = leader - crew.progressMeters;
+              final stillRacing =
+                  crew.state == CrewState.racing && crew.place == null;
+              final progress = !stillRacing || leader == null
+                  ? GameTexts.state(crew.state)
+                  : identical(crew, leader)
+                  ? 'лидер · ${(crew.speedMps * 3.6).toStringAsFixed(0)} км/ч'
+                  : '+${(leader.progressMeters - crew.progressMeters).toStringAsFixed(0)} м · '
+                        '${(crew.speedMps * 3.6).toStringAsFixed(0)} км/ч';
               final lap = crew.lap.clamp(1, names.laps);
               return Container(
                 key: Key('participant-${crew.crewId}'),
@@ -223,11 +234,7 @@ class ParticipantsPanel extends StatelessWidget {
                             'круг $lap/${names.laps} · ${names.section(crew.sectionId)}',
                             style: small,
                           ),
-                          Text(
-                            '${i == 0 ? 'лидер' : '+${gap.toStringAsFixed(0)} м'} · '
-                            '${(crew.speedMps * 3.6).toStringAsFixed(0)} км/ч',
-                            style: small,
-                          ),
+                          Text(progress, style: small),
                         ],
                       ),
                     ),

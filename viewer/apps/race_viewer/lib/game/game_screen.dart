@@ -36,7 +36,11 @@ class GameScreen extends StatefulWidget {
     required this.darkMode,
     this.chooseSetup,
     this.hostExit,
+    this.initialSpeed = 1,
   });
+
+  /// Playback speed at the start (× race time).
+  final double initialSpeed;
 
   final GameSession session;
   final GlyphCatalog glyphs;
@@ -52,10 +56,18 @@ class GameScreen extends StatefulWidget {
 
 /// A line of the log, at the tick it belongs to.
 final class LogLine {
-  const LogLine(this.tick, this.text, {this.important = false});
+  const LogLine(
+    this.tick,
+    this.text, {
+    this.important = false,
+    this.intro = false,
+  });
   final int tick;
   final String text;
   final bool important;
+
+  /// The race's opening note: first in the log.
+  final bool intro;
 }
 
 class GameScreenState extends State<GameScreen>
@@ -75,7 +87,8 @@ class GameScreenState extends State<GameScreen>
   int? _stepTicks;
   bool _runToDecision = false;
   int? _hostExitCode;
-  double _speed = 1;
+  late double _speed = widget.initialSpeed;
+  final _keys = FocusNode(debugLabel: 'game keys');
 
   static const stepChoices = [1, 5, 10, 25, 50, 100];
 
@@ -102,6 +115,7 @@ class GameScreenState extends State<GameScreen>
   @override
   void dispose() {
     _ticker.dispose();
+    _keys.dispose();
     _player?.dispose();
     _session.removeListener(_sessionChanged);
     unawaited(_messages?.cancel());
@@ -118,12 +132,49 @@ class GameScreenState extends State<GameScreen>
     final status = _session.status;
     if (status == GameStatus.idle && _races == 0) _startRace();
     _ensurePlayer();
-    if (_runToDecision && status == GameStatus.ready) {
-      _session.step(50);
-    } else if (status != GameStatus.busy && status != GameStatus.ready) {
+    if (status != GameStatus.busy && status != GameStatus.ready) {
       _runToDecision = false;
     }
+    _continueRun();
+    if (status == GameStatus.failed || status == GameStatus.closed) {
+      _noteEnd(status);
+    }
     setState(_syncTicker);
+  }
+
+  /// «До решения» sends the next step only once the picture has caught up
+  /// with the host, so nothing is shown or asked before the player sees it.
+  void _continueRun() {
+    if (_runToDecision && _session.status == GameStatus.ready && caughtUp) {
+      _session.step(50);
+    }
+  }
+
+  bool _endNoted = false;
+
+  /// The host's end shows in the log once, with why.
+  void _noteEnd(GameStatus status) {
+    if (_endNoted) return;
+    _endNoted = true;
+    final error = _session.error;
+    final exit = _hostExitCode;
+    _sessionLog.add(
+      LogLine(
+        _player?.lastTick ?? 0,
+        status == GameStatus.failed
+            ? 'Связь с симуляцией прервалась: ${error ?? 'без причины'}'
+            : 'Симуляция завершилась${exit == null ? '' : ' (код $exit)'}.',
+      ),
+    );
+  }
+
+  /// The picture shows the tick the host waits at: what the host said about
+  /// it (a decision, the result) can be shown and answered.
+  bool get caughtUp {
+    final player = _player;
+    final tick = _session.tick;
+    if (player == null || tick == null) return false;
+    return player.tick >= tick && player.lastTick >= tick;
   }
 
   void _startRace() {
@@ -147,53 +198,24 @@ class GameScreenState extends State<GameScreen>
       );
       return;
     }
-    final crews = setup['crews'];
     final chariots = <String, String>{};
+    final crews = setup['crews'];
     if (crews is List<Object?>) {
       for (final crew in crews) {
         if (crew is! Map<String, Object?>) continue;
-        final driver = crew['driverId'];
+        final crewId = crew['crewId'];
         final chariot = crew['chariotId'];
-        if (driver is! String || chariot is! String) continue;
-        final crewId =
-            crew['crewId'] as String? ??
-            'crew.${driver.startsWith('driver.') ? driver.substring(7) : driver}';
-        chariots[crewId] = chariot;
+        if (crewId is String && chariot is String) chariots[crewId] = chariot;
       }
     }
     _chariots = chariots;
-    String nameOf<T>(
-      List<T> list,
-      String? id,
-      String Function(T) idOf,
-      String Function(T) nameOf,
-    ) {
-      for (final item in list) {
-        if (idOf(item) == id) return nameOf(item);
-      }
-      return id ?? '';
-    }
-
-    _raceTitle = [
-      nameOf(
-        roster.tracks,
-        setup['trackId'] as String?,
-        (t) => t.trackId,
-        (t) => t.name,
-      ),
-      nameOf(
-        roster.raceTypes,
-        setup['raceTypeId'] as String?,
-        (r) => r.raceTypeId,
-        (r) => r.name,
-      ),
-    ].where((s) => s.isNotEmpty).join(' · ');
     _raceTitle = [
       for (final t in roster.tracks)
         if (t.trackId == setup['trackId']) t.name,
       for (final r in roster.raceTypes)
         if (r.raceTypeId == setup['raceTypeId']) r.name,
     ].join(' · ');
+    _endNoted = false;
     _session.start(setup);
   }
 
@@ -235,20 +257,29 @@ class GameScreenState extends State<GameScreen>
     if (player == null) return;
     player.advance(delta);
     // Arrived at the newest snapshot of the step: stop until the next one.
-    if (player.atEdge) player.pause();
+    if (player.atEdge) {
+      player.pause();
+      _continueRun();
+    }
   }
 
   int get _tickNow => _session.tick ?? 0;
+
+  /// The tick on screen: lines about what the player just did go there.
+  int get _shownTick => _player?.snapshot.tick ?? 0;
 
   void _message(SessionMessage message) {
     if (!mounted) return;
     switch (message) {
       case SessionStarted():
+        // A new race starts a new log.
+        _sessionLog.clear();
         _sessionLog.add(
           LogLine(
             0,
             'Заезд ${_raceTitle.isEmpty ? message.raceId : _raceTitle}: жмите «Шаг», решения — внизу справа.',
             important: true,
+            intro: true,
           ),
         );
       case SessionDecision():
@@ -257,11 +288,19 @@ class GameScreenState extends State<GameScreen>
         );
       case SessionRejected():
         _sessionLog.add(
-          LogLine(_tickNow, GameTexts.rejection(message), important: true),
+          LogLine(_shownTick, GameTexts.rejection(message), important: true),
         );
       case SessionOutcome():
+        // The outcome comes before the last pause: its tick is the race's end.
+        final ticks = message.outcome['ticks'];
         _sessionLog.add(
-          LogLine(_tickNow, _outcomeText(message), important: true),
+          LogLine(
+            ticks is int
+                ? ticks
+                : _session.race?.snapshots.lastOrNull?.tick ?? _tickNow,
+            _outcomeText(message),
+            important: true,
+          ),
         );
       case SessionPaused() when message.reason == PauseReason.faulted:
         _sessionLog.add(
@@ -283,9 +322,11 @@ class GameScreenState extends State<GameScreen>
     final first = classification is List<Object?> && classification.isNotEmpty
         ? classification.first
         : null;
+    // A winner only when somebody placed: unplaced crews come last by ID.
     final winner =
         first is Map<String, Object?> &&
             first['crewId'] is String &&
+            first['place'] == 1 &&
             names != null
         ? names.crew(first['crewId']! as String)
         : null;
@@ -301,7 +342,7 @@ class GameScreenState extends State<GameScreen>
       }
     }
     return [
-      result == 'finished' ? 'Итог: заезд завершён' : 'Итог: $result',
+      'Итог: ${GameTexts.result(result)}',
       if (winner != null) 'первым пришёл $winner',
       if (playerPlace != null) 'ваше место $playerPlace',
     ].join(', ');
@@ -326,17 +367,27 @@ class GameScreenState extends State<GameScreen>
   }
 
   void _step() {
-    if (_session.status != GameStatus.ready) return;
+    _keys.requestFocus();
+    if (_session.status != GameStatus.ready || _runToDecision) return;
     _session.step(stepTicks);
   }
 
   void _toDecision() {
+    _keys.requestFocus();
+    if (_runToDecision) {
+      setState(() => _runToDecision = false);
+      return;
+    }
     if (_session.status != GameStatus.ready) return;
     setState(() => _runToDecision = true);
-    _session.step(50);
+    _continueRun();
   }
 
+  bool get _canAnswer => _session.status == GameStatus.deciding && caughtUp;
+
   void _act(SessionDecision decision, DecisionOption option) {
+    _keys.requestFocus();
+    if (!_canAnswer || !option.available) return;
     _sessionLog.add(
       LogLine(decision.tick, 'Вы: ${GameTexts.action(option.actionId)}'),
     );
@@ -364,8 +415,11 @@ class GameScreenState extends State<GameScreen>
       );
       if (sure != true || !mounted) return;
     }
+    // The host may have moved on (or gone) while the dialog was open.
+    final status = _session.status;
+    if (status != GameStatus.ready && status != GameStatus.deciding) return;
     _sessionLog.add(
-      LogLine(_tickNow, 'Вы: сигнал «${GameTexts.signal(signal)}»'),
+      LogLine(_shownTick, 'Вы: сигнал «${GameTexts.signal(signal)}»'),
     );
     _session.signal(crewId, signal);
   }
@@ -393,81 +447,97 @@ class GameScreenState extends State<GameScreen>
   Widget build(BuildContext context) {
     final player = _player;
     final names = _names;
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.space): _step,
-        const SingleActivator(LogicalKeyboardKey.enter): _enter,
-        for (var n = 1; n <= 9; n++)
-          SingleActivator(
-            LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + n - 1),
-          ): () =>
-              _choose(n),
-        const SingleActivator(LogicalKeyboardKey.keyF): () =>
-            setState(() => _camera = null),
+    // Keys work when no control has the focus: a focused button or chip
+    // keeps Space and Enter for itself.
+    return Focus(
+      focusNode: _keys,
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent || !node.hasPrimaryFocus) {
+          return KeyEventResult.ignored;
+        }
+        final key = event.logicalKey;
+        final digit = key.keyId - LogicalKeyboardKey.digit1.keyId + 1;
+        if (key == LogicalKeyboardKey.space) {
+          _step();
+        } else if (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter) {
+          _enter();
+        } else if (digit >= 1 && digit <= 9) {
+          _choose(digit);
+        } else if (key == LogicalKeyboardKey.keyF) {
+          setState(() => _camera = null);
+        } else {
+          return KeyEventResult.ignored;
+        }
+        return KeyEventResult.handled;
       },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          appBar: AppBar(
-            toolbarHeight: 44,
-            title: Text(
-              player == null
-                  ? 'Гонка колесниц'
-                  : 'Гонка колесниц · ${_raceTitle.isEmpty ? player.begin.raceId : _raceTitle}',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            actions: [
-              IconButton(
-                tooltip: _dark ? 'Светлая тема' : 'Тёмная тема',
-                icon: Icon(_dark ? Icons.light_mode : Icons.dark_mode),
-                onPressed: _toggleTheme,
-              ),
-            ],
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: 44,
+          title: Text(
+            player == null
+                ? 'Гонка колесниц'
+                : 'Гонка колесниц · ${_raceTitle.isEmpty ? player.begin.raceId : _raceTitle}',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-          body: player == null || names == null
-              ? _waiting()
-              : Column(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(
-                            width: 270,
-                            child: ParticipantsPanel(
-                              snapshot: player.snapshot,
-                              names: names,
-                            ),
-                          ),
-                          const VerticalDivider(width: 1),
-                          Expanded(child: _map(player)),
-                          const VerticalDivider(width: 1),
-                          SizedBox(
-                            width: 290,
-                            child: OwnCrewPanel(
-                              snapshot: player.snapshot,
-                              names: names,
-                              crewId: _session.started?.playerCrews.firstOrNull,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    SizedBox(
-                      height: 290,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: _log(player, names)),
-                          const VerticalDivider(width: 1),
-                          SizedBox(width: 640, child: _controls(player, names)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+          actions: [
+            IconButton(
+              tooltip: _dark ? 'Светлая тема' : 'Тёмная тема',
+              icon: Icon(_dark ? Icons.light_mode : Icons.dark_mode),
+              onPressed: _toggleTheme,
+            ),
+          ],
         ),
+        body: player == null || names == null
+            ? _waiting()
+            : Column(
+                children: [
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: 270,
+                          child: ParticipantsPanel(
+                            snapshot: player.snapshot,
+                            names: names,
+                          ),
+                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(child: _map(player)),
+                        const VerticalDivider(width: 1),
+                        SizedBox(
+                          width: 290,
+                          child: OwnCrewPanel(
+                            snapshot: player.snapshot,
+                            names: names,
+                            crewId: _session.started?.playerCrews.firstOrNull,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  SizedBox(
+                    height: 290,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: _log(player, names)),
+                        const VerticalDivider(width: 1),
+                        SizedBox(
+                          width: (MediaQuery.sizeOf(context).width * 0.5).clamp(
+                            380.0,
+                            640.0,
+                          ),
+                          child: _controls(player, names),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -547,14 +617,15 @@ class GameScreenState extends State<GameScreen>
   Widget _log(PlayerController player, RaceNames names) {
     final shownTick = player.tick;
     final lines = <LogLine>[
-      // Session lines first: at the same tick the race's start note comes
-      // before what happened in it.
-      for (final line in _sessionLog)
-        if (line.tick <= shownTick || line.important) line,
+      // At one tick: the race's start note, then what happened, then what
+      // the host and the player said about it.
+      if (_sessionLog.firstOrNull case final first? when first.intro) first,
       for (final effect in player.recording.effects)
         if (effect.tick <= shownTick)
           if (GameTexts.effect(effect, names.crew) case final text?)
             LogLine(effect.tick, text),
+      for (final line in _sessionLog)
+        if (line.tick <= shownTick && !line.intro) line,
     ];
     // Stable: lines of one tick keep the order above.
     final indexed = [for (var i = 0; i < lines.length; i++) (i, lines[i])]
@@ -562,9 +633,27 @@ class GameScreenState extends State<GameScreen>
         final byTick = a.$2.tick.compareTo(b.$2.tick);
         return byTick != 0 ? byTick : a.$1.compareTo(b.$1);
       });
-    lines
-      ..clear()
-      ..addAll([for (final (_, line) in indexed) line]);
+    // The same line at one tick (three injured actors of a crew) shows once.
+    lines.clear();
+    var repeats = 1;
+    for (var i = 0; i < indexed.length; i++) {
+      final line = indexed[i].$2;
+      final next = i + 1 < indexed.length ? indexed[i + 1].$2 : null;
+      if (next != null && next.tick == line.tick && next.text == line.text) {
+        repeats++;
+        continue;
+      }
+      lines.add(
+        repeats == 1
+            ? line
+            : LogLine(
+                line.tick,
+                '${line.text} (×$repeats)',
+                important: line.important,
+              ),
+      );
+      repeats = 1;
+    }
     final theme = Theme.of(context);
     final seconds = player.begin.tickDurationUs / 1e6;
     return Column(
@@ -630,6 +719,7 @@ class GameScreenState extends State<GameScreen>
       _step();
       return;
     }
+    if (!_canAnswer) return;
     DecisionOption? best;
     for (final o in decision.options) {
       if (!o.available) continue;
@@ -644,7 +734,7 @@ class GameScreenState extends State<GameScreen>
   /// Digits 1..9: the open option with that number.
   void _choose(int number) {
     final decision = _decision;
-    if (decision == null || _session.status != GameStatus.deciding) return;
+    if (decision == null || !_canAnswer) return;
     for (final (n, option) in _numbered(decision)) {
       if (n == '$number') _act(decision, option);
     }
@@ -656,10 +746,12 @@ class GameScreenState extends State<GameScreen>
     final status = _session.status;
     final ready = status == GameStatus.ready;
     final playerCrew = _session.started?.playerCrews.firstOrNull;
-    final decision = _decision;
+    // A decision shows once the picture has reached it.
+    final decision = caughtUp ? _decision : null;
+    final canAnswer = _canAnswer;
     final stateText = switch (status) {
-      GameStatus.ready => 'ждёт шага',
-      GameStatus.deciding => 'ждёт решения',
+      GameStatus.ready => _runToDecision ? 'едет до решения…' : 'ждёт шага',
+      GameStatus.deciding => caughtUp ? 'ждёт решения' : 'показ догоняет…',
       GameStatus.busy => 'считает…',
       GameStatus.finished =>
         _session.faulted ? 'остановлен сбоем' : 'заезд завершён',
@@ -672,6 +764,8 @@ class GameScreenState extends State<GameScreen>
       final u = o.utility;
       if (o.available && u != null && (best == null || u > best)) best = u;
     }
+    final tickSeconds = player.begin.tickDurationUs / 1e6;
+    final open = status == GameStatus.ready || status == GameStatus.deciding;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(
@@ -690,7 +784,7 @@ class GameScreenState extends State<GameScreen>
             children: [
               FilledButton.icon(
                 key: const Key('game-step'),
-                onPressed: ready ? _step : null,
+                onPressed: ready && !_runToDecision ? _step : null,
                 icon: const Icon(Icons.skip_next),
                 label: Text('Шаг ($stepTicks)'),
               ),
@@ -704,7 +798,7 @@ class GameScreenState extends State<GameScreen>
                     PopupMenuItem(
                       value: n,
                       child: Text(
-                        '$n тиков (${(n / 10).toStringAsFixed(1)} с)',
+                        '$n тиков (${(n * tickSeconds).toStringAsFixed(1)} с)',
                       ),
                     ),
                 ],
@@ -715,8 +809,8 @@ class GameScreenState extends State<GameScreen>
               ),
               OutlinedButton(
                 key: const Key('game-to-decision'),
-                onPressed: ready ? _toDecision : null,
-                child: const Text('До решения'),
+                onPressed: _runToDecision || ready ? _toDecision : null,
+                child: Text(_runToDecision ? 'Стоп' : 'До решения'),
               ),
               PopupMenuButton<double>(
                 tooltip: 'Скорость показа',
@@ -731,37 +825,22 @@ class GameScreenState extends State<GameScreen>
                   child: Text('×$_speed'),
                 ),
               ),
+              if (status == GameStatus.finished)
+                FilledButton.tonalIcon(
+                  key: const Key('game-new-race'),
+                  onPressed: _newRace,
+                  icon: const Icon(Icons.replay),
+                  label: const Text('Новый заезд'),
+                ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Expanded(
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (playerCrew != null && status != GameStatus.finished) ...[
-                    Text('Сигнал владельца', style: theme.textTheme.bodySmall),
-                    const SizedBox(height: 2),
-                    Wrap(
-                      key: const Key('game-signals'),
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final signal in OwnerSignal.values)
-                          ActionChip(
-                            key: Key('signal-${signal.name}'),
-                            visualDensity: VisualDensity.compact,
-                            label: Text(GameTexts.signal(signal)),
-                            onPressed:
-                                status == GameStatus.ready ||
-                                    status == GameStatus.deciding
-                                ? () => _signal(playerCrew, signal)
-                                : null,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                  ],
+                  // The decision first: it is what the step stopped for.
                   if (decision != null) ...[
                     Text(
                       'Решение: что делать вознице ${names.crew(decision.crewId)}?',
@@ -776,52 +855,79 @@ class GameScreenState extends State<GameScreen>
                       runSpacing: 6,
                       children: [
                         for (final (number, option) in _numbered(decision))
-                          Tooltip(
-                            message: option.available
-                                ? (option.utility == best
-                                      ? 'Совет: так оценивает расчёт'
-                                      : '')
-                                : 'Недоступно: ${GameTexts.requirement(option.failed ?? '')}',
-                            child: option.utility == best && option.available
-                                ? FilledButton(
-                                    key: Key('action-${option.actionId}'),
-                                    style: _compact,
-                                    onPressed: () => _act(decision, option),
-                                    child: Text(
-                                      '$number ${GameTexts.action(option.actionId)} · совет',
-                                    ),
-                                  )
-                                : OutlinedButton(
-                                    key: Key('action-${option.actionId}'),
-                                    style: _compact,
-                                    onPressed: option.available
-                                        ? () => _act(decision, option)
-                                        : null,
-                                    child: Text(
-                                      [
-                                        ?number,
-                                        GameTexts.action(option.actionId),
-                                      ].join(' '),
-                                    ),
-                                  ),
+                          _option(
+                            decision,
+                            option,
+                            number,
+                            recommended:
+                                best != null &&
+                                option.available &&
+                                option.utility == best,
+                            enabled: canAnswer && option.available,
                           ),
                       ],
                     ),
                     const SizedBox(height: 8),
                   ],
-                  if (status == GameStatus.finished)
-                    FilledButton.tonalIcon(
-                      key: const Key('game-new-race'),
-                      onPressed: _newRace,
-                      icon: const Icon(Icons.replay),
-                      label: const Text('Новый заезд'),
+                  if (playerCrew != null && status != GameStatus.finished) ...[
+                    Text('Сигнал владельца', style: theme.textTheme.bodySmall),
+                    const SizedBox(height: 2),
+                    Wrap(
+                      key: const Key('game-signals'),
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        for (final signal in OwnerSignal.values)
+                          ActionChip(
+                            key: Key('signal-${signal.name}'),
+                            visualDensity: VisualDensity.compact,
+                            label: Text(GameTexts.signal(signal)),
+                            onPressed: open
+                                ? () => _signal(playerCrew, signal)
+                                : null,
+                          ),
+                      ],
                     ),
+                  ],
                 ],
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _option(
+    SessionDecision decision,
+    DecisionOption option,
+    String? number, {
+    required bool recommended,
+    required bool enabled,
+  }) {
+    final label = [
+      ?number,
+      GameTexts.action(option.actionId),
+      if (recommended) '· совет',
+    ].join(' ');
+    final onPressed = enabled ? () => _act(decision, option) : null;
+    return Tooltip(
+      message: option.available
+          ? (recommended ? 'Совет: так оценивает расчёт' : '')
+          : 'Недоступно: ${GameTexts.requirement(option.failed ?? '')}',
+      child: recommended
+          ? FilledButton(
+              key: Key('action-${option.actionId}'),
+              style: _compact,
+              onPressed: onPressed,
+              child: Text(label),
+            )
+          : OutlinedButton(
+              key: Key('action-${option.actionId}'),
+              style: _compact,
+              onPressed: onPressed,
+              child: Text(label),
+            ),
     );
   }
 }

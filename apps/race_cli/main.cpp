@@ -109,7 +109,7 @@ void help() {
               << "      --scope player (default) shows hidden values of the player's crews only,\n"
               << "      public none, debug all (and the whole roster in session.hello)\n"
               << "  race-cli present <input.json> [--rules] [--policy] [--script] [--catalog] [--injuries]\n"
-              << "               [--out stream.jsonl] [--pace speed] [--every ticks] [--scope public|player|debug]\n"
+              << "               [--out stream.jsonl] [--pace speed] [--every ticks] [--scope public|debug]\n"
               << "      runs the race and writes it as race-presentation/1 (stdout unless --out),\n"
               << "      a snapshot every --every ticks (default 1); --scope debug adds hidden values\n"
               << "  race-cli present-demo [--out file.jsonl] [--pace speed]\n"
@@ -701,7 +701,6 @@ int main(int argc, char* argv[]) {
                 present.every = *every;
             } else if (args[i] == "--scope") {
                 if (value == "public") present.scope = chariot::presentation::Scope::public_view;
-                else if (value == "player") present.scope = chariot::presentation::Scope::player;
                 else if (value == "debug") present.scope = chariot::presentation::Scope::debug;
                 else { help(); return 2; }
             } else {

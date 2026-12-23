@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:race_presentation_protocol/race_session.dart';
@@ -17,10 +18,8 @@ import 'test_support.dart';
 /// Answers each command with the recorded reply, checking that the window
 /// sent the recorded command.
 final class FakeHost {
-  FakeHost() {
-    for (final line in File(
-      'test/data/game_transcript.jsonl',
-    ).readAsLinesSync()) {
+  FakeHost([String file = 'test/data/game_transcript.jsonl']) {
+    for (final line in File(file).readAsLinesSync()) {
       final entry = jsonDecode(line) as Map<String, Object?>;
       _exchanges.add((
         entry['cmd'],
@@ -63,17 +62,23 @@ void main() {
   final glyphs = loadArenaFromDesign();
   setUpAll(loadInter);
 
-  Future<(FakeHost, GameSession)> open(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1440, 900);
+  Future<(FakeHost, GameSession)> open(
+    WidgetTester tester, {
+    String file = 'test/data/game_transcript.jsonl',
+    Size size = const Size(1440, 900),
+    double speed = 1,
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final host = FakeHost();
+    final host = FakeHost(file);
     final session = GameSession(output: host.output, send: host.send);
     await tester.pumpWidget(
       GameApp(
         session: session,
         glyphs: glyphs,
         chooseSetup: (roster, race) => quickSetup(roster, seed: 1),
+        initialSpeed: speed,
       ),
     );
     await tester.pump();
@@ -185,6 +190,130 @@ void main() {
     await tester.tap(find.text('Отмена'));
     await tester.pumpAndSettle();
     expect(host.sent.where((c) => c['cmd'] == 'signal'), isEmpty);
+    await host.close();
+  });
+
+  testWidgets(
+    'a whole race: to the decision, Enter answers, the end, a new race',
+    (tester) async {
+      final (host, session) = await open(
+        tester,
+        file: 'test/data/game_full_transcript.jsonl',
+        speed: 8,
+      );
+      await settle(tester);
+      var decisions = 0;
+      for (
+        var round = 0;
+        round < 60 && session.status != GameStatus.finished;
+        round++
+      ) {
+        await tester.tap(find.byKey(const Key('game-to-decision')));
+        // Playback runs through each 50-tick step before the next is asked.
+        for (var i = 0; i < 400; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+          if (session.status == GameStatus.finished) break;
+          if (session.status == GameStatus.deciding &&
+              find.byKey(const Key('game-decision')).evaluate().isNotEmpty) {
+            break;
+          }
+        }
+        if (session.status != GameStatus.deciding) continue;
+        // The decision shows only once the picture has reached its tick.
+        final status = tester
+            .widget<Text>(find.byKey(const Key('game-status')))
+            .data!;
+        expect(status, contains('Тик ${session.tick}'));
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        decisions++;
+        await settle(tester);
+        expect(host.unexpected, isEmpty, reason: 'decision $decisions');
+      }
+      expect(session.status, GameStatus.finished);
+      expect(decisions, greaterThan(5));
+      await settle(tester);
+      final log = find.descendant(
+        of: find.byKey(const Key('game-log')),
+        matching: find.byType(Text),
+      );
+      final texts = [
+        for (final e in log.evaluate()) (e.widget as Text).data ?? '',
+      ];
+      final outcome = texts.where((t) => t.contains('Итог')).toList();
+      expect(outcome, hasLength(1));
+      expect(outcome.single, contains('заезд завершён'));
+      expect(outcome.single, contains('первым пришёл'));
+      expect(outcome.single, contains('ваше место'));
+      // Finished crews show it instead of a gap.
+      expect(find.textContaining('финишировал'), findsWidgets);
+
+      await tester.tap(find.byKey(const Key('game-new-race')));
+      await settle(tester);
+      expect(host.unexpected, isEmpty);
+      expect(session.status, GameStatus.ready);
+      final fresh = [
+        for (final e
+            in find
+                .descendant(
+                  of: find.byKey(const Key('game-log')),
+                  matching: find.byType(Text),
+                )
+                .evaluate())
+          (e.widget as Text).data ?? '',
+      ];
+      expect(
+        fresh.where((t) => t.contains('Итог') || t.contains('Нужно решение')),
+        isEmpty,
+        reason: 'a new race starts a new log',
+      );
+      await host.close();
+    },
+  );
+
+  testWidgets(
+    'keys: Enter steps when no decision waits; digits only answer a decision',
+    (tester) async {
+      final (host, session) = await open(tester);
+      await settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await tester.pump();
+      expect(host.sent.where((c) => c['cmd'] == 'action'), isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(host.sent.last['cmd'], 'step');
+      expect(session.status, GameStatus.deciding);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(host.sent.last['cmd'], 'action');
+      expect(host.unexpected, isEmpty);
+      await host.close();
+    },
+  );
+
+  testWidgets('the default window size fits the decision without overflow', (
+    tester,
+  ) async {
+    final (host, session) = await open(tester, size: const Size(1280, 720));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('game-step')));
+    await settle(tester);
+    expect(session.status, GameStatus.deciding);
+    final first = tester.getRect(find.byKey(const Key('action-accelerate')));
+    expect(
+      first.bottom,
+      lessThanOrEqualTo(720),
+      reason: 'the first options are in view',
+    );
+    expect(tester.takeException(), isNull);
+    await host.close();
+  });
+
+  testWidgets('the smallest window (960x600) has no overflow', (tester) async {
+    final (host, _) = await open(tester, size: const Size(960, 600));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('game-step')));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
     await host.close();
   });
 }

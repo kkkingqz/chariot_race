@@ -39,7 +39,7 @@ Unknown fields and unknown commands are refused. The end of stdin acts as `quit`
 | `session.paused` | `tick`, `reason`: `step` (the step's ticks ran, or the race just started), `decision`, `completed`, `faulted` | Final reply to `start` and `step`: the host waits for the next command |
 | `session.accepted` | `cmd` | Final reply to `action`, `signal`, `quit` |
 | `session.rejected` | `cmd` (the command named by the line, or `unknown` when it names none), `reason`, optional `issues` (human-readable lines) | A command was refused |
-| `session.outcome` | `outcome`: the race-outcome document ([RACE_API.md](RACE_API.md)) | A race completed, after its `end` frame (a faulted race has none: `end` reason `faulted`, then `session.paused` reason `faulted`) |
+| `session.outcome` | `outcome`: the race-outcome document ([RACE_API.md](RACE_API.md)); outside `--scope debug` its `actors` (final Stamina) and `equipment` keep only the player's crews, like the frames | A race completed, after its `end` frame (a faulted race has none: `end` reason `faulted`, then `session.paused` reason `faulted`) |
 
 Rejection reasons: `invalid_command` (the line is not JSON or not a command; `issues` say why), `invalid_setup` (the roster cannot build the setup; `issues` carry the roster's codes), `invalid_race` (the race refused the built input), `ports_unavailable`, `no_race` (no race is open: none started, or it ended), `decision_pending` (a `step` while a decision waits), and the race core's own command rejections (`unknown_crew`, `crew_not_racing`, `not_waiting`, `no_decision_pending`, `already_answered`, `unknown_action`, `horse_action`, `action_unavailable`, `unknown_signal`; RACE_API.md).
 
