@@ -212,6 +212,8 @@ if(BUILD_TESTING)
                  --out ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
         add_test(NAME cli-build-validates COMMAND race-cli validate ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
         set_tests_properties(cli-build-validates PROPERTIES DEPENDS cli-build)
+        add_test(NAME cli-build-refuses COMMAND race-cli build ${FX}/roster/default_roster.json5 ${FX}/lanes/oval_v5.json)
+        set_tests_properties(cli-build-refuses PROPERTIES WILL_FAIL TRUE)
         add_test(NAME cli-run-utility COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json
                  --policy utility --catalog ${FX}/catalog/starter.json --trace ${CMAKE_CURRENT_BINARY_DIR}/trace.jsonl
                  --events ${CMAKE_CURRENT_BINARY_DIR}/events_p4.jsonl)

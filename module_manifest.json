@@ -279,7 +279,8 @@
     "adapters": {
       "race_policies": "chariot::race_core only",
       "race_json": "chariot::race_core, race_policies, race_roster, vendored third_party/nlohmann/json 3.11.3 (MIT)",
-      "race_world_fake": "chariot::race_core only (test adapter, in memory)", "race_roster": "chariot::race_core only (G2 roster and race setup, ADR-0019)", 
+      "race_world_fake": "chariot::race_core only (test adapter, in memory)",
+      "race_roster": "chariot::race_core only (library, not an adapter: G2 roster and race setup, ADR-0019)",
       "race_present_jsonl": "chariot::race_presentation (and through it chariot::race_core); no third-party code"
     }
   },

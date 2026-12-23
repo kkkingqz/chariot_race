@@ -21,6 +21,7 @@ std::string_view toString(RosterIssueCode code) noexcept {
         case RosterIssueCode::duplicateId: return "duplicate_id";
         case RosterIssueCode::unknownComponentType: return "unknown_component_type";
         case RosterIssueCode::wrongComponentKind: return "wrong_component_kind";
+        case RosterIssueCode::invalidComponentType: return "invalid_component_type";
         case RosterIssueCode::invalidTrack: return "invalid_track";
         case RosterIssueCode::invalidRaceType: return "invalid_race_type";
         case RosterIssueCode::invalidCharacter: return "invalid_character";
@@ -68,6 +69,12 @@ std::uint32_t trackLanes(const race::TrackDefinition& track) {
     return track.sections.empty() ? 1u : std::max(1u, track.sections.front().laneCount);
 }
 
+// Lanes of the start grid: the race checks start lanes against the first
+// section's open lanes.
+std::uint32_t gridLanes(const race::TrackDefinition& track) {
+    return track.sections.empty() ? 1u : std::max(1u, track.sections.front().laneCount);
+}
+
 // A one-crew race on this track, used to check the track with the race's own rules.
 RaceInput probeInput(const Roster& roster, const race::TrackDefinition& track) {
     RaceInput in;
@@ -95,6 +102,21 @@ RaceInput probeInput(const Roster& roster, const race::TrackDefinition& track) {
     return in;
 }
 
+// Every character and component type of the roster in one race input with a
+// probe track and crew, so that the race's own checks judge them.
+RaceInput entityProbe(const Roster& roster) {
+    race::TrackDefinition track;
+    track.trackId = "probe.track";
+    track.laps = 1;
+    track.laneCount = 1;
+    track.sections = {{"probe.section", race::SectionKind::straight, 100.0, 1, 0.0, 0.0}};
+    RaceInput in = probeInput(roster, track);
+    for (const auto* list : {&roster.drivers, &roster.horses})
+        for (const auto& c : *list) in.characters.push_back(c.character);
+    for (const auto& t : roster.componentTypes) in.componentTypes.push_back(t);
+    return in;
+}
+
 } // namespace
 
 std::vector<RosterIssue> validateRoster(const Roster& roster) {
@@ -116,22 +138,39 @@ std::vector<RosterIssue> validateRoster(const Roster& roster) {
             else if (!characters.insert(c.characterId).second)
                 add(RosterIssueCode::duplicateId, field + ".characterId", "character ID is already used");
             if (c.role != role) add(RosterIssueCode::invalidCharacter, field + ".role", "role must match the list");
-            if (!std::isfinite(c.currentStamina) || !std::isfinite(c.maxStamina) || c.maxStamina <= 0.0 ||
-                c.currentStamina < 0.0 || c.currentStamina > c.maxStamina)
-                add(RosterIssueCode::invalidCharacter, field, "require finite 0 <= currentStamina <= maxStamina, max > 0");
-            const auto& a = c.attributes;
-            for (const auto v : {a.strength, a.agility, a.endurance, a.temperament, a.intelligence, a.pride, a.will})
-                if (v < 1 || v > 6) {
-                    add(RosterIssueCode::invalidCharacter, field + ".attributes", "attributes are 1..6");
-                    break;
-                }
-            for (const auto& [skill, level] : c.skills)
-                if (skill.empty() || level < 1 || level > 6)
-                    add(RosterIssueCode::invalidCharacter, field + ".skills", "skills are nonempty IDs with levels 1..6");
         }
     };
     checkList(roster.drivers, "drivers", race::ActorRole::driver);
     checkList(roster.horses, "horses", race::ActorRole::horse);
+    // Character values and component type parameters: the race's own checks.
+    {
+        const auto probe = entityProbe(roster);
+        const std::size_t firstCharacter = 2;  // After the probe's driver and horse.
+        const std::size_t firstType = 3;       // After the probe's three types.
+        auto indexOf = [](const std::string& field, std::string_view prefix) -> std::optional<std::size_t> {
+            if (field.rfind(prefix, 0) != 0) return std::nullopt;
+            const auto close = field.find(']', prefix.size());
+            if (close == std::string::npos) return std::nullopt;
+            return static_cast<std::size_t>(std::stoul(field.substr(prefix.size(), close - prefix.size())));
+        };
+        for (const auto& issue : race::validateInput(probe).issues) {
+            // IDs are checked above with the roster's own paths.
+            const bool idField = issue.field.size() >= 2 && issue.field.compare(issue.field.size() - 2, 2, "Id") == 0;
+            if (issue.code == race::IssueCode::characterUnassigned ||
+                ((issue.code == race::IssueCode::duplicateId || issue.code == race::IssueCode::missingId) && idField))
+                continue;
+            if (const auto i = indexOf(issue.field, "characters["); i && *i >= firstCharacter) {
+                const auto k = *i - firstCharacter;
+                const bool driver = k < roster.drivers.size();
+                const auto rest = issue.field.substr(issue.field.find(']') + 1);
+                add(RosterIssueCode::invalidCharacter,
+                    indexed(driver ? "drivers" : "horses", driver ? k : k - roster.drivers.size()) + rest, issue.message);
+            } else if (const auto t = indexOf(issue.field, "componentTypes["); t && *t >= firstType) {
+                const auto rest = issue.field.substr(issue.field.find(']') + 1);
+                add(RosterIssueCode::invalidComponentType, indexed("componentTypes", *t - firstType) + rest, issue.message);
+            }
+        }
+    }
 
     std::set<StableId> types;
     for (std::size_t i = 0; i < roster.componentTypes.size(); ++i) {
@@ -227,6 +266,9 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
     if (setup.schemaVersion != setup_schema_version)
         add(RosterIssueCode::unsupportedSchema, "schemaVersion", "supported setup schema version is 1");
     if (setup.raceId.empty()) add(RosterIssueCode::missingId, "raceId", "stable ID must be nonempty");
+    if (setup.laps && *setup.laps == 0) add(RosterIssueCode::invalidSetup, "laps", "laps must be positive");
+    if (roster.schemaVersion != roster_schema_version)
+        add(RosterIssueCode::unsupportedSchema, "roster.schemaVersion", "supported roster schema version is 1");
     const auto* type = findBy(roster.raceTypes, setup.raceTypeId, [](const RaceType& r) -> const StableId& { return r.raceTypeId; });
     if (!type) add(RosterIssueCode::unknownRaceType, "raceTypeId", "no such race type in the roster");
     const auto* track = findBy(roster.tracks, setup.trackId, [](const RosterTrack& t) -> const StableId& { return t.track.trackId; });
@@ -249,7 +291,7 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
     in.maxTicks = setup.maxTicks > 0 ? setup.maxTicks : autoMaxTicks(in.track, in.track.laps, in.tickDurationUs);
 
     const auto horsesPerCrew = static_cast<std::size_t>(type->category);
-    const std::uint32_t lanes = trackLanes(in.track);
+    const std::uint32_t lanes = gridLanes(in.track);
     std::set<StableId> usedCharacters;
     std::set<StableId> usedChariots;
     std::set<StableId> crewIds;
@@ -270,7 +312,9 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
         } else {
             crew.crewId = sc.crewId;
         }
-        if (!crewIds.insert(crew.crewId).second) add(RosterIssueCode::duplicateId, field + ".crewId", "crew ID is already used");
+        if (!crewIds.insert(crew.crewId).second)
+            add(RosterIssueCode::duplicateId, field + ".crewId",
+                "crew ID " + crew.crewId + (sc.crewId.empty() ? " (made from driverId)" : "") + " is already used");
         const auto* driver = findCharacter(roster.drivers, sc.driverId);
         if (!driver) add(RosterIssueCode::unknownDriver, field + ".driverId", "no such driver in the roster");
         else if (!usedCharacters.insert(sc.driverId).second)
@@ -293,7 +337,8 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
         if (sc.startLane.has_value() != sc.startRow.has_value()) {
             add(RosterIssueCode::invalidStart, field, "give both startLane and startRow, or neither");
         } else if (sc.startLane) {
-            if (*sc.startLane >= lanes) add(RosterIssueCode::invalidStart, field + ".startLane", "no such lane on the track");
+            if (*sc.startLane >= lanes)
+                add(RosterIssueCode::invalidStart, field + ".startLane", "start lane must be an open lane of the first section");
             crew.startLane = *sc.startLane;
             crew.startRow = *sc.startRow;
         } else {

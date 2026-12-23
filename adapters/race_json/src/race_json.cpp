@@ -1430,7 +1430,7 @@ Parsed<roster::Roster> parseRoster(std::string_view text) {
         const json& d = *doc;
         std::string kind;
         r.string(d, "", "kind", kind);
-        if (!kind.empty() && kind != "race-roster") r.fail("/kind", "expected race-roster");
+        if (d.contains("kind") && kind != "race-roster") r.fail("/kind", "expected race-roster");
         r.unsignedInt(d, "", "schemaVersion", out.schemaVersion);
         r.string(d, "", "rosterId", out.rosterId);
         auto list = [&](const char* key, std::vector<roster::RosterCharacter>& into, ActorRole role) {
@@ -1531,7 +1531,7 @@ Parsed<roster::RaceSetup> parseRaceSetup(std::string_view text) {
         const json& d = *doc;
         std::string kind;
         r.string(d, "", "kind", kind);
-        if (!kind.empty() && kind != "race-setup") r.fail("/kind", "expected race-setup");
+        if (d.contains("kind") && kind != "race-setup") r.fail("/kind", "expected race-setup");
         r.unsignedInt(d, "", "schemaVersion", out.schemaVersion);
         r.string(d, "", "raceId", out.raceId);
         r.string(d, "", "raceTypeId", out.raceTypeId);
@@ -1555,6 +1555,7 @@ Parsed<roster::RaceSetup> parseRaceSetup(std::string_view text) {
                 if (r.object(node, path, {"crewId", "driverId", "horseIds", "chariotId", "controlMode", "plan",
                                           "startLane", "startRow"})) {
                     r.string(node, path, "crewId", crew.crewId, false);
+                    if (node.contains("crewId") && crew.crewId.empty()) r.fail(path + "/crewId", "must not be empty (leave it out for the default)");
                     r.string(node, path, "driverId", crew.driverId);
                     if (const auto* h = r.field(node, path, "horseIds", true)) {
                         if (!h->is_array()) r.fail(path + "/horseIds", "expected an array");

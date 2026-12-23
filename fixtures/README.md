@@ -11,9 +11,9 @@ Synthetic inputs, not balanced racing content.
 - `catalog/injuries.json` — the built-in starter injury catalogue as a file (placeholder numbers).
 - `lanes/oval_script.json` — scripted pace for the demo oval (P1 reference policy).
 - `rules/baseline.json` — the baseline ruleset; equals the defaults in rules.hpp (test hypotheses, not history).
-- `presentation/oval_race.jsonl` — настоящий заезд `lanes/oval_v5.json` (с G1; до этого `oval_v4.json`) (utility, baseline), записанный `race-cli present … --scope debug --every 5`; golden-файл CTest `cli-present-race-golden` (Linux) и встроенное демо просмотрщика. Обновлять той же командой после намеренного изменения заезда или проекции.
+- `presentation/oval_race.jsonl` — the real race of `lanes/oval_v5.json` (since G1; `oval_v4.json` before) (utility, baseline), записанный `race-cli present … --scope debug --every 5`; golden-файл CTest `cli-present-race-golden` (Linux) и встроенное демо просмотрщика. Обновлять той же командой после намеренного изменения заезда или проекции.
+- `roster/default_roster.json5` — default test roster (G2, ADR-0019): 8 drivers and 24 horses with names, 8 chariots, the big oval with rough ground and a log, a small oval with a narrowing, three race types (1, 2, 4 horses). Random attributes, not balance.
+- `roster/default_setup.json5` — default test race setup: bigas on the big oval, six crews, the first driven by the player; `race-cli build` turns the two files into a race input.
 - `presentation/scripted_demo.hpp` + `presentation/scripted_demo.jsonl` — a hand-scripted race-presentation/1 stream (speeds and lateral moves written by hand; no rules, decisions or physics) and its golden output, refreshed with `race-cli present-demo --out fixtures/presentation/scripted_demo.jsonl` after an intended change.
 
 New fixtures should state the intended scenario and assumptions.
-- `roster/default_roster.json5` — тестовый состав по умолчанию (G2, ADR-0019): 8 возниц, 24 лошади с именами, 8 колесниц, большой овал с неровным участком и бревном, малый овал с сужением, три типа гонки (1, 2, 4 лошади). Характеристики случайные, не баланс.
-- `roster/default_setup.json5` — тестовый выбор заезда: биги на большом овале, шесть экипажей, первым правит игрок; `race-cli build` собирает из них вход заезда.

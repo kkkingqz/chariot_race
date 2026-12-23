@@ -3,10 +3,11 @@
 Dependency arrow means "imports / links to".
 
 ```text
-race-cli --> race_core + race_policies + race_json
-race-tests --> race_core (+ race_policies, race_json)
+race-cli --> race_core + race_policies + race_json + race_roster
+race-tests --> race_core (+ race_policies, race_json, race_roster)
 race_policies (scripted reference policy) --> race_core/public ports
-race_json (file adapter) --> race_core/public + race_policies + third_party/nlohmann (vendored, MIT)
+race_json (file adapter) --> race_core/public + race_policies + race_roster + third_party/nlohmann (vendored, MIT)
+race_roster (roster and race setup, ADR-0019) --> race_core/public (headers chariot/race_roster/)
 future race-lua-policy --> race_core/public + Lua
 future reference-policies --> race_core/public ports
 race_presentation --> race_core/public (headers chariot/presentation/, ADR-0005)

@@ -104,6 +104,7 @@ enum class RosterIssueCode {
     duplicateId,
     unknownComponentType,
     wrongComponentKind,
+    invalidComponentType,
     invalidTrack,
     invalidRaceType,
     invalidCharacter,
@@ -129,11 +130,12 @@ struct RosterIssue {
 
 [[nodiscard]] std::string_view toString(RosterIssueCode code) noexcept;
 
-// Checks IDs, references and every track (with the race's own track rules).
+// Checks IDs and references, and judges every character, component type and
+// track with the race's own rules (validateInput).
 [[nodiscard]] std::vector<RosterIssue> validateRoster(const Roster& roster);
 
 // A guard for maxTicks when a setup gives none: ten times the ticks the race
-// distance takes at 3 m/s on the outermost lane, at least 600.
+// distance takes at 3 m/s on the outermost lane, at least 600 and at most 10^12.
 [[nodiscard]] std::uint64_t autoMaxTicks(const race::TrackDefinition& track, std::uint32_t laps,
                                          std::uint32_t tickDurationUs);
 
@@ -143,11 +145,13 @@ struct BuildResult {
     [[nodiscard]] bool ok() const noexcept { return input.has_value() && issues.empty(); }
 };
 
-// Builds the race input of a setup from a valid roster. The input has schema 5,
+// Builds the race input of a setup from a roster that passed validateRoster
+// (only the roster's schema version is checked again here). The input has schema 5,
 // the chosen track and laps, the setup's crews in its order with their
 // characters (driver, then horses) and only the component types and
 // relationships they use. Crews without a start slot fill the free slots of the
-// grid in order: lanes inward to outward, then the next row back. The result
+// grid in order: the first section's open lanes inward to outward, then the
+// next row back. The result
 // passes race::validateInput or comes with its issues (invalidInput).
 [[nodiscard]] BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup);
 
