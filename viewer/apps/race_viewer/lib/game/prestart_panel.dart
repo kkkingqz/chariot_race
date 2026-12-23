@@ -15,8 +15,16 @@ class PreStartPanel extends StatefulWidget {
     super.key,
     required this.initial,
     required this.onStart,
+    this.onChanged,
     this.problem,
+    this.blocked,
   });
+
+  /// Every edit, so the game window can keep the draft when the panel goes.
+  final void Function(RaceChoice choice)? onChanged;
+
+  /// Why nothing can start now (the host is busy or gone); Start is off.
+  final String? blocked;
 
   /// The choice to begin with: the last race's, or [RaceChoice.initial].
   final RaceChoice initial;
@@ -35,7 +43,25 @@ class _PreStartPanelState extends State<PreStartPanel> {
 
   RosterSummary get _roster => _choice.roster;
 
-  void _change(void Function() change) => setState(change);
+  /// Set by the first edit: the host's last refusal is about another choice.
+  bool _edited = false;
+
+  void _change(void Function() change) {
+    setState(() {
+      change();
+      _edited = true;
+    });
+    widget.onChanged?.call(_choice.copy());
+  }
+
+  static String _lanes(int n) {
+    final tens = n % 100;
+    final ones = n % 10;
+    if (tens >= 11 && tens <= 14) return '$n дорожек';
+    if (ones == 1) return '$n дорожка';
+    if (ones >= 2 && ones <= 4) return '$n дорожки';
+    return '$n дорожек';
+  }
 
   String _horsesText(int category) => switch (category) {
     1 => 'одна лошадь',
@@ -62,7 +88,7 @@ class _PreStartPanelState extends State<PreStartPanel> {
   /// Left: race type, track, laps, seed, what is wrong, Start.
   Widget _race(ThemeData theme, List<String> problems) {
     final title = theme.textTheme.titleSmall;
-    return ListView(
+    final choices = ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Text('Тип гонки', style: title),
@@ -77,8 +103,9 @@ class _PreStartPanelState extends State<PreStartPanel> {
                 label: Text(type.name),
                 tooltip: _horsesText(type.category),
                 selected: _choice.raceTypeId == type.raceTypeId,
-                onSelected: (_) =>
-                    _change(() => _choice.setRaceType(type.raceTypeId)),
+                onSelected: (on) {
+                  if (on) _change(() => _choice.setRaceType(type.raceTypeId));
+                },
               ),
           ],
         ),
@@ -100,7 +127,7 @@ class _PreStartPanelState extends State<PreStartPanel> {
                   contentPadding: EdgeInsets.zero,
                   title: Text(track.name),
                   subtitle: Text(
-                    '${track.laneCount} дорожки · ${track.laps} кр. по умолчанию',
+                    '${_lanes(track.laneCount)} · ${track.laps} кр. по умолчанию',
                   ),
                 ),
             ],
@@ -136,7 +163,7 @@ class _PreStartPanelState extends State<PreStartPanel> {
             if (_choice.laps != null)
               TextButton(
                 onPressed: () => _change(() => _choice.laps = null),
-                child: const Text('как у трассы'),
+                child: const Text('по умолчанию'),
               ),
           ],
         ),
@@ -154,38 +181,57 @@ class _PreStartPanelState extends State<PreStartPanel> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        if (widget.problem case final problem?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              problem,
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
+      ],
+    );
+    // What keeps the race from starting and Start stay in view below the
+    // choices.
+    final error = TextStyle(color: theme.colorScheme.error);
+    final notes = <Widget>[
+      if (widget.blocked case final blocked?) Text(blocked, style: error),
+      if (!_edited)
+        if (widget.problem case final problem?) Text(problem, style: error),
+      for (final problem in problems) Text(problem, style: error),
+      if (problems.isEmpty && _choice.crews.every((c) => !c.player))
+        const Text(
+          'Вы ни одним экипажем не правите: заезд можно только смотреть.',
+        ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: choices),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 120),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final note in notes)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: note,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              FilledButton.icon(
+                key: const Key('prestart-start'),
+                onPressed: problems.isEmpty && widget.blocked == null
+                    ? () => widget.onStart(_choice.copy())
+                    : null,
+                icon: const Icon(Icons.flag),
+                label: const Text('Старт'),
+              ),
+            ],
           ),
-        for (final problem in problems)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(
-              problem,
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
-          ),
-        if (problems.isEmpty && _choice.crews.every((c) => !c.player))
-          const Padding(
-            padding: EdgeInsets.only(bottom: 4),
-            child: Text(
-              'Вы ни одним экипажем не правите: заезд можно только смотреть.',
-            ),
-          ),
-        const SizedBox(height: 8),
-        FilledButton.icon(
-          key: const Key('prestart-start'),
-          onPressed: problems.isEmpty
-              ? () => widget.onStart(_choice.copy())
-              : null,
-          icon: const Icon(Icons.flag),
-          label: const Text('Старт'),
         ),
       ],
     );
@@ -216,6 +262,10 @@ class _PreStartPanelState extends State<PreStartPanel> {
               ),
             ],
           ),
+          Text(
+            'Порядок экипажей — порядок на старте: дорожки изнутри наружу, потом следующий ряд.',
+            style: theme.textTheme.bodySmall,
+          ),
           const SizedBox(height: 8),
           for (var i = 0; i < _choice.crews.length; i++) _crew(theme, i),
         ],
@@ -225,22 +275,19 @@ class _PreStartPanelState extends State<PreStartPanel> {
 
   Widget _crew(ThemeData theme, int index) {
     final crew = _choice.crews[index];
-    final usedDrivers = {for (final c in _choice.crews) c.driverId};
-    final usedHorses = {for (final c in _choice.crews) ...c.horseIds};
-    final usedChariots = {for (final c in _choice.crews) c.chariotId};
 
-    // The current one and the free ones: nobody can be picked twice.
+    // Every entry; one used by another crew says which, and picking it swaps
+    // the two places, so a full race can still be rearranged.
     Widget pick(
       String label,
       Key key,
+      int slot,
       String value,
       List<RosterEntry> entries,
-      Set<String> used,
-      void Function(String) onChanged,
     ) => SizedBox(
       width: 190,
-      // A controlled DropdownButton: the choice may change under it (a new
-      // race type adds horses).
+      // A controlled DropdownButton: the choice may change under it (a
+      // new race type adds horses, a swap moves an entry away).
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
@@ -254,16 +301,22 @@ class _PreStartPanelState extends State<PreStartPanel> {
             value: value,
             isExpanded: true,
             isDense: true,
+            selectedItemBuilder: (context) => [
+              for (final entry in entries)
+                Text(entry.name, overflow: TextOverflow.ellipsis),
+            ],
             items: [
               for (final entry in entries)
-                if (entry.id == value || !used.contains(entry.id))
-                  DropdownMenuItem(
-                    value: entry.id,
-                    child: Text(entry.name, overflow: TextOverflow.ellipsis),
-                  ),
+                DropdownMenuItem(
+                  value: entry.id,
+                  child: Text(switch (_choice.usedBy(entry.id, slot, index)) {
+                    final other? => '${entry.name} ↔ экипаж ${other + 1}',
+                    null => entry.name,
+                  }, overflow: TextOverflow.ellipsis),
+                ),
             ],
             onChanged: (id) {
-              if (id != null) _change(() => onChanged(id));
+              if (id != null) _change(() => _choice.assign(index, slot, id));
             },
           ),
         ),
@@ -296,27 +349,24 @@ class _PreStartPanelState extends State<PreStartPanel> {
                   pick(
                     'Возница',
                     Key('crew-$index-driver'),
+                    RaceChoice.driverSlot,
                     crew.driverId,
                     _roster.drivers,
-                    usedDrivers,
-                    (id) => crew.driverId = id,
                   ),
                   for (var h = 0; h < crew.horseIds.length; h++)
                     pick(
                       'Лошадь ${h + 1}',
                       Key('crew-$index-horse-$h'),
+                      h,
                       crew.horseIds[h],
                       _roster.horses,
-                      usedHorses,
-                      (id) => crew.horseIds = [...crew.horseIds]..[h] = id,
                     ),
                   pick(
                     'Колесница',
                     Key('crew-$index-chariot'),
+                    RaceChoice.chariotSlot,
                     crew.chariotId,
                     _roster.chariots,
-                    usedChariots,
-                    (id) => crew.chariotId = id,
                   ),
                 ],
               ),
@@ -329,11 +379,32 @@ class _PreStartPanelState extends State<PreStartPanel> {
                   selected: crew.player,
                   onSelected: (_) => _change(() => _choice.togglePlayer(index)),
                 ),
-                IconButton(
-                  key: Key('crew-$index-remove'),
-                  tooltip: 'Убрать экипаж',
-                  onPressed: () => _change(() => _choice.removeCrew(index)),
-                  icon: const Icon(Icons.delete_outline),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: Key('crew-$index-up'),
+                      tooltip: 'Выше на старте',
+                      onPressed: index > 0
+                          ? () => _change(() => _choice.move(index, -1))
+                          : null,
+                      icon: const Icon(Icons.arrow_upward),
+                    ),
+                    IconButton(
+                      key: Key('crew-$index-down'),
+                      tooltip: 'Ниже на старте',
+                      onPressed: index + 1 < _choice.crews.length
+                          ? () => _change(() => _choice.move(index, 1))
+                          : null,
+                      icon: const Icon(Icons.arrow_downward),
+                    ),
+                    IconButton(
+                      key: Key('crew-$index-remove'),
+                      tooltip: 'Убрать экипаж',
+                      onPressed: () => _change(() => _choice.removeCrew(index)),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ],
                 ),
               ],
             ),

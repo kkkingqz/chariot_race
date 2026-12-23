@@ -49,12 +49,79 @@ final class ScriptedHost {
 
 void main() {
   group('RaceChoice', () {
-    test('the initial choice is the quick setup', () {
-      final roster = _roster();
+    test('the initial choice is the recorded quick race', () {
+      final entry = jsonDecode(
+        File('test/data/game_transcript.jsonl').readAsLinesSync()[1],
+      ) as Map<String, Object?>;
+      final recorded = (entry['cmd']! as Map<String, Object?>)['setup'];
       expect(
-        jsonEncode(RaceChoice.initial(roster, seed: 5).toSetup()),
-        jsonEncode(quickSetup(roster, seed: 5)),
+        jsonEncode(RaceChoice.initial(_roster(), seed: 1).toSetup()),
+        jsonEncode(recorded),
       );
+      expect(jsonEncode(quickSetup(_roster(), seed: 1)), jsonEncode(recorded));
+    });
+
+    test('picking an entry used elsewhere swaps the two places', () {
+      final choice = RaceChoice.initial(_roster());
+      final a = choice.crews[0], b = choice.crews[3];
+      final (driverA, driverB) = (a.driverId, b.driverId);
+      choice.assign(0, RaceChoice.driverSlot, driverB);
+      expect((a.driverId, b.driverId), (driverB, driverA));
+      final horseB = b.horseIds[1], horseA = a.horseIds[0];
+      choice.assign(0, 0, horseB);
+      expect(a.horseIds[0], horseB);
+      expect(b.horseIds[1], horseA);
+      choice.assign(3, RaceChoice.chariotSlot, a.chariotId);
+      expect(choice.problems(), isEmpty);
+      expect(choice.usedBy(a.driverId, RaceChoice.driverSlot, 3), 0);
+      expect(choice.usedBy(a.driverId, RaceChoice.driverSlot, 0), isNull);
+      // A full race of quadrigas can still be rearranged.
+      choice.setRaceType('race.quadriga');
+      final horse = choice.crews[5].horseIds[3];
+      choice.assign(0, 0, horse);
+      expect(choice.crews[0].horseIds[0], horse);
+      expect(choice.problems(), isEmpty);
+    });
+
+    test('crews move up and down the start order', () {
+      final choice = RaceChoice.initial(_roster());
+      final first = choice.crews[0];
+      choice.move(0, 1);
+      expect(choice.crews[1], same(first));
+      choice.move(1, -1);
+      expect(choice.crews[0], same(first));
+      choice.move(0, -1);
+      expect(choice.crews[0], same(first), reason: 'no move past the top');
+    });
+
+    test('crew IDs stay unique when two drivers would give the same', () {
+      final roster = RosterSummary(
+        rosterId: 'r',
+        drivers: const [RosterEntry('driver.a', 'A'), RosterEntry('a', 'A2')],
+        horses: const [RosterEntry('h1', 'H1'), RosterEntry('h2', 'H2')],
+        chariots: const [RosterEntry('c1', 'C1'), RosterEntry('c2', 'C2')],
+        tracks: const [RosterTrack('t', 'T', 1, 2)],
+        raceTypes: const [RosterRaceType('race.single', 'S', 1)],
+        raw: const {},
+      );
+      final choice = RaceChoice.initial(roster);
+      expect(choice.crewIds(), ['crew.a', 'crew.a.2']);
+    });
+
+    test('the same race type again keeps the laps; the player crew stays', () {
+      final choice = RaceChoice.initial(_roster());
+      choice.laps = 7;
+      choice.setRaceType(choice.raceTypeId!);
+      expect(choice.laps, 7);
+      choice.setRaceType('race.single');
+      while (choice.canAddCrew) {
+        choice.addCrew();
+      }
+      choice.togglePlayer(choice.crews.length - 1);
+      final player = choice.crews.last;
+      choice.setRaceType('race.quadriga');
+      expect(choice.crews.length, lessThanOrEqualTo(choice.maxCrews));
+      expect(choice.crews, contains(same(player)));
     });
 
     test('a race type sets the horses of every crew', () {
@@ -107,7 +174,6 @@ void main() {
       expect(problems.where((p) => p.contains('уже правит')), hasLength(1));
       expect(problems.where((p) => p.contains('другой упряжке')), hasLength(2));
       expect(problems.where((p) => p.contains('уже занята')), hasLength(1));
-      expect(choice.isRepeated(choice.crews[0].driverId), isTrue);
       choice.crews.clear();
       expect(choice.problems(), contains('Нет ни одного экипажа.'));
     });
@@ -244,5 +310,86 @@ void main() {
         await host.close();
       },
     );
+
+    testWidgets('a host gone while choosing: Start is off and says why', (
+      tester,
+    ) async {
+      final host = ScriptedHost();
+      final session = GameSession(output: host.output, send: host.send);
+      await pumpApp(tester, session, seed: 1);
+      await host.close();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(session.status, GameStatus.closed);
+      expect(find.byKey(const Key('prestart')), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('prestart-start')))
+            .onPressed,
+        isNull,
+      );
+      expect(find.textContaining('Симуляция закрыта'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a refused start mid-race keeps the old race\'s title', (
+      tester,
+    ) async {
+      final host = ScriptedHost();
+      final session = GameSession(output: host.output, send: host.send);
+      await pumpApp(tester, session, seed: 1);
+      // Replay the recorded start, then refuse the next one.
+      final lines = File('test/data/game_transcript.jsonl').readAsLinesSync();
+      final start =
+          ((jsonDecode(lines[1]) as Map<String, Object?>)['reply']!
+                  as List<Object?>)
+              .cast<String>();
+      host.reply = start.join('\n');
+      await tester.tap(find.byKey(const Key('prestart-start')));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        find.textContaining('Гонка колесниц · Большой овал · Биги'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('choose-race')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('К выбору'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('race-type-race.quadriga')));
+      await tester.tap(find.byKey(const Key('track-track.small_oval')));
+      await tester.pump();
+      host.reply = '{"kind":"session.rejected","cmd":"start","reason":"invalid_setup","issues":["x"]}';
+      await tester.tap(find.byKey(const Key('prestart-start')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byKey(const Key('prestart')), findsOneWidget);
+      // Editing hides the old refusal; the edits survive going back and forth.
+      expect(find.textContaining('выбор заезда не подходит'), findsWidgets);
+      await tester.tap(find.byKey(const Key('laps-plus')));
+      await tester.pump();
+      expect(find.textContaining('выбор заезда не подходит'), findsNothing);
+      await tester.tap(find.byKey(const Key('back-to-race')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        find.textContaining('Гонка колесниц · Большой овал · Биги'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('choose-race')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('К выбору'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('laps'))).data,
+        '4',
+        reason: 'small oval 3 + 1',
+      );
+      await host.close();
+    });
   });
 }

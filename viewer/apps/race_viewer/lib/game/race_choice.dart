@@ -116,10 +116,13 @@ final class RaceChoice {
   /// A new race type: every crew gets the type's number of horses (keeping
   /// the ones it has, adding free ones), crews past its limit go.
   void setRaceType(String id) {
+    if (id == raceTypeId) return;
     raceTypeId = id;
     laps = null;
+    // Past the limit: the last crews go, the player's kept as long as any.
     while (crews.length > maxCrews) {
-      crews.removeLast();
+      final other = crews.lastIndexWhere((c) => !c.player);
+      crews.removeAt(other >= 0 ? other : crews.length - 1);
     }
     final per = horsesPerCrew;
     for (final crew in crews) {
@@ -230,15 +233,83 @@ final class RaceChoice {
     return out;
   }
 
-  /// Whether [id] is used by more than one place of the race (to mark it).
-  bool isRepeated(String id) {
-    var count = 0;
-    for (final crew in crews) {
-      if (crew.driverId == id) count++;
-      if (crew.chariotId == id) count++;
-      count += crew.horseIds.where((h) => h == id).length;
+  /// Puts [id] in a crew's place: the driver ([slot] -1), horse [slot] or
+  /// the chariot ([slot] -2). Where [id] is used elsewhere in the race, the
+  /// two places swap, so a full race can still be rearranged.
+  void assign(int crew, int slot, String id) {
+    final target = crews[crew];
+    final current = slot == driverSlot
+        ? target.driverId
+        : slot == chariotSlot
+        ? target.chariotId
+        : target.horseIds[slot];
+    if (current == id) return;
+    for (final other in crews) {
+      if (slot == driverSlot && other.driverId == id) other.driverId = current;
+      if (slot == chariotSlot && other.chariotId == id) {
+        other.chariotId = current;
+      }
+      if (slot >= 0) {
+        final i = other.horseIds.indexOf(id);
+        if (i >= 0) other.horseIds = [...other.horseIds]..[i] = current;
+      }
     }
-    return count > 1;
+    if (slot == driverSlot) {
+      target.driverId = id;
+    } else if (slot == chariotSlot) {
+      target.chariotId = id;
+    } else {
+      target.horseIds = [...target.horseIds]..[slot] = id;
+    }
+  }
+
+  static const driverSlot = -1;
+  static const chariotSlot = -2;
+
+  /// Which crew (index) uses [id] in a place of this kind, other than
+  /// [except]; null when it is free.
+  int? usedBy(String id, int slot, int except) {
+    for (var i = 0; i < crews.length; i++) {
+      if (i == except) continue;
+      final c = crews[i];
+      if (slot == driverSlot
+          ? c.driverId == id
+          : slot == chariotSlot
+          ? c.chariotId == id
+          : c.horseIds.contains(id)) {
+        return i;
+      }
+    }
+    return null;
+  }
+
+  /// Moves a crew one place up or down the start order (crews fill the grid
+  /// in this order, ADR-0019).
+  void move(int crew, int by) {
+    final to = crew + by;
+    if (to < 0 || to >= crews.length) return;
+    final moved = crews.removeAt(crew);
+    crews.insert(to, moved);
+  }
+
+  /// Crew IDs in order: `crew.` and the driver ID without `driver.`, made
+  /// unique where two drivers would give the same one.
+  List<String> crewIds() {
+    final taken = <String>{};
+    return [
+      for (var i = 0; i < crews.length; i++)
+        () {
+          var id = crewIdFor(crews[i].driverId, i);
+          if (!taken.add(id)) {
+            var n = 2;
+            while (!taken.add('$id.$n')) {
+              n++;
+            }
+            id = '$id.$n';
+          }
+          return id;
+        }(),
+    ];
   }
 
   /// The race-setup document (docs/contracts/CONTENT.md, ADR-0019).
@@ -251,11 +322,11 @@ final class RaceChoice {
     if (laps != null) 'laps': laps,
     'seed': seed,
     'crews': [
-      for (final crew in crews)
+      for (final (i, crew) in crews.indexed)
         {
           // Explicit, so the window knows each crew's ID without the host's
           // naming rule.
-          'crewId': crewIdFor(crew.driverId, crews.indexOf(crew)),
+          'crewId': crewIds()[i],
           'driverId': crew.driverId,
           'horseIds': crew.horseIds,
           'chariotId': crew.chariotId,

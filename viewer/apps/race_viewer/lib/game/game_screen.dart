@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
@@ -95,8 +96,28 @@ class GameScreenState extends State<GameScreen>
   bool _choosing = false;
   RaceChoice? _lastChoice;
 
+  /// The choice being edited; kept when the panel goes («Вернуться к заезду»).
+  RaceChoice? _draft;
+
+  /// Title and chariots of a start sent, applied once the host starts it: a
+  /// refused start leaves the race on screen as it was.
+  String? _pendingTitle;
+  Map<String, String>? _pendingChariots;
+
   /// Why the host refused the last start.
   String? _startProblem;
+  final _random = math.Random();
+
+  /// Why a start cannot be sent now; null: it can.
+  String? get _startBlocked => switch (_session.status) {
+    GameStatus.busy => 'Симуляция занята, подождите…',
+    GameStatus.connecting => 'Симуляция запускается…',
+    GameStatus.failed =>
+      'Связь с симуляцией прервалась: ${_session.error ?? ''}',
+    GameStatus.closed =>
+      'Симуляция закрыта${_hostExitCode == null ? '' : ' (код $_hostExitCode)'}: запустите игру снова.',
+    _ => null,
+  };
   int _races = 0;
   int? _stepTicks;
   bool _runToDecision = false;
@@ -214,9 +235,10 @@ class GameScreenState extends State<GameScreen>
   /// Starts the race of the pre-start window's choice.
   void _startChoice(RaceChoice choice) {
     final roster = _session.roster;
-    if (roster == null || _session.status == GameStatus.busy) return;
+    if (roster == null || _startBlocked != null) return;
     _races++;
     _lastChoice = choice;
+    _draft = null;
     _startProblem = null;
     setState(() => _choosing = false);
     _startWith(roster, choice.toSetup());
@@ -243,14 +265,13 @@ class GameScreenState extends State<GameScreen>
         if (crewId is String && chariot is String) chariots[crewId] = chariot;
       }
     }
-    _chariots = chariots;
-    _raceTitle = [
+    _pendingChariots = chariots;
+    _pendingTitle = [
       for (final t in roster.tracks)
         if (t.trackId == setup['trackId']) t.name,
       for (final r in roster.raceTypes)
         if (r.raceTypeId == setup['raceTypeId']) r.name,
     ].join(' · ');
-    _endNoted = false;
     _session.start(setup);
   }
 
@@ -307,6 +328,12 @@ class GameScreenState extends State<GameScreen>
     if (!mounted) return;
     switch (message) {
       case SessionStarted():
+        // The start was accepted: its title and chariots are this race's.
+        _raceTitle = _pendingTitle ?? '';
+        _chariots = _pendingChariots ?? const {};
+        _pendingTitle = null;
+        _pendingChariots = null;
+        _endNoted = false;
         // A new race starts a new log.
         _sessionLog.clear();
         _sessionLog.add(
@@ -326,6 +353,10 @@ class GameScreenState extends State<GameScreen>
           LogLine(_shownTick, GameTexts.rejection(message), important: true),
         );
         // A refused start goes back to the choice, with why.
+        if (message.cmd == 'start') {
+          _pendingTitle = null;
+          _pendingChariots = null;
+        }
         if (message.cmd == 'start' && widget.chooseSetup == null) {
           _startProblem = GameTexts.rejection(message);
           _choosing = true;
@@ -469,7 +500,14 @@ class GameScreenState extends State<GameScreen>
     if (widget.chooseSetup != null) {
       _startRace();
     } else {
-      setState(() => _choosing = true);
+      // The same choice with new dice: the same answers would replay the
+      // same race otherwise.
+      final next = (_draft ?? _lastChoice)?.copy()
+        ?..seed = _random.nextInt(1000000);
+      setState(() {
+        _draft = next;
+        _choosing = true;
+      });
     }
   }
 
@@ -588,6 +626,7 @@ class GameScreenState extends State<GameScreen>
             ? PreStartPanel(
                 key: ValueKey(_races),
                 initial:
+                    _draft ??
                     _lastChoice ??
                     RaceChoice.initial(
                       _session.roster!,
@@ -596,6 +635,8 @@ class GameScreenState extends State<GameScreen>
                           DateTime.now().millisecondsSinceEpoch % 1000000,
                     ),
                 problem: _startProblem,
+                blocked: _startBlocked,
+                onChanged: (choice) => _draft = choice,
                 onStart: _startChoice,
               )
             : player == null || names == null
