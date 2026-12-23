@@ -116,7 +116,7 @@ PresentationSnapshot SessionProjection::snapshot(const race::RaceView& view) {
         if (c.driverExhausted) crew.badges.push_back("exhausted");
         if (std::min({c.frameCondition, c.runningGearCondition, c.harnessCondition}) < component_damage_below)
             crew.badges.push_back("component_damage");
-        if (begin_.scope == Scope::debug) addDebug(crew.debug, c);
+        if (hiddenValuesShown(begin_, c.crewId)) addDebug(crew.debug, c);
         frame.crews.push_back(std::move(crew));
     }
     return frame;

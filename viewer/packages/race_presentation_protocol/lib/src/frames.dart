@@ -10,7 +10,9 @@ const int protocolSchemaVersion = 1;
 /// Largest integer a JSON reader on every platform holds exactly.
 const int maxExactInteger = 9007199254740991;
 
-enum Scope { public, debug }
+/// public: no hidden values; debug: hidden values for every crew; player
+/// (G4, ADR-0021): hidden values only for the crews the player drives.
+enum Scope { public, player, debug }
 
 enum SectionKind { straight, turn, rough, obstacle, narrow }
 
@@ -191,7 +193,8 @@ final class CrewPresentation {
   final int? place;
   final List<String> badges;
 
-  /// Hidden values; present only when the stream scope is debug.
+  /// Hidden values; only in debug scope, or in player scope for a crew the
+  /// player drives.
   final Map<String, Object?>? debug;
 
   CrewPresentation copyWith({double? progressMeters, double? lateralMeters}) =>

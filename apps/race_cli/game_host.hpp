@@ -29,8 +29,9 @@ namespace race_cli {
 struct GameHostOptions {
     chariot::race::Ruleset rules;
     std::uint64_t stepTicks{10};    // Announced in session.hello: the window's default step.
-    // public: rivals' hidden values stay hidden (owner, 22.12); debug for development.
-    chariot::presentation::Scope scope{chariot::presentation::Scope::public_view};
+    // player: hidden values of the player's crews only; rivals' stay hidden
+    // (owner, 22.12). public: none; debug: all, for development.
+    chariot::presentation::Scope scope{chariot::presentation::Scope::player};
     // The ports of a race (policy, catalogues); nullopt: the race cannot run.
     std::function<std::optional<chariot::race::SessionPorts>(const chariot::race::RaceInput&)> ports;
 };

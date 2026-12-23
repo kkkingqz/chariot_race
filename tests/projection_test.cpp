@@ -116,6 +116,36 @@ void debugScope() {
     check(shown.stream.find(R"("driver.stamina":)") != std::string::npos, "debug has the driver's stamina");
 }
 
+// G4: player scope shows hidden values of the player's crews only.
+void playerScope() {
+    auto input = race::fixtures::decisionsDemoInput();
+    input.crews[0].controlMode = race::ControlMode::player_driver;
+    const auto player = input.crews[0].crewId;
+    auto session = make(input);
+    SessionProjection projection(session->input(), Scope::player);
+    check(projection.begin().scope == Scope::player, "begin says player");
+    const auto frame = projection.snapshot(session->view());
+    bool own = false, rivals = false;
+    for (const auto& crew : frame.crews) {
+        if (crew.crewId == player)
+            own = std::any_of(crew.debug.begin(), crew.debug.end(), [](const auto& v) { return v.key == "driver.stamina"; });
+        else
+            rivals = rivals || !crew.debug.empty();
+    }
+    check(own, "the player's crew carries its hidden values");
+    check(!rivals, "rivals carry no hidden values in player scope");
+    check(validateSnapshot(projection.begin(), frame).empty(), "a player-scope snapshot passes the checks");
+    auto leaked = frame;
+    for (auto& crew : leaked.crews)
+        if (crew.crewId != player) crew.debug.push_back({"driver.fear", 0.5});
+    check(!validateSnapshot(projection.begin(), leaked).empty(), "a rival's hidden value is refused in player scope");
+    std::ostringstream out;
+    presentation_jsonl::JsonlPresenter writer(out);
+    writer.begin(projection.begin());
+    writer.present(frame);
+    check(writer.ok() && out.str().find(R"("scope":"player")") != std::string::npos, "the writer takes player scope");
+}
+
 void projectionPieces() {
     const auto input = race::fixtures::laneDemoInput();
     SessionProjection projection(input);
@@ -237,6 +267,7 @@ int main() {
     showingDoesNotChangeTheRace();
     surfacesAreShown();
     debugScope();
+    playerScope();
     projectionPieces();
     overtakes();
     std::cout << "projection checks: " << checkCount << ", failures: " << failures << '\n';

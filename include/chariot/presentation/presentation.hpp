@@ -21,7 +21,11 @@ inline constexpr std::uint32_t protocol_schema_version = 1;
 // Largest integer a JSON reader can hold exactly (2^53 - 1).
 inline constexpr std::uint64_t max_exact_integer = 9'007'199'254'740'991ULL;
 
-enum class Scope : std::uint8_t { public_view, debug };
+// public: no hidden values; debug: hidden values for every crew; player
+// (G4, ADR-0021): hidden values only for crews the player drives
+// (controlMode player_driver), so a game window shows the player's own
+// chariot without the rivals' hidden values.
+enum class Scope : std::uint8_t { public_view, debug, player };
 enum class SessionStatus : std::uint8_t { ready, running, waiting_for_input, completed, faulted, aborted };
 enum class CrewState : std::uint8_t { racing, finished, dnf, withdrawn, incapacitated };
 enum class EndReason : std::uint8_t { completed, faulted, aborted, stopped };
@@ -44,7 +48,7 @@ struct PresentationBegin {
     std::vector<CrewBegin> crews;  // Ordered by crewId.
 };
 
-// One hidden value for the debug overlay (scope debug only).
+// One hidden value (scope debug; scope player for player crews only).
 struct DebugValue {
     std::string key;
     std::variant<double, std::string, bool> value;
@@ -65,7 +69,7 @@ struct CrewPresentation {
     std::optional<std::uint32_t> lane;
     std::optional<std::uint32_t> targetLane;
     std::optional<double> laneChange;
-    std::vector<DebugValue> debug;       // Only with scope debug; keys unique.
+    std::vector<DebugValue> debug;       // Scope debug, or player for a player crew; keys unique.
 };
 
 // Durable: enough to redraw the whole frame.
@@ -145,6 +149,10 @@ struct FrameIssue {
                                                     std::uint32_t tickDurationUs, double speed) noexcept;
 
 // Projection of a valid RaceInput: track and crews, crews ordered by crewId.
+// Whether a snapshot may carry hidden values for this crew: every crew in
+// debug scope, player crews (controlMode player_driver) in player scope.
+[[nodiscard]] bool hiddenValuesShown(const PresentationBegin& begin, const StableId& crewId) noexcept;
+
 [[nodiscard]] PresentationBegin makeBegin(const race::RaceInput& input, Scope scope = Scope::public_view);
 
 // Shape checks of single frames against the begin frame. Ordering of revisions

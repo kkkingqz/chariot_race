@@ -7,6 +7,17 @@ import 'frame_parser.dart';
 import 'frames.dart';
 import 'recording_view.dart';
 
+/// Whether a snapshot may carry hidden values for [crewId]: every crew in
+/// debug scope, crews the player drives in player scope.
+bool hiddenValuesShown(PresentationBegin begin, String crewId) =>
+    switch (begin.scope) {
+      Scope.debug => true,
+      Scope.public => false,
+      Scope.player => begin.crews.any(
+        (c) => c.crewId == crewId && c.controlMode == ControlMode.playerDriver,
+      ),
+    };
+
 /// Why the reader set a well-formed frame aside without an error.
 enum DropReason {
   /// Snapshot revision not greater than the last accepted one.
@@ -195,11 +206,13 @@ final class PresentationStreamReader {
           'section not in track',
         );
       }
-      if (crew.debug != null && begin.scope != Scope.debug) {
+      if (crew.debug != null && !hiddenValuesShown(begin, crew.crewId)) {
         throw ProtocolException(
           ProtocolErrorCode.invalidFrame,
           'crews[$i].debug',
-          'debug values only in debug scope',
+          begin.scope == Scope.player
+              ? 'hidden values only for player crews in player scope'
+              : 'debug values only in debug scope',
         );
       }
     }

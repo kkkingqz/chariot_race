@@ -53,7 +53,7 @@ race::Ruleset baselineRules() {
     return race::json::parseRuleset(readFixture("rules/baseline.json")).value.value_or(race::Ruleset{});
 }
 
-race_cli::GameHostOptions hostOptions(presentation::Scope scope = presentation::Scope::public_view) {
+race_cli::GameHostOptions hostOptions(presentation::Scope scope = presentation::Scope::player) {
     race_cli::GameHostOptions options;
     options.scope = scope;
     options.rules = baselineRules();
@@ -74,7 +74,7 @@ std::string startLine(const roster::RaceSetup& setup) {
 
 // The host with its output; read() returns the lines written since the last read.
 struct Harness {
-    explicit Harness(presentation::Scope scope = presentation::Scope::public_view) : host(defaultRoster(), hostOptions(scope), out) {}
+    explicit Harness(presentation::Scope scope = presentation::Scope::player) : host(defaultRoster(), hostOptions(scope), out) {}
     std::ostringstream out;
     race_cli::GameHost host;
     std::size_t readFrom = 0;
@@ -157,8 +157,14 @@ void helloAndStart() {
                   lines[0]["playerCrews"] == json::array({"crew.cassius"}) && lines[0]["tickDurationUs"] == 100000,
               "started names the race and the player crews");
         check(lines[1]["kind"] == "begin" && lines[1]["protocol"] == "race-presentation", "then the race's stream begins");
-        check(lines[1]["scope"] == "public", "in public scope by default: hidden values stay hidden");
-        check(lines[2]["kind"] == "snapshot" && !lines[2]["crews"][0].contains("debug"), "snapshots carry no debug values");
+        check(lines[1]["scope"] == "player", "in player scope by default");
+        bool own = false, rivals = false;
+        for (const auto& crew : lines[2]["crews"]) {
+            if (crew["crewId"] == "crew.cassius") own = crew.contains("debug") && crew["debug"].contains("driver.stamina");
+            else rivals = rivals || crew.contains("debug");
+        }
+        check(own, "the player's own crew carries its hidden values (stamina...)");
+        check(!rivals, "rivals carry none");
         check(lines[2]["kind"] == "snapshot" && lines[2]["tick"] == 0, "with a snapshot of the start");
         check(lines.back()["kind"] == "session.paused" && lines.back()["tick"] == 0 && lines.back()["reason"] == "step",
               "then the host waits at tick 0");

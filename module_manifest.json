@@ -405,6 +405,7 @@
     "gameHostTests": "tests/game_host_test.cpp",
     "sessionContract": "docs/contracts/SESSION.md",
     "sessionDecision": "docs/architecture/adr/0020-game-session-channel.md",
+    "gameWindowDecision": "docs/architecture/adr/0021-game-window.md",
     "harmDecision": "docs/architecture/adr/0014-aggression-failures-injuries.md",
     "decisionDecision": "docs/architecture/adr/0013-decisions-and-commands.md",
     "laneModelDecision": "docs/architecture/adr/0007-lane-model.md",

@@ -12,17 +12,25 @@ import 'package:race_vector_prepare/race_vector_prepare.dart';
 /// A live recording keeps growing. While it is live, playback stays at least
 /// [liveLagSeconds] behind the newest snapshot so the next one is already
 /// there to interpolate towards; once the stream ends, playback runs to the end.
+/// The game window (G4) passes a lag of 0: a step's snapshots all arrive
+/// before playback starts on them, so it can run up to the newest one.
 class PlayerController extends ChangeNotifier {
-  PlayerController(this.recording, VectorContent content)
-    : _content = content,
-      _preparer = RacePreparer(recording.begin!, content) {
+  PlayerController(
+    this.recording,
+    VectorContent content, {
+    this.liveLagSeconds = defaultLiveLagSeconds,
+  }) : _content = content,
+       _preparer = RacePreparer(recording.begin!, content) {
     if (recording.snapshots.isEmpty) {
       throw ArgumentError('recording has no snapshots');
     }
     _tick = recording.snapshots.first.tick.toDouble();
   }
 
-  static const liveLagSeconds = 1.0;
+  static const defaultLiveLagSeconds = 1.0;
+
+  /// How far behind the newest snapshot a live recording is played.
+  final double liveLagSeconds;
 
   final RecordingView recording;
   VectorContent _content;

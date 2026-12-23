@@ -6,7 +6,7 @@ The game window starts one host process for the whole game and talks to it over 
 
 ```
 race-cli serve <roster> [--rules R] [--policy utility|greedy] [--catalog C] [--injuries I]
-               [--step N] [--scope public|debug]
+               [--step N] [--scope player|public|debug]
 ```
 
 - **stdin**: commands from the window, one JSON object per line (UTF-8, `\n`; blank lines are skipped; JSON5 is read too, as for files, but windows should send plain JSON).
@@ -47,8 +47,8 @@ Rejection reasons: `invalid_command` (the line is not JSON or not a command; `is
 
 - A step is a whole number of ticks; the window animates between snapshots, as the viewer does for any stream.
 - Showing never changes the race: a race run through the host ends with the same digest as the same input and commands run directly (tests/game_host_test.cpp).
-- `--scope public` (default) keeps hidden values out of the frames (rivals' psychology stays hidden, owner 2026-12-22); `--scope debug` adds them for development.
-- The roster in `session.hello` is the roster the host read, written back by the host (comments dropped, defaults filled). With `--scope public` it is a view of names and choices only (`rosterView` `public`): `rosterId`; `drivers` and `horses` as `characterId` and `name`; `chariots`; `tracks` with their sections; `raceTypes` — no attributes, skills, traits, Stamina, component types or relationships. With `--scope debug` it is the whole roster document (`rosterView` `full`).
+- `--scope player` (default, G4, ADR-0021) puts hidden values (stamina, condition, fear…) only on the player's crews, so the window can show the player's own chariot while the rivals' psychology stays hidden (owner 2026-12-22); `--scope public` keeps all hidden values out; `--scope debug` adds them for every crew, for development.
+- The roster in `session.hello` is the roster the host read, written back by the host (comments dropped, defaults filled). With `--scope player` or `public` it is a view of names and choices only (`rosterView` `public`): `rosterId`; `drivers` and `horses` as `characterId` and `name`; `chariots`; `tracks` with their sections; `raceTypes` — no attributes, skills, traits, Stamina, component types or relationships. With `--scope debug` it is the whole roster document (`rosterView` `full`).
 - The Dart side is `package:race_presentation_protocol/race_session.dart` (`GameSession`, commands, messages).
 
 ## Example

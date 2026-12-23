@@ -306,7 +306,11 @@ PresentationEffect _parseEffect(_Fields frame) => PresentationEffect(
   sectionId: frame.present('sectionId') ? frame.id('sectionId') : null,
 );
 
-const _scopes = {'public': Scope.public, 'debug': Scope.debug};
+const _scopes = {
+  'public': Scope.public,
+  'player': Scope.player,
+  'debug': Scope.debug,
+};
 const _sectionKinds = {
   'straight': SectionKind.straight,
   'turn': SectionKind.turn,

@@ -95,8 +95,21 @@ std::string_view toString(FrameIssueCode code) noexcept {
     return "unknown";
 }
 
+bool hiddenValuesShown(const PresentationBegin& begin, const StableId& crewId) noexcept {
+    if (begin.scope == Scope::debug) return true;
+    if (begin.scope != Scope::player) return false;
+    return std::any_of(begin.crews.begin(), begin.crews.end(), [&](const CrewBegin& c) {
+        return c.crewId == crewId && c.controlMode == race::ControlMode::player_driver;
+    });
+}
+
 std::string_view toString(Scope value) noexcept {
-    return value == Scope::debug ? "debug" : "public";
+    switch (value) {
+        case Scope::debug: return "debug";
+        case Scope::player: return "player";
+        case Scope::public_view: break;
+    }
+    return "public";
 }
 
 std::string_view toString(SessionStatus value) noexcept {
@@ -178,7 +191,7 @@ std::vector<FrameIssue> validateBegin(const PresentationBegin& frame) {
         add(issues, FrameIssueCode::unsupportedSchema, "schemaVersion", "only version 1 is supported");
     if (frame.raceId.empty())
         add(issues, FrameIssueCode::missingId, "raceId", "must not be empty");
-    if (frame.scope != Scope::public_view && frame.scope != Scope::debug)
+    if (frame.scope != Scope::public_view && frame.scope != Scope::debug && frame.scope != Scope::player)
         add(issues, FrameIssueCode::invalidEnum, "scope", "unknown scope");
     if (frame.tickDurationUs == 0 || frame.tickDurationUs > 1'000'000)
         add(issues, FrameIssueCode::invalidClock, "tickDurationUs", "must be 1..1000000");
@@ -289,8 +302,10 @@ std::vector<FrameIssue> validateSnapshot(const PresentationBegin& begin, const P
             add(issues, FrameIssueCode::invalidNumber, field + ".targetLane", "needs lane");
         if (crew.laneChange && (!crew.targetLane || !std::isfinite(*crew.laneChange) || *crew.laneChange < 0 || *crew.laneChange > 1))
             add(issues, FrameIssueCode::invalidNumber, field + ".laneChange", "needs targetLane and must be 0..1");
-        if (!crew.debug.empty() && begin.scope != Scope::debug)
-            add(issues, FrameIssueCode::invalidEnum, field + ".debug", "debug values only in debug scope");
+        if (!crew.debug.empty() && !hiddenValuesShown(begin, crew.crewId))
+            add(issues, FrameIssueCode::invalidEnum, field + ".debug",
+                begin.scope == Scope::player ? "hidden values only for player crews in player scope"
+                                             : "debug values only in debug scope");
         std::set<std::string> keys;
         for (const auto& value : crew.debug) {
             if (value.key.empty())

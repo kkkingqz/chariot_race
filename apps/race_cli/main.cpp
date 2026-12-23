@@ -102,13 +102,14 @@ void help() {
               << "  race-cli build <roster.json> <setup.json> [--out input.json]\n"
               << "      builds the race input of a setup from a roster (stdout unless --out)\n"
               << "  race-cli serve <roster.json> [--rules] [--policy utility|greedy] [--catalog] [--injuries] [--step ticks]\n"
-              << "               [--scope public|debug]\n"
+              << "               [--scope player|public|debug]\n"
               << "      the game host (G3): reads race-session/1 commands on stdin (start, step,\n"
               << "      action, signal, quit), answers on stdout with session messages and each\n"
               << "      race's race-presentation/1 frames; --step is the window's default step (10);\n"
-              << "      --scope public (default) hides hidden values (also the roster's), debug shows them\n"
+              << "      --scope player (default) shows hidden values of the player's crews only,\n"
+              << "      public none, debug all (and the whole roster in session.hello)\n"
               << "  race-cli present <input.json> [--rules] [--policy] [--script] [--catalog] [--injuries]\n"
-              << "               [--out stream.jsonl] [--pace speed] [--every ticks] [--scope public|debug]\n"
+              << "               [--out stream.jsonl] [--pace speed] [--every ticks] [--scope public|player|debug]\n"
               << "      runs the race and writes it as race-presentation/1 (stdout unless --out),\n"
               << "      a snapshot every --every ticks (default 1); --scope debug adds hidden values\n"
               << "  race-cli present-demo [--out file.jsonl] [--pace speed]\n"
@@ -581,7 +582,7 @@ std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args
 // stdout of serve carries only race-session/1 lines, so its usage goes to stderr.
 int serveUsage() {
     std::cerr << "Usage: race-cli serve <roster.json> [--rules R] [--policy utility|greedy] [--catalog C]\n"
-                 "                      [--injuries I] [--step ticks] [--scope public|debug]\n";
+                 "                      [--injuries I] [--step ticks] [--scope player|public|debug]\n";
     return 2;
 }
 
@@ -700,6 +701,7 @@ int main(int argc, char* argv[]) {
                 present.every = *every;
             } else if (args[i] == "--scope") {
                 if (value == "public") present.scope = chariot::presentation::Scope::public_view;
+                else if (value == "player") present.scope = chariot::presentation::Scope::player;
                 else if (value == "debug") present.scope = chariot::presentation::Scope::debug;
                 else { help(); return 2; }
             } else {
@@ -727,8 +729,9 @@ int main(int argc, char* argv[]) {
         // --step and --scope belong to serve; --rules, --policy, --catalog and
         // --injuries are run's inputs. The policy defaults to utility here.
         std::uint64_t stepTicks = 10;
-        // Public by default: the window must not see rivals' hidden values.
-        auto scope = chariot::presentation::Scope::public_view;
+        // Player by default: the window sees the player's own hidden values,
+        // never the rivals' (owner, 22.12).
+        auto scope = chariot::presentation::Scope::player;
         std::vector<std::string_view> rest{args[0], args[1]};
         bool policyGiven = false;
         for (std::size_t i = 2; i < args.size(); i += 2) {
@@ -740,6 +743,7 @@ int main(int argc, char* argv[]) {
                 stepTicks = *step;
             } else if (args[i] == "--scope") {
                 if (value == "public") scope = chariot::presentation::Scope::public_view;
+                else if (value == "player") scope = chariot::presentation::Scope::player;
                 else if (value == "debug") scope = chariot::presentation::Scope::debug;
                 else { return serveUsage(); }
             } else if (args[i] == "--rules" || args[i] == "--policy" || args[i] == "--catalog" || args[i] == "--injuries") {

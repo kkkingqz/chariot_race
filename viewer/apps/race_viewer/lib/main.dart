@@ -5,14 +5,20 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:race_presentation_protocol/race_presentation_protocol.dart';
+import 'package:race_presentation_protocol/race_session.dart';
+import 'package:race_vector_prepare/race_vector_prepare.dart';
 
 import 'app.dart';
 import 'content/asset_content.dart';
+import 'game/game_app.dart';
 
 /// race_viewer                         bundled demo race (oval_race.jsonl)
 /// race_viewer `stream.jsonl`          a recorded stream
 /// race_viewer --stdin                 live: frames from standard input
 /// race_viewer --run `host` `args...`  live: starts the host, reads its stdout
+/// race_viewer --game `host` `args...` the game window (G4): starts a game host
+///                                     (`race-cli serve <roster> ...`) and plays
+///                                     a race against it (race-session/1)
 ///
 /// The viewer only reads and draws. Closing it stops reading; the host keeps
 /// its race (ADR-0005, ADR-0006). A source that cannot be opened is shown as
@@ -20,6 +26,10 @@ import 'content/asset_content.dart';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final glyphs = await loadArenaGlyphs(rootBundle);
+  if (args.isNotEmpty && args.first == '--game') {
+    runApp(await openGame(args.sublist(1), glyphs));
+    return;
+  }
   final source = await openSource(args, demo: () => rootBundle.load(demoAsset));
   runApp(
     RaceViewerApp(
@@ -52,7 +62,32 @@ final class ViewerSource {
   final Future<int>? hostExit;
 }
 
-const usage = 'race_viewer [stream.jsonl | --stdin | --run <host> [args...]]';
+const usage =
+    'race_viewer [stream.jsonl | --stdin | --run <host> [args...] | --game <host> [args...]]';
+
+/// Starts the game host and returns the game window, or a window that says
+/// why the host could not start.
+Future<Widget> openGame(List<String> args, GlyphCatalog glyphs) async {
+  Widget failed(String text) => RaceViewerApp(
+    recording: PresentationRecording.fromLines(const []),
+    sourceName: '--game',
+    sourceProblem: text,
+    glyphs: glyphs,
+  );
+  if (args.isEmpty) return failed('Не указан хост игры. $usage');
+  final Process process;
+  try {
+    process = await Process.start(args.first, args.sublist(1));
+  } on ProcessException catch (error) {
+    return failed('Не удалось запустить ${args.first}: ${error.message}');
+  }
+  process.stderr.listen(stderr.add, onError: (Object _) {});
+  final session = GameSession(
+    output: process.stdout,
+    send: process.stdin.writeln,
+  );
+  return GameApp(session: session, glyphs: glyphs, hostExit: process.exitCode);
+}
 
 /// Memory a live recording may take before its oldest frames are let go
 /// (owner, 2026-12-22): 2000 MiB, estimated from the stream bytes kept.
