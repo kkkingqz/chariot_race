@@ -27,13 +27,14 @@ enum GameStatus {
   /// A race waits for the player's action ([GameSession.pendingDecisions]).
   deciding,
 
-  /// The race ended ([GameSession.outcome]); a new one can start.
+  /// The race ended; a new one can start. A completed race has an
+  /// [GameSession.outcome]; a faulted one has none ([GameSession.faulted]).
   finished,
 
   /// The host broke the protocol or its output failed ([GameSession.error]).
   failed,
 
-  /// The host's output closed.
+  /// The host's output closed, or it accepted quit.
   closed,
 }
 
@@ -115,6 +116,7 @@ final class GameSession {
   SessionRejected? _lastRejection;
   String? _error;
   bool _closed = false;
+  bool _quit = false; // The host accepted quit.
   // Commands sent whose final reply has not come: the host answers in order.
   final _sent = ListQueue<SessionCommand>();
 
@@ -130,7 +132,13 @@ final class GameSession {
   List<SessionDecision> get pendingDecisions => UnmodifiableListView(_pending);
   SessionPaused? get paused => _paused;
   SessionOutcome? get outcome => _outcome;
+
+  /// The refusal of the last command answered; null once a later command is
+  /// answered without one.
   SessionRejected? get lastRejection => _lastRejection;
+
+  /// The current (last) race ended in a fault (no outcome).
+  bool get faulted => _paused?.reason == PauseReason.faulted;
   String? get error => _error;
 
   /// Commands sent whose final reply has not come yet.
@@ -141,7 +149,7 @@ final class GameSession {
 
   GameStatus get status {
     if (_error != null) return GameStatus.failed;
-    if (_closed) return GameStatus.closed;
+    if (_closed || _quit) return GameStatus.closed;
     if (_hello == null) return GameStatus.connecting;
     if (_sent.isNotEmpty) return GameStatus.busy;
     if (_started == null) return GameStatus.idle;
@@ -155,11 +163,17 @@ final class GameSession {
 
   /// Sends a command. Throws [StateError] once the session failed or closed.
   void send(SessionCommand command) {
-    if (_error != null || _closed) {
+    if (_error != null || _closed || _quit) {
       throw StateError('the session is ${status.name}');
     }
     _sent.add(command);
-    _send(command.encode());
+    try {
+      _send(command.encode());
+    } on Object catch (failure) {
+      // The host's input is gone: no reply will come.
+      _fail('cannot send ${command.name}: $failure');
+      return;
+    }
     _notify();
   }
 
@@ -197,6 +211,9 @@ final class GameSession {
       _fail('not UTF-8: ${failure.message}');
     } on SessionProtocolException catch (failure) {
       _fail(failure.message);
+    } on Object catch (failure) {
+      // Anything else is a bug on one side; never leave the window waiting.
+      _fail('cannot read the host output: $failure');
     }
     _notify();
   }
@@ -247,6 +264,7 @@ final class GameSession {
           ..add(message);
       case SessionPaused():
         final command = _reply();
+        _lastRejection = null;
         if (command is! StepCommand && command is! StartCommand) {
           throw SessionProtocolException('paused after ${command.name}');
         }
@@ -254,6 +272,8 @@ final class GameSession {
         if (message.reason != PauseReason.decision) _pending.clear();
       case SessionAccepted():
         final command = _reply(message.cmd);
+        _lastRejection = null;
+        if (command is QuitCommand) _quit = true;
         // The answered decision is done; the host resumes on the next step.
         if (command is ActionCommand) {
           _pending.removeWhere((d) => d.crewId == command.crewId);

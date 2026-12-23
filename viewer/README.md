@@ -4,7 +4,7 @@
 
 | Пакет | Что делает | Зависит от |
 |---|---|---|
-| `packages/race_presentation_protocol` | Кадры, декодер строк JSONL, читатель с правилами контракта, запись в память для повтора | — |
+| `packages/race_presentation_protocol` | Кадры, декодер строк JSONL, читатель с правилами контракта, запись в память для повтора; сторона окна протокола сессии [race-session/1](../docs/contracts/SESSION.md) (`race_session.dart`: команды, сообщения, `GameSession`) | — |
 | `packages/race_prepared_frame` | Готовые операции рисования: путь, круг, глиф, текст. Единственный вход отрисовщика | — |
 | `packages/race_vector_prepare` | Prepare: схематичная раскладка трассы, токены цвета, каталог SVG-глифов, `RacePreparer.prepare(snapshot) → PreparedFrame`, интерполяция для плавного показа | protocol, prepared_frame, `path_parsing`, `xml` |
 | `apps/race_viewer` | Flutter-приложение: отрисовщик (`lib/painter`, видит только `PreparedFrame`), камера, плеер, открытие файла | отрисовщик — только prepared_frame; плеер и `main` связывают остальное |
@@ -81,7 +81,7 @@ dart analyze packages apps
 (cd apps/race_viewer && flutter test)     # --update-goldens после намеренной правки картинки
 ```
 
-Тесты читают `../../../fixtures/presentation/scripted_demo.jsonl` — тот же golden-файл, что пишет `race-cli present-demo`.
+Тесты читают `../../../fixtures/presentation/scripted_demo.jsonl` — тот же golden-файл, что пишет `race-cli present-demo`. Тест сессии играет целый заезд против настоящего `race-cli serve`, если он собран в `../build/race-cli` (или путь задан в `RACE_CLI`); иначе этот тест пропускается.
 
 ## Соглашения
 - Мир в метрах, ось y вниз, как на экране. Трасса проходится против часовой стрелки; положительное боковое смещение — наружу от поля.

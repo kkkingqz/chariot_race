@@ -1690,7 +1690,9 @@ Parsed<SessionCommand> parseSessionCommand(std::string_view line) {
         r.fail("/", "expected an object");
     } else {
         std::string cmd;
+        const auto issuesBefore = r.issues.size();
         r.string(d, "", "cmd", cmd);
+        const bool cmdRead = r.issues.size() == issuesBefore;
         if (cmd == "start") {
             out.kind = SessionCommandKind::start;
             if (r.object(d, "", {"cmd", "setup"}))
@@ -1698,8 +1700,9 @@ Parsed<SessionCommand> parseSessionCommand(std::string_view line) {
         } else if (cmd == "step") {
             out.kind = SessionCommandKind::step;
             if (r.object(d, "", {"cmd", "ticks"})) {
+                const auto before = r.issues.size();
                 r.unsignedInt(d, "", "ticks", out.ticks);
-                if (d.contains("ticks") && out.ticks == 0) r.fail("/ticks", "a step runs at least one tick");
+                if (r.issues.size() == before && out.ticks == 0) r.fail("/ticks", "a step runs at least one tick");
             }
         } else if (cmd == "action" || cmd == "signal") {
             out.kind = cmd == "action" ? SessionCommandKind::action : SessionCommandKind::signal;
@@ -1710,7 +1713,7 @@ Parsed<SessionCommand> parseSessionCommand(std::string_view line) {
         } else if (cmd == "quit") {
             out.kind = SessionCommandKind::quit;
             r.object(d, "", {"cmd"});
-        } else if (d.contains("cmd")) {
+        } else if (cmdRead) {
             r.fail("/cmd", "unknown command");
         }
     }
@@ -1741,13 +1744,38 @@ std::string writeSessionCommand(const SessionCommand& c) {
     return dumpSafe(d, -1);
 }
 
-std::string writeSessionHello(const roster::Roster& roster, std::uint64_t stepTicks) {
+std::string sessionCommandName(std::string_view line) {
+    std::vector<ParseIssue> issues;
+    const auto doc = parseText(line, issues);
+    if (!doc || !doc->is_object() || !doc->contains("cmd") || !(*doc)["cmd"].is_string()) return "unknown";
+    const auto cmd = (*doc)["cmd"].get<std::string>();
+    for (const char* known : {"start", "step", "action", "signal", "quit"})
+        if (cmd == known) return cmd;
+    return "unknown";
+}
+
+std::string writeSessionHello(const roster::Roster& roster, std::uint64_t stepTicks, bool fullRoster) {
     ordered_json d;
     d["kind"] = "session.hello";
     d["protocol"] = "race-session";
     d["schemaVersion"] = session_schema_version;
     d["stepTicks"] = stepTicks;
-    d["roster"] = ordered_json::parse(writeRoster(roster, true));
+    d["rosterView"] = fullRoster ? "full" : "public";
+    auto full = ordered_json::parse(writeRoster(roster, true));
+    if (fullRoster) {
+        d["roster"] = std::move(full);
+    } else {
+        ordered_json view;
+        view["rosterId"] = full["rosterId"];
+        for (const char* key : {"drivers", "horses"}) {
+            view[key] = ordered_json::array();
+            for (const auto& c : full[key]) view[key].push_back({{"characterId", c["characterId"]}, {"name", c["name"]}});
+        }
+        view["chariots"] = std::move(full["chariots"]);
+        view["tracks"] = std::move(full["tracks"]);
+        view["raceTypes"] = std::move(full["raceTypes"]);
+        d["roster"] = std::move(view);
+    }
     return dumpSafe(d, -1);
 }
 

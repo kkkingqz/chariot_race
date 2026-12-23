@@ -44,6 +44,7 @@ String _hello({int stepTicks = 10}) => jsonEncode({
   'protocol': 'race-session',
   'schemaVersion': 1,
   'stepTicks': stepTicks,
+  'rosterView': 'public',
   'roster': _roster,
 });
 
@@ -150,7 +151,32 @@ void main() {
           'protocol': 'race-session',
           'schemaVersion': 2,
           'stepTicks': 1,
+          'rosterView': 'public',
           'roster': _roster,
+        },
+        {
+          'kind': 'session.hello',
+          'protocol': 'race-session',
+          'schemaVersion': 1,
+          'stepTicks': 1,
+          'rosterView': 'secret',
+          'roster': _roster,
+        },
+        {
+          'kind': 'session.decision',
+          'tick': 1,
+          'crewId': 'c',
+          'options': [
+            {'actionId': 'a', 'available': false, 'failed': 5},
+          ],
+        },
+        {
+          'kind': 'session.decision',
+          'tick': 1,
+          'crewId': 'c',
+          'options': [
+            {'actionId': 'a', 'available': true, 'utility': 'high'},
+          ],
         },
         {'kind': 'session.paused', 'tick': 1, 'reason': 'nap'},
         {'kind': 'session.paused', 'tick': 1.5, 'reason': 'step'},
@@ -213,6 +239,7 @@ void main() {
       ]);
       expect(h.session.lastRejection!.reason, 'crew_not_racing');
       expect(h.session.status, GameStatus.ready);
+      expect(h.session.faulted, isFalse);
 
       h.session.step(2);
       await h.host([
@@ -225,9 +252,16 @@ void main() {
       expect(h.session.outcome!.result, 'finished');
       expect(h.session.race!.end!.reason, EndReason.completed);
       expect(h.session.race!.live, isFalse);
+      expect(
+        h.session.lastRejection,
+        isNull,
+        reason: 'cleared by the next reply',
+      );
 
       h.session.quit();
       await h.host(['{"kind":"session.accepted","cmd":"quit"}']);
+      expect(h.session.status, GameStatus.closed, reason: 'quit accepted');
+      expect(() => h.session.step(), throwsStateError);
       await h.closeOutput();
       expect(h.session.status, GameStatus.closed);
       expect(() => h.session.step(), throwsStateError);
@@ -293,6 +327,60 @@ void main() {
         expect(h.session.status, GameStatus.failed, reason: '$lines');
         expect(h.session.error, isNotNull);
       }
+    });
+
+    test('a malformed field never leaves the window waiting', () async {
+      final h = _Harness();
+      await h.host([_hello()]);
+      h.session.start({});
+      await h.host([
+        _started,
+        _begin,
+        _snapshot(0),
+        '{"kind":"session.paused","tick":0,"reason":"step"}',
+      ]);
+      h.session.step(1);
+      await h.host([
+        '{"kind":"session.decision","tick":0,"crewId":"crew.a","options":[{"actionId":"a","available":false,"failed":5}]}',
+        '{"kind":"session.paused","tick":0,"reason":"decision"}',
+      ]);
+      expect(h.session.status, GameStatus.failed);
+      expect(h.session.error, contains('failed'));
+    });
+
+    test('a faulted race is finished without an outcome', () async {
+      final h = _Harness();
+      await h.host([_hello()]);
+      h.session.start({});
+      await h.host([
+        _started,
+        _begin,
+        _snapshot(0),
+        '{"kind":"session.paused","tick":0,"reason":"step"}',
+      ]);
+      h.session.step(10);
+      await h.host([
+        _snapshot(1),
+        '{"kind":"end","reason":"faulted"}',
+        '{"kind":"session.paused","tick":5,"reason":"faulted"}',
+      ]);
+      expect(h.session.status, GameStatus.finished);
+      expect(h.session.faulted, isTrue);
+      expect(h.session.outcome, isNull);
+    });
+
+    test('a send that fails stops the session', () async {
+      final output = StreamController<List<int>>();
+      final session = GameSession(
+        output: output.stream,
+        send: (_) => throw const FileSystemException('stdin closed'),
+      );
+      output.add(utf8.encode('${_hello()}\n'));
+      await pumpEventQueue();
+      session.step(1);
+      expect(session.status, GameStatus.failed);
+      expect(session.error, contains('cannot send step'));
+      await output.close();
     });
 
     test('a reply naming another command is an error', () async {

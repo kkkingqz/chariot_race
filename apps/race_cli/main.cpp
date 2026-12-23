@@ -101,12 +101,12 @@ void help() {
               << "  race-cli roster <roster.json>          check a roster (G2) and list what it holds\n"
               << "  race-cli build <roster.json> <setup.json> [--out input.json]\n"
               << "      builds the race input of a setup from a roster (stdout unless --out)\n"
-              << "  race-cli serve <roster.json> [--rules] [--policy] [--catalog] [--injuries] [--step ticks]\n"
+              << "  race-cli serve <roster.json> [--rules] [--policy utility|greedy] [--catalog] [--injuries] [--step ticks]\n"
               << "               [--scope public|debug]\n"
               << "      the game host (G3): reads race-session/1 commands on stdin (start, step,\n"
               << "      action, signal, quit), answers on stdout with session messages and each\n"
               << "      race's race-presentation/1 frames; --step is the window's default step (10);\n"
-              << "      --scope public (default) hides hidden values, debug shows them\n"
+              << "      --scope public (default) hides hidden values (also the roster's), debug shows them\n"
               << "  race-cli present <input.json> [--rules] [--policy] [--script] [--catalog] [--injuries]\n"
               << "               [--out stream.jsonl] [--pace speed] [--every ticks] [--scope public|debug]\n"
               << "      runs the race and writes it as race-presentation/1 (stdout unless --out),\n"
@@ -578,6 +578,13 @@ std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args
 }
 } // namespace
 
+// stdout of serve carries only race-session/1 lines, so its usage goes to stderr.
+int serveUsage() {
+    std::cerr << "Usage: race-cli serve <roster.json> [--rules R] [--policy utility|greedy] [--catalog C]\n"
+                 "                      [--injuries I] [--step ticks] [--scope public|debug]\n";
+    return 2;
+}
+
 int main(int argc, char* argv[]) {
 #if !defined(_WIN32)
     // A reader that closes the pipe must not kill the host: writes then fail
@@ -725,23 +732,22 @@ int main(int argc, char* argv[]) {
         std::vector<std::string_view> rest{args[0], args[1]};
         bool policyGiven = false;
         for (std::size_t i = 2; i < args.size(); i += 2) {
-            if (i + 1 >= args.size()) { help(); return 2; }
+            if (i + 1 >= args.size()) return serveUsage();
             const auto value = args[i + 1];
             if (args[i] == "--step") {
                 const auto step = parseUnsigned(value);
-                if (!step || *step == 0) { help(); return 2; }
+                if (!step || *step == 0) { return serveUsage(); }
                 stepTicks = *step;
             } else if (args[i] == "--scope") {
                 if (value == "public") scope = chariot::presentation::Scope::public_view;
                 else if (value == "debug") scope = chariot::presentation::Scope::debug;
-                else { help(); return 2; }
+                else { return serveUsage(); }
             } else if (args[i] == "--rules" || args[i] == "--policy" || args[i] == "--catalog" || args[i] == "--injuries") {
                 policyGiven = policyGiven || args[i] == "--policy";
                 rest.push_back(args[i]);
                 rest.push_back(value);
             } else {
-                help();
-                return 2;
+                return serveUsage();
             }
         }
         if (!policyGiven) {
@@ -749,7 +755,8 @@ int main(int argc, char* argv[]) {
             rest.push_back("utility");
         }
         auto options = parseOptions(rest, 2, true);
-        if (!options) { help(); return 2; }
+        // No --script here, so the scripted policy would run without a plan.
+        if (!options || options->policy == "scripted") return serveUsage();
         auto pool = load<chariot::roster::Roster>(std::string(args[1]), json::parseRoster);
         if (!pool) return 1;
         if (const auto issues = chariot::roster::validateRoster(*pool); !issues.empty()) {

@@ -1,6 +1,7 @@
 #include "game_host.hpp"
 
 #include <algorithm>
+#include <iostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,7 +37,16 @@ void GameHost::line(const std::string& text) {
     out_.flush();
 }
 
-void GameHost::hello() { line(json::writeSessionHello(roster_, options_.stepTicks)); }
+void GameHost::hello() {
+    line(json::writeSessionHello(roster_, options_.stepTicks, options_.scope == chariot::presentation::Scope::debug));
+}
+
+// A frame the presenter refused is a bug of the host: the race's stream
+// stopped, so the session cannot go on.
+bool GameHost::presenterBroken() const {
+    if (!presenter_ || presenter_->ok()) return false;
+    return presenter_->error()->code != chariot::presentation_jsonl::StreamErrorCode::writeFailed;
+}
 
 int GameHost::run(std::istream& in) {
     hello();
@@ -44,6 +54,12 @@ int GameHost::run(std::istream& in) {
     while (out_ && std::getline(in, text)) {
         if (text.find_first_not_of(" \t\r") == std::string::npos) continue;
         if (!handle(text)) break;
+    }
+    if (presenterBroken()) {
+        std::cerr << "race-cli serve: the race stream stopped: "
+                  << chariot::presentation_jsonl::toString(presenter_->error()->code) << ": "
+                  << presenter_->error()->message << '\n';
+        return 1;
     }
     // Input ended or quit: a race still open ends as aborted.
     if (raceOpen_) closeRace(chariot::presentation::EndReason::aborted);
@@ -55,21 +71,23 @@ bool GameHost::handle(std::string_view text) {
     if (!parsed.ok()) {
         std::vector<std::string> issues;
         for (const auto& issue : parsed.issues) issues.push_back(issue.path + ": " + issue.message);
-        line(json::writeSessionRejected("unknown", "invalid_command", issues));
+        line(json::writeSessionRejected(json::sessionCommandName(text), "invalid_command", issues));
         return true;
     }
     const auto& command = *parsed.value;
+    bool more = true;
     switch (command.kind) {
         case json::SessionCommandKind::quit:
             if (raceOpen_) closeRace(chariot::presentation::EndReason::aborted);
             line(json::writeSessionAccepted("quit"));
-            return false;
-        case json::SessionCommandKind::start: start(*command.setup); return true;
-        case json::SessionCommandKind::step: step(command.ticks); return true;
+            more = false;
+            break;
+        case json::SessionCommandKind::start: start(*command.setup); break;
+        case json::SessionCommandKind::step: step(command.ticks); break;
         case json::SessionCommandKind::action:
-        case json::SessionCommandKind::signal: submit(command); return true;
+        case json::SessionCommandKind::signal: submit(command); break;
     }
-    return true;
+    return more && !presenterBroken();
 }
 
 void GameHost::start(const chariot::roster::RaceSetup& setup) {
@@ -143,7 +161,8 @@ void GameHost::step(std::uint64_t ticks) {
         line(json::writeSessionRejected("step", "decision_pending"));
         return;
     }
-    for (std::uint64_t i = 0; i < ticks; ++i) {
+    // Stops simulating once the window has gone (the output failed).
+    for (std::uint64_t i = 0; i < ticks && out_; ++i) {
         session_->advance(1);
         if (session_->status() == SessionStatus::waiting_for_input) {
             // The tick stopped at a player decision: show the events that led

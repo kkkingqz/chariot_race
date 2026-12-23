@@ -102,10 +102,18 @@ final class SessionHello extends SessionMessage {
     required this.schemaVersion,
     required this.stepTicks,
     required this.roster,
+    required this.fullRoster,
   });
   final int schemaVersion;
   final int stepTicks;
+
+  /// Names and choices of the roster. In public scope (the default) that is
+  /// all the host sends: no attributes, traits or relationships.
   final RosterSummary roster;
+
+  /// The host sent the whole roster ([RosterSummary.raw]); only with
+  /// `--scope debug`.
+  final bool fullRoster;
 }
 
 /// A race started; its race-presentation/1 stream (begin first) follows.
@@ -193,7 +201,7 @@ final class SessionOutcome extends SessionMessage {
 }
 
 /// What a window needs of the roster to offer a race: names and choices.
-/// [raw] is the whole roster document.
+/// [raw] is the roster object as the host sent it (public view or whole).
 final class RosterSummary {
   const RosterSummary({
     required this.rosterId,
@@ -274,10 +282,15 @@ SessionMessage parseSessionMessage(Map<String, Object?> object) {
           'hello: unsupported schemaVersion $version',
         );
       }
+      final view = _string(object, 'rosterView');
+      if (view != 'public' && view != 'full') {
+        throw SessionProtocolException('hello: unknown rosterView $view');
+      }
       return SessionHello(
         schemaVersion: version,
         stepTicks: _int(object, 'stepTicks'),
         roster: parseRosterSummary(_map(object, 'roster')),
+        fullRoster: view == 'full',
       );
     case 'session.started':
       return SessionStarted(
@@ -295,8 +308,8 @@ SessionMessage parseSessionMessage(Map<String, Object?> object) {
               DecisionOption(
                 actionId: _string(option, 'actionId'),
                 available: _bool(option, 'available'),
-                failed: option['failed'] as String?,
-                utility: (option['utility'] as num?)?.toDouble(),
+                failed: _optString(option, 'failed'),
+                utility: _optNum(option, 'utility'),
               )
             else
               throw const SessionProtocolException(
@@ -332,7 +345,7 @@ RosterSummary parseRosterSummary(Map<String, Object?> roster) {
       if (item is Map<String, Object?>)
         RosterEntry(
           _string(item, idKey),
-          item['name'] as String? ?? _string(item, idKey),
+          _optString(item, 'name') ?? _string(item, idKey),
         )
       else
         throw SessionProtocolException('roster: $key holds a non-object'),
@@ -347,7 +360,7 @@ RosterSummary parseRosterSummary(Map<String, Object?> roster) {
         if (item is Map<String, Object?>)
           RosterTrack(
             _string(item, 'trackId'),
-            item['name'] as String? ?? _string(item, 'trackId'),
+            _optString(item, 'name') ?? _string(item, 'trackId'),
             _int(item, 'laps'),
             _int(item, 'laneCount'),
           )
@@ -361,7 +374,7 @@ RosterSummary parseRosterSummary(Map<String, Object?> roster) {
         if (item is Map<String, Object?>)
           RosterRaceType(
             _string(item, 'raceTypeId'),
-            item['name'] as String? ?? _string(item, 'raceTypeId'),
+            _optString(item, 'name') ?? _string(item, 'raceTypeId'),
             _int(item, 'category'),
             laps: item.containsKey('laps') ? _int(item, 'laps') : null,
             maxCrews: item.containsKey('maxCrews')
@@ -375,6 +388,16 @@ RosterSummary parseRosterSummary(Map<String, Object?> roster) {
     ],
     raw: roster,
   );
+}
+
+String? _optString(Map<String, Object?> o, String key) =>
+    o.containsKey(key) ? _string(o, key) : null;
+
+double? _optNum(Map<String, Object?> o, String key) {
+  if (!o.containsKey(key)) return null;
+  final value = o[key];
+  if (value is num && value.isFinite) return value.toDouble();
+  throw SessionProtocolException('$key: expected a number');
 }
 
 String _string(Map<String, Object?> o, String key) {

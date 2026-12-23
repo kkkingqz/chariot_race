@@ -44,7 +44,9 @@ public:
     // Handles one command line; returns false after quit.
     bool handle(std::string_view line);
     // hello, then every line of `in` until quit or the end of input. Returns
-    // the process exit code: 0, or 1 when the output failed.
+    // the process exit code: 0, or 1 when the output failed or the race
+    // stream stopped on a frame the presenter refused (a host bug; stderr
+    // says why and the host stops reading commands).
     int run(std::istream& in);
 
     [[nodiscard]] const chariot::race::RaceSession* session() const noexcept { return session_.get(); }
@@ -58,6 +60,7 @@ private:
     void show();
     void closeRace(chariot::presentation::EndReason reason);
     void finishIfOver();
+    [[nodiscard]] bool presenterBroken() const;
 
     chariot::roster::Roster roster_;
     GameHostOptions options_;

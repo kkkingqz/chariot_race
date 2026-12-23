@@ -16,7 +16,7 @@
 | Понять разделение текущего модуля | [Module boundaries](docs/architecture/MODULE_BOUNDARIES.md), [Dependency rules](docs/architecture/DEPENDENCIES.md) |
 | Понять текущий эксперимент | [Experiment charter](docs/experiment/CHARTER.md), [Roadmap](docs/experiment/ROADMAP.md), [Verification](docs/experiment/VERIFICATION.md) |
 | Спроектировать заезд | [Race design](docs/experiment/RACE_DESIGN.md), [Time and determinism](docs/experiment/TIME_AND_DETERMINISM.md) |
-| Работать с API и интеграциями | [Contracts](docs/contracts/RACE_API.md), [World integration](docs/contracts/WORLD_INTEGRATION.md), [Content](docs/contracts/CONTENT.md) |
+| Работать с API и интеграциями | [Contracts](docs/contracts/RACE_API.md), [World integration](docs/contracts/WORLD_INTEGRATION.md), [Content](docs/contracts/CONTENT.md), [Game session](docs/contracts/SESSION.md) |
 | Визуализация заезда | [Viewer](viewer/README.md), [Presentation contract](docs/contracts/PRESENTATION.md), [ADR-0005](docs/architecture/adr/0005-presentation-boundary.md), [ADR-0006](docs/architecture/adr/0006-flutter-viewer-host.md) |
 | Политика принятия решений | [ADR index](docs/architecture/adr/README.md) |
 | Прочитать полные исходные обсуждения | [Reference archive](docs/reference/README.md) |
@@ -41,6 +41,8 @@ ctest --test-dir build --output-on-failure
 ```
 
 `present` прогоняет настоящий заезд и пишет его как поток визуализации [race-presentation/1](docs/contracts/PRESENTATION.md) (`--scope debug` добавляет скрытые значения, `--every N` — снимок раз в N тиков); `present-demo` пишет тот же формат по заранее написанному сценарию (это не симуляция заезда). У обеих команд с `--pace N` кадры выходят в темпе заезда, ускоренного в N раз; так их читает [просмотрщик](viewer/README.md) в живом режиме.
+
+`serve <состав>` — игровой хост для окна игры ([race-session/1](docs/contracts/SESSION.md)): один процесс на всю игру, команды окна (`start`, `step`, `action`, `signal`, `quit`) по строкам stdin, ответы сессии и кадры каждого заезда в stdout; шаг идёт по тикам и останавливается на решении игрока.
 
 Для multi-config генераторов (например Visual Studio) добавить `--config Debug` к build, `-C Debug` к ctest. Путь бинарника обычно `build/Debug/race-cli.exe`.
 

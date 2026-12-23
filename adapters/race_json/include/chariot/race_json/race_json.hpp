@@ -101,10 +101,16 @@ struct SessionCommand {
 };
 [[nodiscard]] Parsed<SessionCommand> parseSessionCommand(std::string_view line);
 [[nodiscard]] std::string writeSessionCommand(const SessionCommand& command);  // One line, no newline.
+// The `cmd` of a line when it names a known command, whatever else is wrong
+// with it; "unknown" otherwise (for the reply to a refused line).
+[[nodiscard]] std::string sessionCommandName(std::string_view line);
 
 // Session messages, one line each, no newline.
 inline constexpr std::uint32_t session_schema_version = 1;
-[[nodiscard]] std::string writeSessionHello(const roster::Roster& roster, std::uint64_t stepTicks);
+// fullRoster false (public scope): the roster as names and choices only —
+// drivers and horses as ID and name, chariots, tracks, race types; no
+// attributes, skills, traits, Stamina, component types or relationships.
+[[nodiscard]] std::string writeSessionHello(const roster::Roster& roster, std::uint64_t stepTicks, bool fullRoster);
 [[nodiscard]] std::string writeSessionStarted(const RaceInput& input, const std::vector<StableId>& playerCrews);
 [[nodiscard]] std::string writeSessionDecision(const PendingDecision& pending);
 // reason: step (the step's ticks ran), decision (a player decision waits),

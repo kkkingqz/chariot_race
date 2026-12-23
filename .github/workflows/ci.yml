@@ -57,6 +57,11 @@ jobs:
         run: dart format --output=none --set-exit-if-changed packages apps
       - name: Analyze
         run: dart analyze packages apps
+      - name: Build race-cli (the session test plays a race against it)
+        working-directory: .
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target race-cli -j4
       - name: Test pure Dart packages
         run: |
           for package in packages/*/; do
