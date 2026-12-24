@@ -15,9 +15,9 @@ import 'prestart_panel.dart' show partDetails;
 /// lap, section, lane, speed, state, marks). Only for the player's own
 /// crews: forces, fear and will to win, the parts' condition (the race view
 /// carries them only there, ADR-0021), and the characters' values and the
-/// relationships inside the crew. Whether rivals' characters may be known
-/// before or during a race (the pre-start window shows them, ADR-0025) is the
-/// owner's open question; this is the one place to change for it.
+/// relationships inside the crew. The pre-start window shows every
+/// character's values and stays so (owner, 2026-12-24); in the race rivals'
+/// characters stay hidden. This is the one place to change that.
 abstract final class CrewKnowledge {
   /// Forces, fear and will to win, and the parts' condition. The race view
   /// carries them for every crew in `--scope debug`; the card still shows
