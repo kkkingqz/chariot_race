@@ -604,8 +604,18 @@ void relations() {
         const auto* added = find(*after.input, "driver.marcus", "horse.ventus");
         check(added && added->affection == -1 && added->respect == 2, "a new pair is added");
         check(find(*after.input, "driver.marcus", "driver.cassius") != nullptr, "other pairs stay");
+        check(after.input->relationships.size() == before.input->relationships.size(),
+              "one replaced, one removed, one added");
     }
     check(pool.relationships.size() == 9, "the roster itself is unchanged");
+    {
+        auto s = defaultSetup();
+        s.relationships.push_back({"driver.marcus", "horse.ventus", 0, 0, 0});
+        const auto none = roster::buildRaceInput(pool, s);
+        check(none.ok() && before.ok() && none.input->relationships.size() == before.input->relationships.size() &&
+                  !find(*none.input, "driver.marcus", "horse.ventus"),
+              "0 0 0 for a pair the roster lacks adds nothing");
+    }
     auto refused = [&](const std::function<void(roster::RaceSetup&)>& change, RosterIssueCode code) {
         auto s = setup;
         change(s);

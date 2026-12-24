@@ -259,6 +259,7 @@ void main() {
   // The real host accepts what the window builds, and the race finishes.
   final cli = File('../../../build/race-cli');
   final rosterFile = File('../../../fixtures/roster/default_roster.json5');
+  const relationsFile = '../../../fixtures/roster/default_relations.json5';
   test('race-cli builds and runs random and edited tracks', () {
     final roster = _roster();
     final dir = Directory.systemTemp.createTempSync('h1_tracks');
@@ -269,6 +270,31 @@ void main() {
       // Nobody waits for the player: `race-cli run` has no commands.
       final choice = RaceChoice.initial(roster, seed: seed)..togglePlayer(0);
       if (seed.isOdd) _edit(choice.track!, rng);
+      if (seed % 3 == 0) {
+        // The window's relationship and character edits (H3, H4) pass the
+        // host's checks too: a roster pair set to 0 0 0, a new pair, values.
+        final racing = choice.racing.toList();
+        for (final pair in roster.relations.keys) {
+          if (racing.contains(pair.$1) && racing.contains(pair.$2)) {
+            choice.setRelation(pair.$1, pair.$2, Relation.none);
+          }
+        }
+        final from = racing[rng.nextInt(racing.length)];
+        final to = racing[(racing.indexOf(from) + 1) % racing.length];
+        choice.setRelation(
+          from,
+          to,
+          Relation(
+            affection: rng.nextInt(7) - 3,
+            trust: rng.nextInt(7) - 3,
+            respect: rng.nextInt(7) - 3,
+          ),
+        );
+        choice.edit(from, (v) {
+          v.attributes['will'] = 1 + rng.nextInt(6);
+          v.worldview = v.worldview.copyWith(rules: 'chaotic');
+        });
+      }
       if (choice.problems().isNotEmpty) continue;
       final setup = File('${dir.path}/setup_$seed.json')
         ..writeAsStringSync(jsonEncode(choice.toSetup()));
@@ -277,6 +303,8 @@ void main() {
         'build',
         rosterFile.path,
         setup.path,
+        '--relations',
+        relationsFile,
         '--out',
         input,
       ]);

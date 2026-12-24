@@ -121,7 +121,12 @@ class _CharactersPanelState extends State<CharactersPanel> {
   /// roster's.
   bool _changed(String id) =>
       _choice.edits.containsKey(id) ||
-      _choice.relationEdits.keys.any((p) => p.$1 == id);
+      _choice.relationEdits.keys.any(
+        (p) =>
+            p.$1 == id &&
+            _choice.racing.contains(p.$1) &&
+            _choice.racing.contains(p.$2),
+      );
 
   Widget _editor(ThemeData theme, String id, List<String> ids) {
     final values = _choice.valuesOf(id)!;

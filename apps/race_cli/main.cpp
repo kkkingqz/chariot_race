@@ -103,7 +103,7 @@ void help() {
               << "      replace the roster's own (H4)\n"
               << "  race-cli build <roster.json> <setup.json> [--relations relations.json] [--out input.json]\n"
               << "      builds the race input of a setup from a roster (stdout unless --out)\n"
-              << "  race-cli serve <roster.json> [--relations] [--rules] [--policy utility|greedy] [--catalog] [--injuries]\n"
+              << "  race-cli serve <roster.json> [--relations F] [--rules] [--policy utility|greedy] [--catalog] [--injuries]\n"
               << "               [--step ticks] [--scope player|public|debug]\n"
               << "      the game host (G3): reads race-session/1 commands on stdin (start, step,\n"
               << "      action, signal, quit), answers on stdout with session messages and each\n"
@@ -589,6 +589,15 @@ std::optional<chariot::roster::Roster> loadRoster(const std::string& path, const
     pool->relationships = std::move(*list);
     return pool;
 }
+// A roster's problems on stderr; with a relations file, its relationships'
+// problems name that file (they are the file's, not the roster file's).
+void printRosterIssues(const std::vector<chariot::roster::RosterIssue>& issues,
+                       const std::optional<std::string>& relations) {
+    for (const auto& issue : issues) {
+        if (relations && issue.field.rfind("relationships", 0) == 0) std::cerr << *relations << ": ";
+        std::cerr << chariot::roster::toString(issue.code) << " at " << issue.field << ": " << issue.message << '\n';
+    }
+}
 } // namespace
 
 // stdout of serve carries only race-session/1 lines, so its usage goes to stderr.
@@ -626,12 +635,11 @@ int main(int argc, char* argv[]) {
         return 0;
     }
     if ((args.size() == 2 || (args.size() == 4 && args[2] == "--relations")) && args[0] == "roster") {
-        const auto pool = loadRoster(std::string(args[1]),
-                                     args.size() == 4 ? std::optional<std::string>(args[3]) : std::nullopt);
+        const auto relations = args.size() == 4 ? std::optional<std::string>(args[3]) : std::nullopt;
+        const auto pool = loadRoster(std::string(args[1]), relations);
         if (!pool) return 1;
         const auto issues = chariot::roster::validateRoster(*pool);
-        for (const auto& issue : issues)
-            std::cerr << chariot::roster::toString(issue.code) << " at " << issue.field << ": " << issue.message << '\n';
+        printRosterIssues(issues, relations);
         if (!issues.empty()) return 1;
         std::cout << "roster valid: " << pool->rosterId << ", drivers=" << pool->drivers.size()
                   << ", horses=" << pool->horses.size() << ", chariots=" << pool->chariots.size() << "\n";
@@ -654,6 +662,7 @@ int main(int argc, char* argv[]) {
         const auto setup = load<chariot::roster::RaceSetup>(std::string(args[2]), json::parseRaceSetup);
         if (!pool || !setup) return 1;
         auto issues = chariot::roster::validateRoster(*pool);
+        printRosterIssues(issues, relations);
         if (issues.empty()) {
             auto built = chariot::roster::buildRaceInput(*pool, *setup);
             issues = std::move(built.issues);
@@ -669,9 +678,8 @@ int main(int argc, char* argv[]) {
                 }
                 return 0;
             }
+            printRosterIssues(issues, std::nullopt);  // The setup's own.
         }
-        for (const auto& issue : issues)
-            std::cerr << chariot::roster::toString(issue.code) << " at " << issue.field << ": " << issue.message << '\n';
         return 1;
     }
     if (!args.empty() && args[0] == "run-demo") {
@@ -784,8 +792,7 @@ int main(int argc, char* argv[]) {
         auto pool = loadRoster(std::string(args[1]), relations);
         if (!pool) return 1;
         if (const auto issues = chariot::roster::validateRoster(*pool); !issues.empty()) {
-            for (const auto& issue : issues)
-                std::cerr << chariot::roster::toString(issue.code) << " at " << issue.field << ": " << issue.message << '\n';
+            printRosterIssues(issues, relations);
             return 1;
         }
         race_cli::GameHostOptions host;

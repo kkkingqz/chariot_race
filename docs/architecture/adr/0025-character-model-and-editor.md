@@ -1,5 +1,5 @@
 # ADR 0025 — Full character model from the GDD and the characters panel
-Status: accepted-for-prototype
+Status: accepted-for-prototype; partly superseded by [ADR-0026](0026-relations-file.md) (the public hello carries relationships too, for the characters panel)
 Date: 2026-12-24
 
 ## Context and evidence

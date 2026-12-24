@@ -236,12 +236,14 @@ if(BUILD_TESTING)
         # H1 (ADR-0023): a setup with its own track; a crew out of control behind
         # wrecks no longer keeps the race from ending (it used to hit the tick guard).
         add_test(NAME cli-build-own-track COMMAND race-cli build ${FX}/roster/default_roster.json5
-                 ${FX}/roster/stuck_out_of_control_setup.json --out ${CMAKE_CURRENT_BINARY_DIR}/built_own_track.json)
+                 ${FX}/roster/stuck_out_of_control_setup.json
+                 --relations ${FX}/roster/default_relations.json5 --out ${CMAKE_CURRENT_BINARY_DIR}/built_own_track.json)
         add_test(NAME cli-run-own-track COMMAND race-cli run ${CMAKE_CURRENT_BINARY_DIR}/built_own_track.json
                  --rules ${FX}/rules/baseline.json --policy utility)
         set_tests_properties(cli-run-own-track PROPERTIES DEPENDS cli-build-own-track)
         add_test(NAME cli-build-waiting-crews COMMAND race-cli build ${FX}/roster/default_roster.json5
-                 ${FX}/roster/two_waiting_crews_setup.json --out ${CMAKE_CURRENT_BINARY_DIR}/built_waiting_crews.json)
+                 ${FX}/roster/two_waiting_crews_setup.json
+                 --relations ${FX}/roster/default_relations.json5 --out ${CMAKE_CURRENT_BINARY_DIR}/built_waiting_crews.json)
         add_test(NAME cli-run-waiting-crews COMMAND race-cli run ${CMAKE_CURRENT_BINARY_DIR}/built_waiting_crews.json
                  --rules ${FX}/rules/baseline.json --policy utility)
         set_tests_properties(cli-run-waiting-crews PROPERTIES DEPENDS cli-build-waiting-crews)
