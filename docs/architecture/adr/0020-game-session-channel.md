@@ -1,5 +1,5 @@
 # ADR 0020 — Game session channel (race-session/1)
-Status: accepted-for-prototype
+Status: accepted-for-prototype; partly superseded by [ADR-0025](0025-character-model-and-editor.md) (the public roster view in `session.hello` carries characters' values and the skill and trait lists, for the pre-start characters panel; in the race the player scope still hides other crews' values)
 Date: 2026-12-23
 
 ## Context and evidence

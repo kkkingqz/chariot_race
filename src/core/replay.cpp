@@ -86,6 +86,13 @@ std::uint64_t fingerprint(const RaceInput& in) {
         }
         f.add(static_cast<std::uint64_t>(c.traits.size()));
         for (const auto& t : c.traits) f.add(t);
+        // H3 (ADR-0025); only when set, so older inputs keep their fingerprint.
+        if (a.tenderness != 3 || a.charisma != 3 || a.beauty != 3 || !c.worldview.isDefault()) {
+            for (const auto v : {a.tenderness, a.charisma, a.beauty}) f.add(static_cast<std::uint64_t>(v));
+            f.addEnum(c.worldview.others);
+            f.addEnum(c.worldview.rules);
+            f.addEnum(c.worldview.emotions);
+        }
     }
     f.add(static_cast<std::uint64_t>(in.crews.size()));
     for (const auto& c : in.crews) {

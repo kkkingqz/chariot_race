@@ -197,6 +197,87 @@ void main() {
       }
     });
 
+    test('characters\' values and the skill and trait lists (H3)', () {
+      final hello = jsonDecode(_hello()) as Map<String, Object?>;
+      final roster = hello['roster']! as Map<String, Object?>;
+      final driver =
+          (roster['drivers']! as List<Object?>).first! as Map<String, Object?>;
+      driver['attributes'] = {'will': 5, 'charisma': 6};
+      driver['skills'] = {'reins': 4};
+      driver['traits'] = ['trait.proud'];
+      driver['worldview'] = {'others': 'kind', 'emotions': 'quiet'};
+      roster['skills'] = [
+        {
+          'skillId': 'reins',
+          'name': 'Вожжи',
+          'roles': ['driver'],
+        },
+        {
+          'skillId': 'obedience',
+          'roles': ['horse'],
+        },
+      ];
+      roster['traits'] = [
+        {
+          'traitId': 'trait.proud',
+          'name': 'Гордый',
+          'roles': ['driver', 'horse'],
+        },
+      ];
+      final summary = (parseSessionMessage(hello) as SessionHello).roster;
+      final id = driver['characterId']! as String;
+      final values = summary.values[id]!;
+      expect(values.role, 'driver');
+      expect(values.attributes['will'], 5);
+      expect(values.attributes['charisma'], 6);
+      expect(values.attributes['beauty'], 3, reason: 'a missing value is 3');
+      expect(values.skills, {'reins': 4});
+      expect(values.traits, ['trait.proud']);
+      expect(values.worldview.others, 'kind');
+      expect(values.worldview.rules, 'conformist', reason: 'the default');
+      expect(values.worldview.emotions, 'quiet');
+      expect(summary.values.length, 1, reason: 'names only: no values');
+      expect(summary.skillList.map((s) => s.id), ['reins', 'obedience']);
+      expect(summary.catalogName('reins'), 'Вожжи');
+      expect(summary.catalogName('obedience'), 'obedience');
+      expect(summary.catalogName('trait.proud'), 'Гордый');
+      expect(summary.traitList.single.roles, ['driver', 'horse']);
+      // Back to JSON as the setup sends it.
+      expect(values.toJson(id)['worldview'], {
+        'others': 'kind',
+        'rules': 'conformist',
+        'emotions': 'quiet',
+      });
+      for (final (key, bad) in <(String, Object?)>[
+        ('attributes', {'will': 7}),
+        ('attributes', {'will': 0}),
+        ('attributes', {'will': 'high'}),
+        ('skills', {'reins': 2.5}),
+        ('worldview', {'others': 'nice'}),
+        ('worldview', 'kind'),
+        ('traits', 'trait.proud'),
+      ]) {
+        final h = jsonDecode(_hello()) as Map<String, Object?>;
+        (((h['roster']! as Map<String, Object?>)['drivers']! as List<Object?>)
+                    .first!
+                as Map<String, Object?>)[key] =
+            bad;
+        expect(
+          () => parseSessionMessage(h),
+          throwsA(isA<SessionProtocolException>()),
+          reason: '$key: $bad',
+        );
+      }
+      final h = jsonDecode(_hello()) as Map<String, Object?>;
+      (h['roster']! as Map<String, Object?>)['skills'] = [
+        {'skillId': 'x', 'roles': 'driver'},
+      ];
+      expect(
+        () => parseSessionMessage(h),
+        throwsA(isA<SessionProtocolException>()),
+      );
+    });
+
     test('a track section that is not an object is refused', () {
       final hello = jsonDecode(_hello()) as Map<String, Object?>;
       final roster = hello['roster']! as Map<String, Object?>;

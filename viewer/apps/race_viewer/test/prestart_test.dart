@@ -137,6 +137,56 @@ void main() {
       expect(chariots, hasLength(choice.crews.length));
     });
 
+    test('characters\' values for this race go into the setup (H3)', () {
+      final roster = _roster();
+      final choice = RaceChoice.initial(roster);
+      final id = choice.crews[0].driverId;
+      final base = roster.values[id]!;
+      expect(base.worldview.others, 'kind');
+      expect(roster.skillList, isNotEmpty);
+      choice.edit(id, (v) {
+        v.attributes['charisma'] = 6;
+        v.worldview = v.worldview.copyWith(rules: 'chaotic');
+        v.skills['reins'] = 5;
+        v.traits.add('trait.proud');
+      });
+      expect(choice.edits.keys, [id]);
+      expect(
+        roster.values[id]!.attributes['charisma'],
+        base.attributes['charisma'],
+      );
+      final setup = choice.toSetup();
+      final values =
+          (setup['characters']! as List<Object?>).single!
+              as Map<String, Object?>;
+      expect(values['characterId'], id);
+      expect((values['attributes']! as Map)['charisma'], 6);
+      expect((values['worldview']! as Map)['rules'], 'chaotic');
+      expect((values['skills']! as Map)['reins'], 5);
+      // A copy keeps the edits apart.
+      final copy = choice.copy();
+      copy.edit(id, (v) => v.attributes['charisma'] = 1);
+      expect(choice.valuesOf(id)!.attributes['charisma'], 6);
+      // Back to the roster's values: the edit is dropped.
+      choice.edit(id, (v) {
+        v.attributes['charisma'] = base.attributes['charisma']!;
+        v.worldview = base.worldview;
+        v.skills
+          ..clear()
+          ..addAll(base.skills);
+        v.traits
+          ..clear()
+          ..addAll(base.traits);
+      });
+      expect(choice.edits, isEmpty);
+      expect(choice.toSetup().containsKey('characters'), isFalse);
+      // A character not in the race is kept but not sent.
+      final outsider = roster.drivers.last.id;
+      expect(choice.racing.contains(outsider), isFalse);
+      choice.edit(outsider, (v) => v.attributes['will'] = 1);
+      expect(choice.toSetup().containsKey('characters'), isFalse);
+    });
+
     test('crews move up and down the start order', () {
       final choice = RaceChoice.initial(_roster());
       final first = choice.crews[0];
@@ -589,6 +639,71 @@ void main() {
       expect(crew['harnessTypeId'], 'harness.tight');
       expect(crew['frameTypeId'], 'frame.heavy');
       expect(crew.containsKey('chariotId'), isFalse);
+      await host.close();
+    });
+
+    testWidgets('the characters tab edits values for this race', (
+      tester,
+    ) async {
+      final host = ScriptedHost()
+        ..reply =
+            '{"kind":"session.rejected","cmd":"start","reason":"invalid_setup","issues":["x"]}';
+      final session = GameSession(output: host.output, send: host.send);
+      await pumpApp(tester, session, seed: 3);
+      await tester.ensureVisible(find.byKey(const Key('characters-edit')));
+      await tester.tap(find.byKey(const Key('characters-edit')));
+      await tester.pump();
+      expect(find.byKey(const Key('characters')), findsOneWidget);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/game_light_prestart_characters.png'),
+      );
+      // The first racing driver is shown; change worldview, a mental value,
+      // a skill and a trait.
+      await tester.tap(find.text('Злой'));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('attr-charisma-plus')));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('skill-reins-plus')));
+      await tester.tap(find.byKey(const Key('skill-reins-plus')));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('trait-trait.reckless')));
+      await tester.tap(find.byKey(const Key('trait-trait.reckless')));
+      await tester.pump();
+      expect(find.text('Персонажи: изменено 1'), findsOneWidget);
+      // A horse has horse skills.
+      await tester.tap(find.byKey(const Key('character-horse.ventus')));
+      await tester.pump();
+      expect(find.byKey(const Key('skill-obedience')), findsOneWidget);
+      expect(find.byKey(const Key('skill-reins')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('prestart-start')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final setup = host.sent.single['setup']! as Map<String, Object?>;
+      final values =
+          (setup['characters']! as List<Object?>).single!
+              as Map<String, Object?>;
+      expect(values['characterId'], 'driver.cassius');
+      expect((values['worldview']! as Map)['others'], 'evil');
+      expect((values['traits']! as List), contains('trait.reckless'));
+      await host.close();
+    });
+
+    testWidgets('the characters tab fits the smallest window', (tester) async {
+      final host = ScriptedHost();
+      final session = GameSession(output: host.output, send: host.send);
+      await pumpApp(tester, session, seed: 3);
+      tester.view.physicalSize = const Size(960, 600);
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('characters-edit')));
+      await tester.tap(find.byKey(const Key('characters-edit')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('character-horse.ventus')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
       await host.close();
     });
   });

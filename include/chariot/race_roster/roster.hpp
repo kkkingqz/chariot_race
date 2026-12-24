@@ -36,6 +36,24 @@ struct RosterCharacter {
     std::string name;
 };
 
+// H3 (ADR-0025): an entry of the roster's skill or trait list: its ID, the
+// name to show and who may have it (drivers, horses or both).
+struct CatalogEntry {
+    StableId id;
+    std::string name;
+    std::vector<race::ActorRole> roles;
+};
+
+// H3: a character's values for one race, chosen in the pre-start window;
+// each given part replaces the roster's whole part for that race only.
+struct CharacterOverride {
+    StableId characterId;
+    std::optional<race::CharacterAttributes> attributes;
+    std::optional<std::map<StableId, std::uint32_t, std::less<>>> skills;
+    std::optional<std::vector<StableId>> traits;
+    std::optional<race::Worldview> worldview;
+};
+
 // A chariot: one set of equipment, by component type IDs.
 struct Chariot {
     StableId chariotId;
@@ -73,6 +91,10 @@ struct Roster {
     std::vector<RosterTrack> tracks;
     std::vector<RaceType> raceTypes;
     std::vector<race::Relationship> relationships;
+    // H3 (ADR-0025): the skills and traits characters may have (optional;
+    // when a list is given, characters may only have what it holds).
+    std::vector<CatalogEntry> skills;
+    std::vector<CatalogEntry> traits;
 };
 
 // One crew of a setup.
@@ -107,6 +129,7 @@ struct RaceSetup {
     StableId rulesetId{"baseline"};
     std::uint32_t rulesetVersion{1};
     std::vector<SetupCrew> crews;
+    std::vector<CharacterOverride> characters;  // H3: values for this race only.
 };
 
 enum class RosterIssueCode {

@@ -25,5 +25,6 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0022 Pre-start window](0022-pre-start-window.md)
 - [0023 Tracks built from sections](0023-tracks-from-sections.md)
 - [0024 Chariots assembled from parts](0024-chariots-from-parts.md)
+- [0025 Full character model and the characters panel](0025-character-model-and-editor.md)
 - [Template](template.md)
 

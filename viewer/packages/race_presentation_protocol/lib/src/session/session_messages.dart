@@ -212,6 +212,9 @@ final class RosterSummary {
     required this.raceTypes,
     required this.raw,
     this.components = const [],
+    this.values = const {},
+    this.skillList = const [],
+    this.traitList = const [],
   });
   final String rosterId;
   final List<RosterEntry> drivers;
@@ -224,6 +227,22 @@ final class RosterSummary {
   /// Chariot parts (H2, ADR-0024): crews assemble their chariot from one
   /// frame, one running gear and one harness.
   final List<RosterComponent> components;
+
+  /// H3 (ADR-0025): every character's values by ID (attributes, skills,
+  /// traits, worldview), for the pre-start window to show and edit.
+  final Map<String, CharacterValues> values;
+
+  /// The skills and traits characters may have (empty: no list given).
+  final List<CatalogEntry> skillList;
+  final List<CatalogEntry> traitList;
+
+  /// The display name of a skill or trait; the ID when unknown.
+  String catalogName(String id) {
+    for (final e in [...skillList, ...traitList]) {
+      if (e.id == id) return e.name;
+    }
+    return id;
+  }
 
   /// The parts of one kind (`frame`, `running_gear`, `harness`), in roster order.
   List<RosterComponent> componentsOf(String kind) => [
@@ -244,6 +263,124 @@ final class RosterSummary {
     }
     return id;
   }
+}
+
+/// An entry of the roster's skill or trait list (H3).
+final class CatalogEntry {
+  const CatalogEntry(this.id, this.name, this.roles);
+  final String id;
+  final String name;
+
+  /// `driver`, `horse` or both.
+  final List<String> roles;
+}
+
+/// The GDD worldview (GDD §7): three axes of three states each; the middle
+/// state is the default.
+final class Worldview {
+  const Worldview({
+    this.others = 'selfish',
+    this.rules = 'conformist',
+    this.emotions = 'balanced',
+  });
+
+  /// kind, selfish or evil.
+  final String others;
+
+  /// principled, conformist or chaotic.
+  final String rules;
+
+  /// passionate, balanced or quiet.
+  final String emotions;
+
+  static const othersStates = ['kind', 'selfish', 'evil'];
+  static const rulesStates = ['principled', 'conformist', 'chaotic'];
+  static const emotionsStates = ['passionate', 'balanced', 'quiet'];
+
+  Worldview copyWith({String? others, String? rules, String? emotions}) =>
+      Worldview(
+        others: others ?? this.others,
+        rules: rules ?? this.rules,
+        emotions: emotions ?? this.emotions,
+      );
+
+  Map<String, Object?> toJson() => {
+    'others': others,
+    'rules': rules,
+    'emotions': emotions,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is Worldview &&
+      other.others == others &&
+      other.rules == rules &&
+      other.emotions == emotions;
+
+  @override
+  int get hashCode => Object.hash(others, rules, emotions);
+}
+
+/// A character's values (H3, ADR-0025): the GDD's base characteristics
+/// 1..6 (3 average), skills 1..6 (missing: 3), traits and worldview.
+final class CharacterValues {
+  CharacterValues({
+    required this.role,
+    Map<String, int>? attributes,
+    Map<String, int>? skills,
+    List<String>? traits,
+    this.worldview = const Worldview(),
+  }) : attributes = {
+         for (final key in attributeKeys) key: attributes?[key] ?? 3,
+       },
+       skills = {...?skills},
+       traits = [...?traits];
+
+  /// `driver` or `horse`.
+  final String role;
+  final Map<String, int> attributes;
+  final Map<String, int> skills;
+  final List<String> traits;
+  Worldview worldview;
+
+  /// Mental (GDD §7, in its order), then physical.
+  static const mentalKeys = [
+    'tenderness',
+    'temperament',
+    'intelligence',
+    'pride',
+    'will',
+    'charisma',
+  ];
+  static const physicalKeys = ['strength', 'agility', 'endurance', 'beauty'];
+  static const attributeKeys = [...mentalKeys, ...physicalKeys];
+
+  CharacterValues copy() => CharacterValues(
+    role: role,
+    attributes: attributes,
+    skills: skills,
+    traits: traits,
+    worldview: worldview,
+  );
+
+  bool sameAs(CharacterValues other) =>
+      _sameMap(attributes, other.attributes) &&
+      _sameMap(skills, other.skills) &&
+      traits.length == other.traits.length &&
+      traits.toSet().containsAll(other.traits) &&
+      worldview == other.worldview;
+
+  static bool _sameMap(Map<String, int> a, Map<String, int> b) =>
+      a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+
+  /// The setup's values for one race (race-setup `characters`).
+  Map<String, Object?> toJson(String characterId) => {
+    'characterId': characterId,
+    'attributes': attributes,
+    'skills': skills,
+    'traits': traits,
+    'worldview': worldview.toJson(),
+  };
 }
 
 /// A chariot part of the roster: its kind, name and parameters (public, H2).
@@ -393,6 +530,20 @@ RosterSummary parseRosterSummary(Map<String, Object?> roster) {
     chariots: roster.containsKey('chariots')
         ? entries('chariots', 'chariotId')
         : const [],
+    values: {
+      for (final (key, role) in [('drivers', 'driver'), ('horses', 'horse')])
+        for (final item in _list(roster, key))
+          if (item is Map<String, Object?> &&
+              const [
+                'attributes',
+                'skills',
+                'traits',
+                'worldview',
+              ].any(item.containsKey))
+            _string(item, 'characterId'): _values(item, role),
+    },
+    skillList: _catalog(roster, 'skills', 'skillId'),
+    traitList: _catalog(roster, 'traits', 'traitId'),
     components: [
       if (roster.containsKey('componentTypes'))
         for (final item in _list(roster, 'componentTypes'))
@@ -533,3 +684,67 @@ RosterComponent _component(Map<String, Object?> item) {
     parameters,
   );
 }
+
+CharacterValues _values(Map<String, Object?> item, String role) {
+  Map<String, int> ints(String key) {
+    if (!item.containsKey(key)) return const {};
+    final map = item[key];
+    if (map is! Map<String, Object?>) {
+      throw SessionProtocolException('roster: $key must be an object');
+    }
+    return {
+      for (final e in map.entries)
+        e.key: switch (e.value) {
+          final int v when v >= 1 && v <= 6 => v,
+          _ => throw SessionProtocolException(
+            'roster: $key.${e.key} must be a whole number 1..6',
+          ),
+        },
+    };
+  }
+
+  var worldview = const Worldview();
+  if (item.containsKey('worldview') &&
+      item['worldview'] is! Map<String, Object?>) {
+    throw SessionProtocolException('roster: worldview must be an object');
+  }
+  if (item['worldview'] case final Map<String, Object?> w) {
+    String axis(String key, List<String> states, String or) {
+      final value = w[key] ?? or;
+      if (value is String && states.contains(value)) return value;
+      throw SessionProtocolException(
+        'roster: worldview.$key is not one of $states',
+      );
+    }
+
+    worldview = Worldview(
+      others: axis('others', Worldview.othersStates, 'selfish'),
+      rules: axis('rules', Worldview.rulesStates, 'conformist'),
+      emotions: axis('emotions', Worldview.emotionsStates, 'balanced'),
+    );
+  }
+  return CharacterValues(
+    role: role,
+    attributes: ints('attributes'),
+    skills: ints('skills'),
+    traits: item.containsKey('traits') ? _strings(item, 'traits') : const [],
+    worldview: worldview,
+  );
+}
+
+List<CatalogEntry> _catalog(
+  Map<String, Object?> roster,
+  String key,
+  String idKey,
+) => [
+  if (roster.containsKey(key))
+    for (final item in _list(roster, key))
+      if (item is Map<String, Object?>)
+        CatalogEntry(
+          _string(item, idKey),
+          _optString(item, 'name') ?? _string(item, idKey),
+          _strings(item, 'roles'),
+        )
+      else
+        throw SessionProtocolException('roster: $key holds a non-object'),
+];

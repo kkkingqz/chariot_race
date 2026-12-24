@@ -388,6 +388,85 @@ void json() {
     check(!race::json::parseRaceSetup(wrongKind).ok(), "a setup says it is one");
 }
 
+// H3 (ADR-0025): the GDD character model, skill and trait lists, values for one race.
+void characters() {
+    const auto pool = defaultRoster();
+    check(pool.skills.size() == 23 && pool.traits.size() == 5, "the default roster lists 23 skills and 5 traits");
+    const auto& cassius = pool.drivers[0].character;
+    check(cassius.worldview.others == race::WorldviewOthers::kind &&
+              cassius.worldview.rules == race::WorldviewRules::principled && cassius.attributes.tenderness >= 1,
+          "worldview and the new attributes are read");
+    auto setup = defaultSetup();
+    roster::CharacterOverride o;
+    o.characterId = "driver.cassius";
+    race::CharacterAttributes a;
+    a.strength = 6;
+    a.charisma = 1;
+    o.attributes = a;
+    o.skills = std::map<race::StableId, std::uint32_t, std::less<>>{{"driving", 6}, {"reins", 2}};
+    o.traits = std::vector<race::StableId>{"trait.proud"};
+    race::Worldview w;
+    w.others = race::WorldviewOthers::evil;
+    o.worldview = w;
+    setup.characters.push_back(o);
+    roster::CharacterOverride horse;
+    horse.characterId = "horse.ventus";
+    horse.traits = std::vector<race::StableId>{};
+    setup.characters.push_back(horse);
+    const auto built = roster::buildRaceInput(pool, setup);
+    check(built.ok(), "values for one race build");
+    if (built.ok()) {
+        const auto& c = built.input->characters[0];
+        check(c.attributes.strength == 6 && c.attributes.charisma == 1 && c.attributes.agility == 3 &&
+                  c.skills.at("driving") == 6 && c.skills.size() == 2 && c.traits == std::vector<race::StableId>{"trait.proud"} &&
+                  c.worldview.others == race::WorldviewOthers::evil,
+              "given parts replace the roster's for this race");
+        check(built.input->characters[1].traits.empty() && built.input->characters[1].attributes.strength ==
+                                                                 pool.horses[0].character.attributes.strength,
+              "parts not given stay as in the roster");
+    }
+    check(pool.drivers[0].character.attributes.strength != 6, "the roster itself is unchanged");
+    auto refused = [&](const std::function<void(roster::RaceSetup&)>& change, RosterIssueCode code) {
+        auto s = setup;
+        change(s);
+        return has(roster::buildRaceInput(pool, s).issues, code);
+    };
+    check(refused([](auto& s) { s.characters[0].characterId = "driver.nobody"; }, RosterIssueCode::invalidSetup),
+          "values for an unknown character");
+    check(refused([](auto& s) { s.characters[0].characterId = "driver.sextus"; }, RosterIssueCode::invalidSetup),
+          "values for a character not in the race");
+    check(refused([](auto& s) { s.characters[1].characterId = "driver.cassius"; }, RosterIssueCode::duplicateId),
+          "values for one character twice");
+    check(refused([](auto& s) { (*s.characters[0].skills)["obedience"] = 4; }, RosterIssueCode::invalidCharacter),
+          "a horse's skill for a driver");
+    check(refused([](auto& s) { s.characters[0].traits->push_back("trait.none"); }, RosterIssueCode::invalidCharacter),
+          "a trait not in the list");
+    check(refused([](auto& s) { s.characters[0].attributes->beauty = 7; }, RosterIssueCode::invalidInput),
+          "values keep the race's ranges");
+    auto badRoster = pool;
+    badRoster.drivers[0].character.skills["flying"] = 3;
+    check(has(roster::validateRoster(badRoster), RosterIssueCode::invalidCharacter), "roster characters keep to the lists");
+    badRoster = pool;
+    badRoster.skills[1].id = badRoster.skills[0].id;
+    check(has(roster::validateRoster(badRoster), RosterIssueCode::duplicateId), "a skill listed twice");
+    badRoster = pool;
+    badRoster.traits[0].roles.clear();
+    check(has(roster::validateRoster(badRoster), RosterIssueCode::invalidCharacter), "a trait says who may have it");
+    const auto text = race::json::writeRaceSetup(setup);
+    const auto again = race::json::parseRaceSetup(text);
+    check(again.ok() && race::json::writeRaceSetup(*again.value) == text && again.value->characters.size() == 2 &&
+              !again.value->characters[1].attributes && again.value->characters[1].traits &&
+              again.value->characters[1].traits->empty(),
+          "values for one race round-trip, parts not given stay out");
+    auto bad = text;
+    bad.replace(bad.find("\"others\": \"evil\""), 17, "\"others\": \"mean\"");
+    check(!race::json::parseRaceSetup(bad).ok(), "an unknown worldview state is refused");
+    const auto roster = race::json::parseRoster(race::json::writeRoster(pool, false));
+    check(roster.ok() && roster.value->skills.size() == 23 && roster.value->drivers[0].character.worldview.others ==
+                                                                  race::WorldviewOthers::kind,
+          "the lists and worldviews round-trip in the roster");
+}
+
 // H1 (ADR-0023): a setup may bring a track of its own instead of a roster track.
 void ownTrack() {
     const auto pool = defaultRoster();
@@ -453,6 +532,7 @@ void ownTrack() {
 int main() {
     defaultFiles();
     ownTrack();
+    characters();
     lapsAndSlots();
     refusals();
     rosterChecks();

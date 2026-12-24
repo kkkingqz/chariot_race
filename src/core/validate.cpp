@@ -235,14 +235,17 @@ ValidationResult validateInput(const RaceInput& input) {
         const auto& a = actor.attributes;
         const bool attributesSet = a.strength != average.strength || a.agility != average.agility ||
                                    a.endurance != average.endurance || a.temperament != average.temperament ||
-                                   a.intelligence != average.intelligence || a.pride != average.pride || a.will != average.will;
+                                   a.intelligence != average.intelligence || a.pride != average.pride || a.will != average.will ||
+                                   a.tenderness != average.tenderness || a.charisma != average.charisma ||
+                                   a.beauty != average.beauty || !actor.worldview.isDefault();
         if (!actorsSchema && (attributesSet || !actor.skills.empty() || !actor.traits.empty())) {
             add(IssueCode::invalidAttribute, field, "attributes, skills and traits are schema 3 fields");
             continue;
         }
         const std::pair<const char*, std::uint32_t> values[] = {
             {"strength", a.strength}, {"agility", a.agility}, {"endurance", a.endurance},
-            {"temperament", a.temperament}, {"intelligence", a.intelligence}, {"pride", a.pride}, {"will", a.will}};
+            {"temperament", a.temperament}, {"intelligence", a.intelligence}, {"pride", a.pride}, {"will", a.will},
+            {"tenderness", a.tenderness}, {"charisma", a.charisma}, {"beauty", a.beauty}};
         for (const auto& [name, value] : values)
             if (value < 1 || value > 6) add(IssueCode::invalidAttribute, field + ".attributes." + name, "must be 1..6");
         for (const auto& [skill, level] : actor.skills) {

@@ -5,6 +5,7 @@ import 'package:race_presentation_protocol/race_session.dart';
 
 import 'package:race_vector_prepare/race_vector_prepare.dart';
 
+import 'characters_panel.dart';
 import 'race_choice.dart';
 import 'track_draft.dart';
 import 'track_preview.dart';
@@ -54,8 +55,9 @@ class _PreStartPanelState extends State<PreStartPanel> {
   /// Set by the first edit: the host's last refusal is about another choice.
   bool _edited = false;
 
-  /// The right side shows the track's sections instead of the crews.
-  bool _trackTab = false;
+  /// The right side's tab: crews, the track's sections (H1) or the
+  /// characters (H3).
+  int _tab = 0;
 
   void _change(void Function() change) {
     setState(() {
@@ -99,27 +101,37 @@ class _PreStartPanelState extends State<PreStartPanel> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: SegmentedButton<bool>(
+                  child: SegmentedButton<int>(
                     key: const Key('prestart-tabs'),
                     segments: const [
                       ButtonSegment(
-                        value: false,
+                        value: 0,
                         label: Text('Экипажи'),
                         icon: Icon(Icons.groups_outlined),
                       ),
                       ButtonSegment(
-                        value: true,
+                        value: 1,
                         label: Text('Трасса'),
                         icon: Icon(Icons.route_outlined),
                       ),
+                      ButtonSegment(
+                        value: 2,
+                        label: Text('Персонажи'),
+                        icon: Icon(Icons.psychology_outlined),
+                      ),
                     ],
-                    selected: {_trackTab},
-                    onSelectionChanged: (v) =>
-                        setState(() => _trackTab = v.first),
+                    selected: {_tab},
+                    onSelectionChanged: (v) => setState(() => _tab = v.first),
                   ),
                 ),
               ),
-              Expanded(child: _trackTab ? _trackEditor(theme) : _crews(theme)),
+              Expanded(
+                child: switch (_tab) {
+                  1 => _trackEditor(theme),
+                  2 => CharactersPanel(choice: _choice, change: _change),
+                  _ => _crews(theme),
+                },
+              ),
             ],
           ),
         ),
@@ -206,9 +218,22 @@ class _PreStartPanelState extends State<PreStartPanel> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               key: const Key('track-edit'),
-              onPressed: () => setState(() => _trackTab = true),
+              onPressed: () => setState(() => _tab = 1),
               icon: const Icon(Icons.edit_road_outlined),
               label: const Text('Участки трассы'),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('characters-edit'),
+              onPressed: () => setState(() => _tab = 2),
+              icon: const Icon(Icons.psychology_outlined),
+              label: Text(
+                _choice.edits.isEmpty
+                    ? 'Персонажи: навыки и характер'
+                    : 'Персонажи: изменено ${_choice.edits.length}',
+              ),
             ),
           ),
           const SizedBox(height: 12),

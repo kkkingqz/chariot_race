@@ -111,6 +111,32 @@ final class RaceChoice {
   int seed = 1;
   final crews = <CrewChoice>[];
 
+  /// H3 (ADR-0025): characters' values changed for this race, by ID; only
+  /// those that differ from the roster's.
+  final edits = <String, CharacterValues>{};
+
+  /// A character's values for this race: edited, else the roster's.
+  CharacterValues? valuesOf(String id) => edits[id] ?? roster.values[id];
+
+  /// Changes a character's values for this race. Back to the roster's
+  /// values, the edit is dropped.
+  void edit(String id, void Function(CharacterValues values) change) {
+    final base = roster.values[id];
+    if (base == null) return;
+    final values = (edits[id] ?? base).copy();
+    change(values);
+    if (values.sameAs(base)) {
+      edits.remove(id);
+    } else {
+      edits[id] = values;
+    }
+  }
+
+  /// Every character in the race (drivers and horses of the crews).
+  Set<String> get racing => {
+    for (final c in crews) ...[c.driverId, ...c.horseIds],
+  };
+
   RosterRaceType? get raceType =>
       roster.raceTypes.where((r) => r.raceTypeId == raceTypeId).firstOrNull;
 
@@ -128,6 +154,7 @@ final class RaceChoice {
       ..raceTypeId = raceTypeId
       ..track = track?.copy()
       ..laps = laps
+      ..edits.addAll({for (final e in edits.entries) e.key: e.value.copy()})
       ..seed = seed;
     other.crews.addAll(crews.map((c) => c.copy()));
     return other;
@@ -406,6 +433,12 @@ final class RaceChoice {
       'track': track?.toJson(),
     if (laps != null) 'laps': laps,
     'seed': seed,
+    // Values changed for this race, of characters who race (H3).
+    if (edits.keys.any(racing.contains))
+      'characters': [
+        for (final e in edits.entries)
+          if (racing.contains(e.key)) e.value.toJson(e.key),
+      ],
     'crews': [
       for (final (i, crew) in crews.indexed)
         {

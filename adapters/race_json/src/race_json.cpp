@@ -93,6 +93,14 @@ const std::initializer_list<std::pair<const char*, SectionKind>> sectionKinds = 
     {"obstacle", SectionKind::obstacle}, {"narrow", SectionKind::narrow}};
 const std::initializer_list<std::pair<const char*, ComponentKind>> componentKinds = {
     {"frame", ComponentKind::frame}, {"running_gear", ComponentKind::running_gear}, {"harness", ComponentKind::harness}};
+const std::initializer_list<std::pair<const char*, WorldviewOthers>> worldviewOthers = {
+    {"kind", WorldviewOthers::kind}, {"selfish", WorldviewOthers::selfish}, {"evil", WorldviewOthers::evil}};
+const std::initializer_list<std::pair<const char*, WorldviewRules>> worldviewRules = {
+    {"principled", WorldviewRules::principled}, {"conformist", WorldviewRules::conformist},
+    {"chaotic", WorldviewRules::chaotic}};
+const std::initializer_list<std::pair<const char*, WorldviewEmotions>> worldviewEmotions = {
+    {"passionate", WorldviewEmotions::passionate}, {"balanced", WorldviewEmotions::balanced},
+    {"quiet", WorldviewEmotions::quiet}};
 const std::initializer_list<std::pair<const char*, ActorRole>> roles = {
     {"driver", ActorRole::driver}, {"horse", ActorRole::horse}};
 const std::initializer_list<std::pair<const char*, ControlMode>> controlModes = {
@@ -457,37 +465,39 @@ TrackSection readSection(Reader& r, const json& node, const std::string& path, b
     return section;
 }
 
-// A character; `extra` names further keys its document allows (a roster's
-// "name"). With `listRole` the role comes from the list it is in and the
-// document has no "role" field (rosters).
-CharacterSnapshot readCharacter(Reader& r, const json& node, const std::string& path, bool actorsSchema,
-                                std::initializer_list<const char*> extra, std::optional<ActorRole> listRole = std::nullopt) {
-    CharacterSnapshot actor;
-    std::set<std::string> keys{"characterId", "currentStamina", "maxStamina", "attributes", "skills", "traits"};
-    if (!listRole) keys.insert("role");
-    for (const char* key : extra) keys.insert(key);
-    if (!node.is_object()) {
-        r.fail(path.empty() ? "/" : path, "expected an object");
-        return actor;
+// H3 (ADR-0025): the worldview, three axes by name; missing axes keep the middle state.
+void readWorldview(Reader& r, const json& node, const std::string& path, Worldview& out) {
+    const auto* w = r.field(node, path, "worldview", false);
+    if (!w) return;
+    const auto wpath = path + "/worldview";
+    if (!r.object(*w, wpath, {"others", "rules", "emotions"})) return;
+    std::string value;
+    if (w->contains("others")) {
+        r.string(*w, wpath, "others", value);
+        if (!enumFrom(value, worldviewOthers, out.others)) r.fail(wpath + "/others", "kind, selfish or evil");
     }
-    for (const auto& item : node.items())
-        if (keys.count(item.key()) == 0) r.fail(path + "/" + item.key(), "unknown field");
-    if (!actorsSchema)
-        for (const char* key : {"attributes", "skills", "traits"})
-            if (node.contains(key)) r.fail(path + "/" + key, "a schema 3 field");
-    r.string(node, path, "characterId", actor.characterId);
-    if (listRole) {
-        actor.role = *listRole;
-    } else {
-        std::string role;
-        r.string(node, path, "role", role);
-        if (!role.empty() && !enumFrom(role, roles, actor.role)) r.fail(path + "/role", "unknown role");
+    if (w->contains("rules")) {
+        r.string(*w, wpath, "rules", value);
+        if (!enumFrom(value, worldviewRules, out.rules)) r.fail(wpath + "/rules", "principled, conformist or chaotic");
     }
-    r.number(node, path, "currentStamina", actor.currentStamina);
-    r.number(node, path, "maxStamina", actor.maxStamina);
+    if (w->contains("emotions")) {
+        r.string(*w, wpath, "emotions", value);
+        if (!enumFrom(value, worldviewEmotions, out.emotions)) r.fail(wpath + "/emotions", "passionate, balanced or quiet");
+    }
+}
+
+ordered_json worldviewJson(const Worldview& w) {
+    return {{"others", nameOf(worldviewOthers, w.others)}, {"rules", nameOf(worldviewRules, w.rules)},
+            {"emotions", nameOf(worldviewEmotions, w.emotions)}};
+}
+
+// Attributes, skills, traits and worldview of a character (schema 3 fields;
+// also a setup's values for one race, H3).
+void readCharacterValues(Reader& r, const json& node, const std::string& path, CharacterSnapshot& actor) {
     if (const auto* a = r.field(node, path, "attributes", false)) {
         const auto apath = path + "/attributes";
-        if (r.object(*a, apath, {"strength", "agility", "endurance", "temperament", "intelligence", "pride", "will"})) {
+        if (r.object(*a, apath, {"strength", "agility", "endurance", "temperament", "intelligence", "pride", "will",
+                                 "tenderness", "charisma", "beauty"})) {
             auto& t = actor.attributes;
             r.unsignedInt(*a, apath, "strength", t.strength, false);
             r.unsignedInt(*a, apath, "agility", t.agility, false);
@@ -496,8 +506,12 @@ CharacterSnapshot readCharacter(Reader& r, const json& node, const std::string& 
             r.unsignedInt(*a, apath, "intelligence", t.intelligence, false);
             r.unsignedInt(*a, apath, "pride", t.pride, false);
             r.unsignedInt(*a, apath, "will", t.will, false);
+            r.unsignedInt(*a, apath, "tenderness", t.tenderness, false);
+            r.unsignedInt(*a, apath, "charisma", t.charisma, false);
+            r.unsignedInt(*a, apath, "beauty", t.beauty, false);
         }
     }
+    readWorldview(r, node, path, actor.worldview);
     if (const auto* k = r.field(node, path, "skills", false)) {
         if (!k->is_object()) r.fail(path + "/skills", "expected an object of skill levels");
         else for (const auto& item : k->items()) {
@@ -513,6 +527,37 @@ CharacterSnapshot readCharacter(Reader& r, const json& node, const std::string& 
             else r.fail(path + "/traits/" + std::to_string(j), "expected a string");
         }
     }
+}
+
+// A character; `extra` names further keys its document allows (a roster's
+// "name"). With `listRole` the role comes from the list it is in and the
+// document has no "role" field (rosters).
+CharacterSnapshot readCharacter(Reader& r, const json& node, const std::string& path, bool actorsSchema,
+                                std::initializer_list<const char*> extra, std::optional<ActorRole> listRole = std::nullopt) {
+    CharacterSnapshot actor;
+    std::set<std::string> keys{"characterId", "currentStamina", "maxStamina", "attributes", "skills", "traits", "worldview"};
+    if (!listRole) keys.insert("role");
+    for (const char* key : extra) keys.insert(key);
+    if (!node.is_object()) {
+        r.fail(path.empty() ? "/" : path, "expected an object");
+        return actor;
+    }
+    for (const auto& item : node.items())
+        if (keys.count(item.key()) == 0) r.fail(path + "/" + item.key(), "unknown field");
+    if (!actorsSchema)
+        for (const char* key : {"attributes", "skills", "traits", "worldview"})
+            if (node.contains(key)) r.fail(path + "/" + key, "a schema 3 field");
+    r.string(node, path, "characterId", actor.characterId);
+    if (listRole) {
+        actor.role = *listRole;
+    } else {
+        std::string role;
+        r.string(node, path, "role", role);
+        if (!role.empty() && !enumFrom(role, roles, actor.role)) r.fail(path + "/role", "unknown role");
+    }
+    r.number(node, path, "currentStamina", actor.currentStamina);
+    r.number(node, path, "maxStamina", actor.maxStamina);
+    readCharacterValues(r, node, path, actor);
     return actor;
 }
 
@@ -777,12 +822,17 @@ ordered_json characterJson(const CharacterSnapshot& a, bool actorsSchema, bool w
         actor["attributes"] = {{"strength", t.strength}, {"agility", t.agility}, {"endurance", t.endurance},
                                {"temperament", t.temperament}, {"intelligence", t.intelligence},
                                {"pride", t.pride}, {"will", t.will}};
+        // H3: only when set, so documents written before keep their bytes.
+        if (t.tenderness != 3) actor["attributes"]["tenderness"] = t.tenderness;
+        if (t.charisma != 3) actor["attributes"]["charisma"] = t.charisma;
+        if (t.beauty != 3) actor["attributes"]["beauty"] = t.beauty;
         if (!a.skills.empty()) {
             ordered_json skills = ordered_json::object();
             for (const auto& [skill, level] : a.skills) skills[skill] = level;
             actor["skills"] = std::move(skills);
         }
         if (!a.traits.empty()) actor["traits"] = a.traits;
+        if (!a.worldview.isDefault()) actor["worldview"] = worldviewJson(a.worldview);
     }
     return actor;
 }
@@ -1466,7 +1516,7 @@ Parsed<roster::Roster> parseRoster(std::string_view text) {
     Reader r;
     roster::Roster out;
     if (r.object(*doc, "", {"$comment", "kind", "schemaVersion", "rosterId", "drivers", "horses", "chariots",
-                            "componentTypes", "tracks", "raceTypes", "relationships"})) {
+                            "componentTypes", "tracks", "raceTypes", "relationships", "skills", "traits"})) {
         const json& d = *doc;
         std::string kind;
         r.string(d, "", "kind", kind);
@@ -1544,6 +1594,36 @@ Parsed<roster::Roster> parseRoster(std::string_view text) {
             else for (std::size_t i = 0; i < c->size(); ++i)
                 out.relationships.push_back(readRelationship(r, (*c)[i], "/relationships/" + std::to_string(i)));
         }
+        // H3 (ADR-0025): skill and trait lists.
+        for (const auto& [key, idKey, list] : {std::tuple{"skills", "skillId", &out.skills},
+                                               std::tuple{"traits", "traitId", &out.traits}}) {
+            const auto* c = r.field(d, "", key, false);
+            if (!c) continue;
+            const std::string base = std::string("/") + key;
+            if (!c->is_array()) {
+                r.fail(base, "expected an array");
+                continue;
+            }
+            for (std::size_t i = 0; i < c->size(); ++i) {
+                const auto path = base + "/" + std::to_string(i);
+                const auto& node = (*c)[i];
+                roster::CatalogEntry e;
+                if (r.object(node, path, {idKey, "name", "roles"})) {
+                    r.string(node, path, idKey, e.id);
+                    r.string(node, path, "name", e.name, false);
+                    if (const auto* roleList = r.field(node, path, "roles", true)) {
+                        if (!roleList->is_array()) r.fail(path + "/roles", "expected an array");
+                        else for (std::size_t k = 0; k < roleList->size(); ++k) {
+                            ActorRole role{};
+                            if (!(*roleList)[k].is_string() || !enumFrom((*roleList)[k].get<std::string>(), roles, role))
+                                r.fail(path + "/roles/" + std::to_string(k), "driver or horse");
+                            else e.roles.push_back(role);
+                        }
+                    }
+                }
+                list->push_back(std::move(e));
+            }
+        }
     }
     result.issues = std::move(r.issues);
     if (result.issues.empty()) result.value = std::move(out);
@@ -1554,7 +1634,7 @@ namespace {
 roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& path) {
     roster::RaceSetup out;
     if (r.object(node, path, {"$comment", "kind", "schemaVersion", "raceId", "raceTypeId", "trackId", "track", "laps", "seed",
-                            "tickDurationUs", "maxTicks", "rulesetId", "rulesetVersion", "crews"})) {
+                            "tickDurationUs", "maxTicks", "rulesetId", "rulesetVersion", "crews", "characters"})) {
         const json& d = node;
         std::string kind;
         r.string(d, path, "kind", kind);
@@ -1621,6 +1701,25 @@ roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& 
                 out.crews.push_back(std::move(crew));
             }
         }
+        // H3 (ADR-0025): characters' values for this race.
+        if (const auto* c = r.field(d, path, "characters", false)) {
+            if (!c->is_array()) r.fail(path + "/characters", "expected an array");
+            else for (std::size_t i = 0; i < c->size(); ++i) {
+                const auto opath = path + "/characters/" + std::to_string(i);
+                const auto& node = (*c)[i];
+                roster::CharacterOverride o;
+                if (r.object(node, opath, {"characterId", "attributes", "skills", "traits", "worldview"})) {
+                    r.string(node, opath, "characterId", o.characterId);
+                    CharacterSnapshot values;
+                    readCharacterValues(r, node, opath, values);
+                    if (node.contains("attributes")) o.attributes = values.attributes;
+                    if (node.contains("skills")) o.skills = values.skills;
+                    if (node.contains("traits")) o.traits = values.traits;
+                    if (node.contains("worldview")) o.worldview = values.worldview;
+                }
+                out.characters.push_back(std::move(o));
+            }
+        }
     }
     return out;
 }
@@ -1684,6 +1783,18 @@ std::string writeRoster(const roster::Roster& roster, bool oneLine) {
     }
     d["relationships"] = ordered_json::array();
     for (const auto& r : roster.relationships) d["relationships"].push_back(relationshipJson(r));
+    for (const auto& [key, idKey, list] : {std::tuple{"skills", "skillId", &roster.skills},
+                                           std::tuple{"traits", "traitId", &roster.traits}}) {
+        if (list->empty()) continue;
+        d[key] = ordered_json::array();
+        for (const auto& e : *list) {
+            ordered_json entry{{idKey, e.id}};
+            if (!e.name.empty()) entry["name"] = e.name;
+            entry["roles"] = ordered_json::array();
+            for (const auto role : e.roles) entry["roles"].push_back(nameOf(roles, role));
+            d[key].push_back(std::move(entry));
+        }
+    }
     return oneLine ? dumpSafe(d, -1) : dumpSafe(d, 2) + "\n";
 }
 
@@ -1717,6 +1828,26 @@ std::string writeRaceSetup(const roster::RaceSetup& setup) {
         if (c.startLane) crew["startLane"] = *c.startLane;
         if (c.startRow) crew["startRow"] = *c.startRow;
         d["crews"].push_back(std::move(crew));
+    }
+    if (!setup.characters.empty()) {
+        d["characters"] = ordered_json::array();
+        for (const auto& o : setup.characters) {
+            ordered_json entry{{"characterId", o.characterId}};
+            if (o.attributes) {
+                const auto& t = *o.attributes;
+                entry["attributes"] = {{"strength", t.strength}, {"agility", t.agility}, {"endurance", t.endurance},
+                                       {"beauty", t.beauty}, {"tenderness", t.tenderness}, {"temperament", t.temperament},
+                                       {"intelligence", t.intelligence}, {"pride", t.pride}, {"will", t.will},
+                                       {"charisma", t.charisma}};
+            }
+            if (o.skills) {
+                entry["skills"] = ordered_json::object();
+                for (const auto& [skill, level] : *o.skills) entry["skills"][skill] = level;
+            }
+            if (o.traits) entry["traits"] = *o.traits;
+            if (o.worldview) entry["worldview"] = worldviewJson(*o.worldview);
+            d["characters"].push_back(std::move(entry));
+        }
     }
     return dumpSafe(d, 2) + "\n";
 }
@@ -1812,10 +1943,13 @@ std::string writeSessionHello(const roster::Roster& roster, std::uint64_t stepTi
     } else {
         ordered_json view;
         view["rosterId"] = full["rosterId"];
-        for (const char* key : {"drivers", "horses"}) {
-            view[key] = ordered_json::array();
-            for (const auto& c : full[key]) view[key].push_back({{"characterId", c["characterId"]}, {"name", c["name"]}});
-        }
+        // H3 (ADR-0025): the pre-start window shows and edits every
+        // character's values, so they come whole; in the race the
+        // presentation scope still hides other crews' values.
+        view["drivers"] = std::move(full["drivers"]);
+        view["horses"] = std::move(full["horses"]);
+        if (full.contains("skills")) view["skills"] = std::move(full["skills"]);
+        if (full.contains("traits")) view["traits"] = std::move(full["traits"]);
         view["chariots"] = std::move(full["chariots"]);
         // Equipment is known to everyone (H2): types, names and parameters.
         view["componentTypes"] = std::move(full["componentTypes"]);

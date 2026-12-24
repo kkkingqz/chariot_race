@@ -70,6 +70,26 @@ struct CharacterAttributes {
     std::uint32_t intelligence{3};
     std::uint32_t pride{3};
     std::uint32_t will{3};
+    // H3 (ADR-0025): the rest of the GDD's base characteristics (GDD §7):
+    // mental tenderness and charisma, physical beauty. Not read by the race yet.
+    std::uint32_t tenderness{3};
+    std::uint32_t charisma{3};
+    std::uint32_t beauty{3};
+};
+
+// H3 (ADR-0025): the GDD's worldview, three axes of three states each (GDD
+// §7). The middle state is the default. Not read by the race yet.
+enum class WorldviewOthers : std::uint8_t { kind, selfish, evil };          // Отношение к другим.
+enum class WorldviewRules : std::uint8_t { principled, conformist, chaotic };  // Правила и нормы.
+enum class WorldviewEmotions : std::uint8_t { passionate, balanced, quiet };  // Выражение эмоций.
+struct Worldview {
+    WorldviewOthers others{WorldviewOthers::selfish};
+    WorldviewRules rules{WorldviewRules::conformist};
+    WorldviewEmotions emotions{WorldviewEmotions::balanced};
+    [[nodiscard]] bool isDefault() const noexcept {
+        return others == WorldviewOthers::selfish && rules == WorldviewRules::conformist &&
+               emotions == WorldviewEmotions::balanced;
+    }
 };
 
 struct CharacterSnapshot {
@@ -80,6 +100,7 @@ struct CharacterSnapshot {
     CharacterAttributes attributes;              // Schema 3.
     std::map<StableId, std::uint32_t, std::less<>> skills;  // Schema 3: skill ID -> 1..6; a missing skill counts as average (3).
     std::vector<StableId> traits;                // Schema 3: trait IDs from content.
+    Worldview worldview{};                       // H3 (schema 5, optional).
 };
 
 // Schema 3: an equipment type. Parameters are named numbers read by the

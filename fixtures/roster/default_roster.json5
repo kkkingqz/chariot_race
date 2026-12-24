@@ -18,14 +18,24 @@
         "temperament": 3,
         "intelligence": 5,
         "pride": 5,
-        "will": 5
+        "will": 5,
+        "tenderness": 1,
+        "charisma": 3,
+        "beauty": 2
       },
       "skills": {
-        "driving": 3
+        "driving": 3,
+        "reins": 2,
+        "overtaking": 4
       },
       "traits": [
         "trait.steady"
-      ]
+      ],
+      "worldview": {
+        "others": "kind",
+        "rules": "principled",
+        "emotions": "balanced"
+      }
     },
     {
       "characterId": "driver.marcus",
@@ -39,14 +49,24 @@
         "temperament": 5,
         "intelligence": 2,
         "pride": 5,
-        "will": 4
+        "will": 4,
+        "tenderness": 3,
+        "charisma": 2,
+        "beauty": 5
       },
       "skills": {
-        "driving": 3
+        "driving": 3,
+        "reins": 4,
+        "overtaking": 2
       },
       "traits": [
         "trait.reckless"
-      ]
+      ],
+      "worldview": {
+        "others": "selfish",
+        "rules": "chaotic",
+        "emotions": "passionate"
+      }
     },
     {
       "characterId": "driver.lucius",
@@ -60,14 +80,24 @@
         "temperament": 4,
         "intelligence": 2,
         "pride": 4,
-        "will": 4
+        "will": 4,
+        "tenderness": 5,
+        "charisma": 1,
+        "beauty": 2
       },
       "skills": {
-        "driving": 5
+        "driving": 5,
+        "reins": 6,
+        "overtaking": 6
       },
       "traits": [
         "trait.proud"
-      ]
+      ],
+      "worldview": {
+        "others": "selfish",
+        "rules": "principled",
+        "emotions": "quiet"
+      }
     },
     {
       "characterId": "driver.gaius",
@@ -81,10 +111,20 @@
         "temperament": 4,
         "intelligence": 5,
         "pride": 5,
-        "will": 2
+        "will": 2,
+        "tenderness": 1,
+        "charisma": 6,
+        "beauty": 5
       },
       "skills": {
-        "driving": 5
+        "driving": 5,
+        "reins": 2,
+        "overtaking": 4
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "conformist",
+        "emotions": "quiet"
       }
     },
     {
@@ -99,10 +139,20 @@
         "temperament": 5,
         "intelligence": 5,
         "pride": 4,
-        "will": 5
+        "will": 5,
+        "tenderness": 3,
+        "charisma": 5,
+        "beauty": 2
       },
       "skills": {
-        "driving": 5
+        "driving": 5,
+        "reins": 4,
+        "overtaking": 2
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "chaotic",
+        "emotions": "passionate"
       }
     },
     {
@@ -117,10 +167,20 @@
         "temperament": 2,
         "intelligence": 2,
         "pride": 5,
-        "will": 5
+        "will": 5,
+        "tenderness": 5,
+        "charisma": 4,
+        "beauty": 5
       },
       "skills": {
-        "driving": 3
+        "driving": 3,
+        "reins": 6,
+        "overtaking": 6
+      },
+      "worldview": {
+        "others": "evil",
+        "rules": "principled",
+        "emotions": "balanced"
       }
     },
     {
@@ -135,10 +195,20 @@
         "temperament": 5,
         "intelligence": 4,
         "pride": 5,
-        "will": 4
+        "will": 4,
+        "tenderness": 1,
+        "charisma": 3,
+        "beauty": 2
       },
       "skills": {
-        "driving": 5
+        "driving": 5,
+        "reins": 2,
+        "overtaking": 4
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "conformist",
+        "emotions": "quiet"
       }
     },
     {
@@ -153,10 +223,20 @@
         "temperament": 4,
         "intelligence": 4,
         "pride": 2,
-        "will": 2
+        "will": 2,
+        "tenderness": 3,
+        "charisma": 2,
+        "beauty": 5
       },
       "skills": {
-        "driving": 3
+        "driving": 3,
+        "reins": 4,
+        "overtaking": 2
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "chaotic",
+        "emotions": "passionate"
       }
     }
   ],
@@ -173,8 +253,23 @@
         "temperament": 3,
         "intelligence": 4,
         "pride": 5,
-        "will": 5
-      }
+        "will": 5,
+        "tenderness": 2,
+        "charisma": 4,
+        "beauty": 1
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "principled",
+        "emotions": "passionate"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 1
+      },
+      "traits": [
+        "trait.fearful"
+      ]
     },
     {
       "characterId": "horse.aquila",
@@ -188,7 +283,19 @@
         "temperament": 4,
         "intelligence": 4,
         "pride": 5,
-        "will": 2
+        "will": 2,
+        "tenderness": 1,
+        "charisma": 6,
+        "beauty": 5
+      },
+      "worldview": {
+        "others": "evil",
+        "rules": "conformist",
+        "emotions": "quiet"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 6
       }
     },
     {
@@ -203,7 +310,19 @@
         "temperament": 3,
         "intelligence": 5,
         "pride": 5,
-        "will": 2
+        "will": 2,
+        "tenderness": 6,
+        "charisma": 2,
+        "beauty": 3
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "chaotic",
+        "emotions": "balanced"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 5
       }
     },
     {
@@ -218,8 +337,23 @@
         "temperament": 2,
         "intelligence": 3,
         "pride": 5,
-        "will": 3
-      }
+        "will": 3,
+        "tenderness": 5,
+        "charisma": 4,
+        "beauty": 1
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "principled",
+        "emotions": "passionate"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 4
+      },
+      "traits": [
+        "trait.stubborn"
+      ]
     },
     {
       "characterId": "horse.aurora",
@@ -233,7 +367,19 @@
         "temperament": 2,
         "intelligence": 5,
         "pride": 2,
-        "will": 3
+        "will": 3,
+        "tenderness": 4,
+        "charisma": 6,
+        "beauty": 5
+      },
+      "worldview": {
+        "others": "evil",
+        "rules": "conformist",
+        "emotions": "quiet"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 3
       }
     },
     {
@@ -248,8 +394,23 @@
         "temperament": 4,
         "intelligence": 4,
         "pride": 3,
-        "will": 2
-      }
+        "will": 2,
+        "tenderness": 3,
+        "charisma": 2,
+        "beauty": 3
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "chaotic",
+        "emotions": "balanced"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 2
+      },
+      "traits": [
+        "trait.fearful"
+      ]
     },
     {
       "characterId": "horse.celer",
@@ -263,7 +424,19 @@
         "temperament": 3,
         "intelligence": 5,
         "pride": 3,
-        "will": 4
+        "will": 4,
+        "tenderness": 2,
+        "charisma": 4,
+        "beauty": 1
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "principled",
+        "emotions": "passionate"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 1
       }
     },
     {
@@ -278,7 +451,19 @@
         "temperament": 3,
         "intelligence": 4,
         "pride": 5,
-        "will": 5
+        "will": 5,
+        "tenderness": 1,
+        "charisma": 6,
+        "beauty": 5
+      },
+      "worldview": {
+        "others": "evil",
+        "rules": "conformist",
+        "emotions": "quiet"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 6
       }
     },
     {
@@ -293,7 +478,19 @@
         "temperament": 2,
         "intelligence": 2,
         "pride": 5,
-        "will": 2
+        "will": 2,
+        "tenderness": 6,
+        "charisma": 2,
+        "beauty": 3
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "chaotic",
+        "emotions": "balanced"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 5
       }
     },
     {
@@ -308,7 +505,19 @@
         "temperament": 2,
         "intelligence": 2,
         "pride": 5,
-        "will": 4
+        "will": 4,
+        "tenderness": 5,
+        "charisma": 4,
+        "beauty": 1
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "principled",
+        "emotions": "passionate"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 4
       }
     },
     {
@@ -323,8 +532,24 @@
         "temperament": 2,
         "intelligence": 5,
         "pride": 5,
-        "will": 3
-      }
+        "will": 3,
+        "tenderness": 4,
+        "charisma": 6,
+        "beauty": 5
+      },
+      "worldview": {
+        "others": "evil",
+        "rules": "conformist",
+        "emotions": "quiet"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 3
+      },
+      "traits": [
+        "trait.fearful",
+        "trait.stubborn"
+      ]
     },
     {
       "characterId": "horse.zephyrus",
@@ -338,7 +563,19 @@
         "temperament": 4,
         "intelligence": 5,
         "pride": 3,
-        "will": 2
+        "will": 2,
+        "tenderness": 3,
+        "charisma": 2,
+        "beauty": 3
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "chaotic",
+        "emotions": "balanced"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 2
       }
     },
     {
@@ -353,7 +590,19 @@
         "temperament": 3,
         "intelligence": 2,
         "pride": 2,
-        "will": 5
+        "will": 5,
+        "tenderness": 2,
+        "charisma": 4,
+        "beauty": 1
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "principled",
+        "emotions": "passionate"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 1
       }
     },
     {
@@ -368,7 +617,19 @@
         "temperament": 3,
         "intelligence": 3,
         "pride": 3,
-        "will": 3
+        "will": 3,
+        "tenderness": 1,
+        "charisma": 6,
+        "beauty": 5
+      },
+      "worldview": {
+        "others": "evil",
+        "rules": "conformist",
+        "emotions": "quiet"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 6
       }
     },
     {
@@ -383,7 +644,19 @@
         "temperament": 5,
         "intelligence": 5,
         "pride": 2,
-        "will": 5
+        "will": 5,
+        "tenderness": 6,
+        "charisma": 2,
+        "beauty": 3
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "chaotic",
+        "emotions": "balanced"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 5
       }
     },
     {
@@ -398,8 +671,23 @@
         "temperament": 3,
         "intelligence": 4,
         "pride": 5,
-        "will": 5
-      }
+        "will": 5,
+        "tenderness": 5,
+        "charisma": 4,
+        "beauty": 1
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "principled",
+        "emotions": "passionate"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 4
+      },
+      "traits": [
+        "trait.fearful"
+      ]
     },
     {
       "characterId": "horse.tiber",
@@ -413,7 +701,19 @@
         "temperament": 3,
         "intelligence": 4,
         "pride": 5,
-        "will": 5
+        "will": 5,
+        "tenderness": 4,
+        "charisma": 6,
+        "beauty": 5
+      },
+      "worldview": {
+        "others": "evil",
+        "rules": "conformist",
+        "emotions": "quiet"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 3
       }
     },
     {
@@ -428,8 +728,23 @@
         "temperament": 3,
         "intelligence": 3,
         "pride": 2,
-        "will": 2
-      }
+        "will": 2,
+        "tenderness": 3,
+        "charisma": 2,
+        "beauty": 3
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "chaotic",
+        "emotions": "balanced"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 2
+      },
+      "traits": [
+        "trait.stubborn"
+      ]
     },
     {
       "characterId": "horse.sagitta",
@@ -443,7 +758,19 @@
         "temperament": 3,
         "intelligence": 2,
         "pride": 4,
-        "will": 3
+        "will": 3,
+        "tenderness": 2,
+        "charisma": 4,
+        "beauty": 1
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "principled",
+        "emotions": "passionate"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 1
       }
     },
     {
@@ -458,7 +785,19 @@
         "temperament": 4,
         "intelligence": 3,
         "pride": 4,
-        "will": 4
+        "will": 4,
+        "tenderness": 1,
+        "charisma": 6,
+        "beauty": 5
+      },
+      "worldview": {
+        "others": "evil",
+        "rules": "conformist",
+        "emotions": "quiet"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 6
       }
     },
     {
@@ -473,8 +812,23 @@
         "temperament": 2,
         "intelligence": 5,
         "pride": 3,
-        "will": 2
-      }
+        "will": 2,
+        "tenderness": 6,
+        "charisma": 2,
+        "beauty": 3
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "chaotic",
+        "emotions": "balanced"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 5
+      },
+      "traits": [
+        "trait.fearful"
+      ]
     },
     {
       "characterId": "horse.merula",
@@ -488,7 +842,19 @@
         "temperament": 2,
         "intelligence": 4,
         "pride": 4,
-        "will": 2
+        "will": 2,
+        "tenderness": 5,
+        "charisma": 4,
+        "beauty": 1
+      },
+      "worldview": {
+        "others": "selfish",
+        "rules": "principled",
+        "emotions": "passionate"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 4
       }
     },
     {
@@ -503,7 +869,19 @@
         "temperament": 4,
         "intelligence": 4,
         "pride": 2,
-        "will": 2
+        "will": 2,
+        "tenderness": 4,
+        "charisma": 6,
+        "beauty": 5
+      },
+      "worldview": {
+        "others": "evil",
+        "rules": "conformist",
+        "emotions": "quiet"
+      },
+      "skills": {
+        "obedience": 3,
+        "teamwork": 3
       }
     },
     {
@@ -518,7 +896,19 @@
         "temperament": 2,
         "intelligence": 2,
         "pride": 2,
-        "will": 3
+        "will": 3,
+        "tenderness": 3,
+        "charisma": 2,
+        "beauty": 3
+      },
+      "worldview": {
+        "others": "kind",
+        "rules": "chaotic",
+        "emotions": "balanced"
+      },
+      "skills": {
+        "obedience": 6,
+        "teamwork": 2
       }
     }
   ],
@@ -785,6 +1175,218 @@
       "affection": 1,
       "trust": 1,
       "respect": 1
+    }
+  ],
+  "skills": [
+    {
+      "skillId": "start",
+      "name": "Старт",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "skillId": "pacing",
+      "name": "Распределение сил",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "skillId": "cornering",
+      "name": "Повороты",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "skillId": "lane_change",
+      "name": "Перестроение",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "skillId": "sprint",
+      "name": "Финишный рывок",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "skillId": "hazard",
+      "name": "Чутьё на опасность",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "skillId": "composure",
+      "name": "Самообладание",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "skillId": "driving",
+      "name": "Управление колесницей",
+      "roles": [
+        "driver"
+      ]
+    },
+    {
+      "skillId": "reins",
+      "name": "Работа вожжами",
+      "roles": [
+        "driver"
+      ]
+    },
+    {
+      "skillId": "team_handling",
+      "name": "Управление упряжкой",
+      "roles": [
+        "driver"
+      ]
+    },
+    {
+      "skillId": "overtaking",
+      "name": "Обгон",
+      "roles": [
+        "driver"
+      ]
+    },
+    {
+      "skillId": "blocking",
+      "name": "Блокировка",
+      "roles": [
+        "driver"
+      ]
+    },
+    {
+      "skillId": "whip",
+      "name": "Кнут",
+      "roles": [
+        "driver"
+      ]
+    },
+    {
+      "skillId": "aggression",
+      "name": "Напор",
+      "roles": [
+        "driver"
+      ]
+    },
+    {
+      "skillId": "falling",
+      "name": "Умение падать",
+      "roles": [
+        "driver"
+      ]
+    },
+    {
+      "skillId": "obedience",
+      "name": "Послушание",
+      "roles": [
+        "horse"
+      ]
+    },
+    {
+      "skillId": "teamwork",
+      "name": "Работа в упряжке",
+      "roles": [
+        "horse"
+      ]
+    },
+    {
+      "skillId": "bravery",
+      "name": "Смелость",
+      "roles": [
+        "horse"
+      ]
+    },
+    {
+      "skillId": "rough_ground",
+      "name": "Бег по неровной земле",
+      "roles": [
+        "horse"
+      ]
+    },
+    {
+      "skillId": "economy",
+      "name": "Экономичный бег",
+      "roles": [
+        "horse"
+      ]
+    },
+    {
+      "skillId": "acceleration",
+      "name": "Разгон",
+      "roles": [
+        "horse"
+      ]
+    },
+    {
+      "skillId": "whip_response",
+      "name": "Отклик на кнут",
+      "roles": [
+        "horse"
+      ]
+    },
+    {
+      "skillId": "bracing",
+      "name": "Устойчивость",
+      "roles": [
+        "horse"
+      ]
+    }
+  ],
+  "traits": [
+    {
+      "traitId": "trait.steady",
+      "name": "Спокойный",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "traitId": "trait.reckless",
+      "name": "Безрассудный",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "traitId": "trait.proud",
+      "name": "Гордый",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "traitId": "trait.fearful",
+      "name": "Пугливый",
+      "roles": [
+        "driver",
+        "horse"
+      ]
+    },
+    {
+      "traitId": "trait.stubborn",
+      "name": "Упрямый",
+      "roles": [
+        "driver",
+        "horse"
+      ]
     }
   ]
 }

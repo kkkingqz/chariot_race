@@ -130,11 +130,14 @@ void helloAndStart() {
           "the public roster lists drivers, horses, chariot parts, tracks and race types");
     check(view["componentTypes"][0]["name"] == "Лёгкий каркас" && view["componentTypes"][0].contains("parameters"),
           "equipment is public with its names and parameters (H2)");
-    check(view["drivers"][0] == json{{"characterId", "driver.cassius"}, {"name", "Кассий"}},
-          "a public driver is an ID and a name");
-    check(!view.contains("relationships") &&
-              lines[0].dump().find("temperament") == std::string::npos && lines[0].dump().find("traits") == std::string::npos,
-          "the public roster carries no attributes, traits or relationships");
+    // H3 (ADR-0025): the pre-start window shows and edits every character,
+    // so characters come with their values and the skill and trait lists.
+    check(view["drivers"][0]["characterId"] == "driver.cassius" && view["drivers"][0]["name"] == "Кассий" &&
+              view["drivers"][0]["attributes"]["temperament"].is_number() &&
+              view["drivers"][0]["worldview"]["others"] == "kind" && view["skills"].size() == 23 &&
+              view["traits"].size() == 5,
+          "characters come with their values, the skill and trait lists too");
+    check(!view.contains("relationships"), "the public roster carries no relationships");
     check(view["tracks"][0].contains("sections"), "tracks are public with their sections");
 
     Harness debug(presentation::Scope::debug);

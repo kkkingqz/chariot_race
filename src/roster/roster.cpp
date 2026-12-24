@@ -126,6 +126,27 @@ void trackIssues(const Roster& roster, const race::TrackDefinition& track, const
     }
 }
 
+// Skills and traits outside the roster's lists (only when a list is given),
+// or not for this role; as (field suffix, message).
+std::vector<std::pair<std::string, std::string>> catalogIssues(const Roster& roster, race::ActorRole role,
+                                                               const std::map<StableId, std::uint32_t, std::less<>>& skills,
+                                                               const std::vector<StableId>& traits) {
+    std::vector<std::pair<std::string, std::string>> out;
+    auto allowed = [&](const std::vector<CatalogEntry>& list, const StableId& id) {
+        for (const auto& e : list)
+            if (e.id == id) return std::find(e.roles.begin(), e.roles.end(), role) != e.roles.end();
+        return false;
+    };
+    if (!roster.skills.empty())
+        for (const auto& [skill, level] : skills)
+            if (!allowed(roster.skills, skill)) out.push_back({".skills." + skill, "not in the roster's skill list for this role"});
+    if (!roster.traits.empty())
+        for (std::size_t t = 0; t < traits.size(); ++t)
+            if (!allowed(roster.traits, traits[t]))
+                out.push_back({".traits[" + std::to_string(t) + "]", "not in the roster's trait list for this role"});
+    return out;
+}
+
 } // namespace
 
 std::vector<RosterIssue> validateRoster(const Roster& roster) {
@@ -244,6 +265,24 @@ std::vector<RosterIssue> validateRoster(const Roster& roster) {
     }
     if (roster.raceTypes.empty()) add(RosterIssueCode::invalidRaceType, "raceTypes", "a roster needs at least one race type");
 
+    // H3: the skill and trait lists, and characters keep within them.
+    for (const auto& [list, name] : {std::pair{&roster.skills, "skills"}, std::pair{&roster.traits, "traits"}}) {
+        std::set<StableId> ids;
+        for (std::size_t i = 0; i < list->size(); ++i) {
+            const auto& e = (*list)[i];
+            const auto field = indexed(name, i);
+            if (e.id.empty()) add(RosterIssueCode::missingId, field + ".id", "stable ID must be nonempty");
+            else if (!ids.insert(e.id).second) add(RosterIssueCode::duplicateId, field + ".id", "listed twice");
+            if (e.roles.empty()) add(RosterIssueCode::invalidCharacter, field + ".roles", "say who may have it");
+        }
+    }
+    for (const auto& [list, name] : {std::pair{&roster.drivers, "drivers"}, std::pair{&roster.horses, "horses"}})
+        for (std::size_t i = 0; i < list->size(); ++i) {
+            const auto& c = (*list)[i].character;
+            for (const auto& issue : catalogIssues(roster, c.role, c.skills, c.traits))
+                add(RosterIssueCode::invalidCharacter, indexed(name, i) + issue.first, issue.second);
+        }
+
     std::set<std::pair<StableId, StableId>> pairs;
     for (std::size_t i = 0; i < roster.relationships.size(); ++i) {
         const auto& r = roster.relationships[i];
@@ -323,6 +362,38 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
     in.track = track->track;
     in.track.laps = setup.laps ? *setup.laps : (type->laps > 0 ? type->laps : std::max(1u, track->track.laps));
     in.maxTicks = setup.maxTicks > 0 ? setup.maxTicks : autoMaxTicks(in.track, in.track.laps, in.tickDurationUs);
+
+    // H3: values for this race, by character.
+    std::map<StableId, const CharacterOverride*, std::less<>> overrides;
+    for (std::size_t i = 0; i < setup.characters.size(); ++i) {
+        const auto& o = setup.characters[i];
+        const auto field = indexed("characters", i);
+        const bool inRace = std::any_of(setup.crews.begin(), setup.crews.end(), [&](const SetupCrew& c) {
+            return c.driverId == o.characterId ||
+                   std::find(c.horseIds.begin(), c.horseIds.end(), o.characterId) != c.horseIds.end();
+        });
+        if (o.characterId.empty()) add(RosterIssueCode::missingId, field + ".characterId", "stable ID must be nonempty");
+        else if (!findCharacter(roster.drivers, o.characterId) && !findCharacter(roster.horses, o.characterId))
+            add(RosterIssueCode::invalidSetup, field + ".characterId", "no such character in the roster");
+        else if (!inRace) add(RosterIssueCode::invalidSetup, field + ".characterId", "the character is not in this race");
+        else if (!overrides.emplace(o.characterId, &o).second)
+            add(RosterIssueCode::duplicateId, field + ".characterId", "values for one character given twice");
+    }
+    auto raced = [&](const RosterCharacter& c) {
+        auto out = c.character;
+        const auto it = overrides.find(out.characterId);
+        if (it == overrides.end()) return out;
+        const auto& o = *it->second;
+        if (o.attributes) out.attributes = *o.attributes;
+        if (o.skills) out.skills = *o.skills;
+        if (o.traits) out.traits = *o.traits;
+        if (o.worldview) out.worldview = *o.worldview;
+        for (std::size_t i = 0; i < setup.characters.size(); ++i)
+            if (&setup.characters[i] == &o)
+                for (const auto& issue : catalogIssues(roster, out.role, out.skills, out.traits))
+                    add(RosterIssueCode::invalidCharacter, indexed("characters", i) + issue.first, issue.second);
+        return out;
+    };
 
     const auto horsesPerCrew = static_cast<std::size_t>(type->category);
     const std::uint32_t lanes = gridLanes(in.track);
@@ -430,9 +501,9 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
             crew.harnessTypeId = parts[2];
             usedTypes.insert({parts[0], parts[1], parts[2]});
         }
-        if (driver) in.characters.push_back(driver->character);
+        if (driver) in.characters.push_back(raced(*driver));
         for (const auto* horse : horses)
-            if (horse) in.characters.push_back(horse->character);
+            if (horse) in.characters.push_back(raced(*horse));
         in.crews.push_back(std::move(crew));
     }
     for (const auto& t : roster.componentTypes)
