@@ -692,6 +692,13 @@ CharacterValues _values(Map<String, Object?> item, String role) {
     if (map is! Map<String, Object?>) {
       throw SessionProtocolException('roster: $key must be an object');
     }
+    if (key == 'attributes') {
+      for (final k in map.keys) {
+        if (!CharacterValues.attributeKeys.contains(k)) {
+          throw SessionProtocolException('roster: unknown attribute $k');
+        }
+      }
+    }
     return {
       for (final e in map.entries)
         e.key: switch (e.value) {
@@ -709,6 +716,11 @@ CharacterValues _values(Map<String, Object?> item, String role) {
     throw SessionProtocolException('roster: worldview must be an object');
   }
   if (item['worldview'] case final Map<String, Object?> w) {
+    for (final k in w.keys) {
+      if (!const ['others', 'rules', 'emotions'].contains(k)) {
+        throw SessionProtocolException('roster: unknown worldview axis $k');
+      }
+    }
     String axis(String key, List<String> states, String or) {
       final value = w[key] ?? or;
       if (value is String && states.contains(value)) return value;
@@ -743,7 +755,15 @@ List<CatalogEntry> _catalog(
         CatalogEntry(
           _string(item, idKey),
           _optString(item, 'name') ?? _string(item, idKey),
-          _strings(item, 'roles'),
+          switch (_strings(item, 'roles')) {
+            final roles
+                when roles.isNotEmpty &&
+                    roles.every(const ['driver', 'horse'].contains) =>
+              roles,
+            _ => throw SessionProtocolException(
+              'roster: $key roles are driver or horse',
+            ),
+          },
         )
       else
         throw SessionProtocolException('roster: $key holds a non-object'),

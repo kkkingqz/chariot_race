@@ -125,12 +125,19 @@ final class RaceChoice {
     if (base == null) return;
     final values = (edits[id] ?? base).copy();
     change(values);
+    // A skill the character lacks counts as average (3): set back to 3, it
+    // is lacking again, so an edit undone leaves nothing behind.
+    values.skills.removeWhere((k, v) => v == 3 && !base.skills.containsKey(k));
     if (values.sameAs(base)) {
       edits.remove(id);
     } else {
       edits[id] = values;
     }
   }
+
+  /// How many characters in the race have values of their own (the ones
+  /// the setup sends).
+  int get racingEdits => edits.keys.where(racing.contains).length;
 
   /// Every character in the race (drivers and horses of the crews).
   Set<String> get racing => {

@@ -441,8 +441,21 @@ void characters() {
           "a horse's skill for a driver");
     check(refused([](auto& s) { s.characters[0].traits->push_back("trait.none"); }, RosterIssueCode::invalidCharacter),
           "a trait not in the list");
-    check(refused([](auto& s) { s.characters[0].attributes->beauty = 7; }, RosterIssueCode::invalidInput),
+    check(refused([](auto& s) { s.characters[0].attributes->beauty = 7; }, RosterIssueCode::invalidCharacter),
           "values keep the race's ranges");
+    {
+        auto s = setup;
+        s.characters[1].attributes = race::CharacterAttributes{};
+        s.characters[1].attributes->will = 0;
+        const auto issues = roster::buildRaceInput(pool, s).issues;
+        check(issues.size() == 1 && issues[0].field == "characters[1].attributes.will",
+              "a value out of range is reported at the setup's path");
+    }
+    check(refused([](auto& s) { (*s.characters[0].skills)["reins"] = 9; }, RosterIssueCode::invalidCharacter),
+          "skill levels keep 1..6");
+    check(refused([](auto& s) { s.characters[0].traits = {"trait.proud", "trait.proud"}; },
+                  RosterIssueCode::invalidCharacter),
+          "a trait twice");
     auto badRoster = pool;
     badRoster.drivers[0].character.skills["flying"] = 3;
     check(has(roster::validateRoster(badRoster), RosterIssueCode::invalidCharacter), "roster characters keep to the lists");
@@ -452,6 +465,9 @@ void characters() {
     badRoster = pool;
     badRoster.traits[0].roles.clear();
     check(has(roster::validateRoster(badRoster), RosterIssueCode::invalidCharacter), "a trait says who may have it");
+    badRoster = pool;
+    badRoster.traits[0].roles = {race::ActorRole::driver, race::ActorRole::driver};
+    check(has(roster::validateRoster(badRoster), RosterIssueCode::invalidCharacter), "a role named twice");
     const auto text = race::json::writeRaceSetup(setup);
     const auto again = race::json::parseRaceSetup(text);
     check(again.ok() && race::json::writeRaceSetup(*again.value) == text && again.value->characters.size() == 2 &&
@@ -461,6 +477,15 @@ void characters() {
     auto bad = text;
     bad.replace(bad.find("\"others\": \"evil\""), 17, "\"others\": \"mean\"");
     check(!race::json::parseRaceSetup(bad).ok(), "an unknown worldview state is refused");
+    bad = text;
+    const auto rules = bad.find("\"rules\"");
+    bad.erase(rules, bad.find("\"emotions\"", rules) - rules);
+    check(!race::json::parseRaceSetup(bad).ok(), "a worldview in a setup is given whole");
+    bad = text;
+    const auto strength = bad.find("\"strength\": 6,");
+    bad.erase(strength, std::string("\"strength\": 6,").size());
+    check(text.find("\"strength\": 6,") != std::string::npos && !race::json::parseRaceSetup(bad).ok(),
+          "attributes in a setup are given whole");
     const auto roster = race::json::parseRoster(race::json::writeRoster(pool, false));
     check(roster.ok() && roster.value->skills.size() == 23 && roster.value->drivers[0].character.worldview.others ==
                                                                   race::WorldviewOthers::kind,

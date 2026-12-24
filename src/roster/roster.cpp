@@ -274,6 +274,8 @@ std::vector<RosterIssue> validateRoster(const Roster& roster) {
             if (e.id.empty()) add(RosterIssueCode::missingId, field + ".id", "stable ID must be nonempty");
             else if (!ids.insert(e.id).second) add(RosterIssueCode::duplicateId, field + ".id", "listed twice");
             if (e.roles.empty()) add(RosterIssueCode::invalidCharacter, field + ".roles", "say who may have it");
+            else if (std::set<race::ActorRole>(e.roles.begin(), e.roles.end()).size() != e.roles.size())
+                add(RosterIssueCode::invalidCharacter, field + ".roles", "each role once");
         }
     }
     for (const auto& [list, name] : {std::pair{&roster.drivers, "drivers"}, std::pair{&roster.horses, "horses"}})
@@ -378,6 +380,41 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
         else if (!inRace) add(RosterIssueCode::invalidSetup, field + ".characterId", "the character is not in this race");
         else if (!overrides.emplace(o.characterId, &o).second)
             add(RosterIssueCode::duplicateId, field + ".characterId", "values for one character given twice");
+        // The values themselves, with the setup's paths: range, catalog, role.
+        const auto* found = findCharacter(roster.drivers, o.characterId);
+        if (!found) found = findCharacter(roster.horses, o.characterId);
+        if (o.attributes) {
+            const auto& t = *o.attributes;
+            const std::pair<const char*, std::uint32_t> values[] = {
+                {"strength", t.strength}, {"agility", t.agility},           {"endurance", t.endurance},
+                {"temperament", t.temperament}, {"intelligence", t.intelligence}, {"pride", t.pride},
+                {"will", t.will},         {"tenderness", t.tenderness},     {"charisma", t.charisma},
+                {"beauty", t.beauty}};
+            for (const auto& [name, value] : values)
+                if (value < 1 || value > 6)
+                    add(RosterIssueCode::invalidCharacter, field + ".attributes." + name, "must be 1..6");
+        }
+        if (o.skills)
+            for (const auto& [skill, level] : *o.skills) {
+                if (skill.empty()) add(RosterIssueCode::invalidCharacter, field + ".skills", "skill ID must be nonempty");
+                if (level < 1 || level > 6) add(RosterIssueCode::invalidCharacter, field + ".skills." + skill, "must be 1..6");
+            }
+        if (o.traits) {
+            std::set<StableId> seen;
+            for (std::size_t t = 0; t < o.traits->size(); ++t) {
+                const auto& id = (*o.traits)[t];
+                if (id.empty() || !seen.insert(id).second)
+                    add(RosterIssueCode::invalidCharacter, field + ".traits[" + std::to_string(t) + "]",
+                        "a trait ID, each once");
+            }
+        }
+        if (found) {
+            static const std::map<StableId, std::uint32_t, std::less<>> noSkills;
+            static const std::vector<StableId> noTraits;
+            for (const auto& issue : catalogIssues(roster, found->character.role, o.skills ? *o.skills : noSkills,
+                                                   o.traits ? *o.traits : noTraits))
+                add(RosterIssueCode::invalidCharacter, field + issue.first, issue.second);
+        }
     }
     auto raced = [&](const RosterCharacter& c) {
         auto out = c.character;
@@ -388,10 +425,6 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
         if (o.skills) out.skills = *o.skills;
         if (o.traits) out.traits = *o.traits;
         if (o.worldview) out.worldview = *o.worldview;
-        for (std::size_t i = 0; i < setup.characters.size(); ++i)
-            if (&setup.characters[i] == &o)
-                for (const auto& issue : catalogIssues(roster, out.role, out.skills, out.traits))
-                    add(RosterIssueCode::invalidCharacter, indexed("characters", i) + issue.first, issue.second);
         return out;
     };
 

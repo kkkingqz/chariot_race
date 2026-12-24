@@ -100,7 +100,7 @@ struct CharacterSnapshot {
     CharacterAttributes attributes;              // Schema 3.
     std::map<StableId, std::uint32_t, std::less<>> skills;  // Schema 3: skill ID -> 1..6; a missing skill counts as average (3).
     std::vector<StableId> traits;                // Schema 3: trait IDs from content.
-    Worldview worldview{};                       // H3 (schema 5, optional).
+    Worldview worldview{};                       // H3 (schema 3+, optional).
 };
 
 // Schema 3: an equipment type. Parameters are named numbers read by the

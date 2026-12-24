@@ -1710,6 +1710,18 @@ roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& 
                 roster::CharacterOverride o;
                 if (r.object(node, opath, {"characterId", "attributes", "skills", "traits", "worldview"})) {
                     r.string(node, opath, "characterId", o.characterId);
+                    // A setup gives a field whole (it replaces the roster's):
+                    // every attribute and every worldview axis, so a missing
+                    // one never silently becomes 3 or the middle state.
+                    auto whole = [&](const char* key, std::initializer_list<const char*> names) {
+                        if (!node.contains(key) || !node[key].is_object()) return;
+                        for (const char* name : names)
+                            if (!node[key].contains(name))
+                                r.fail(opath + "/" + key + "/" + name, "a setup gives this field whole");
+                    };
+                    whole("attributes", {"strength", "agility", "endurance", "temperament", "intelligence", "pride",
+                                         "will", "tenderness", "charisma", "beauty"});
+                    whole("worldview", {"others", "rules", "emotions"});
                     CharacterSnapshot values;
                     readCharacterValues(r, node, opath, values);
                     if (node.contains("attributes")) o.attributes = values.attributes;

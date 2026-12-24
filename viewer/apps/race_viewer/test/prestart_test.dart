@@ -180,11 +180,26 @@ void main() {
       });
       expect(choice.edits, isEmpty);
       expect(choice.toSetup().containsKey('characters'), isFalse);
+      // A skill the character lacks, raised and set back to 3, leaves no
+      // edit; a trait added and removed neither.
+      final missing = roster.skillList
+          .firstWhere(
+            (s) => s.roles.contains('driver') && !base.skills.containsKey(s.id),
+          )
+          .id;
+      choice.edit(id, (v) => v.skills[missing] = 4);
+      expect(choice.edits.keys, [id]);
+      choice.edit(id, (v) => v.skills[missing] = 3);
+      expect(choice.edits, isEmpty);
+      choice.edit(id, (v) => v.traits.add('trait.reckless'));
+      choice.edit(id, (v) => v.traits.remove('trait.reckless'));
+      expect(choice.edits, isEmpty);
       // A character not in the race is kept but not sent.
       final outsider = roster.drivers.last.id;
       expect(choice.racing.contains(outsider), isFalse);
       choice.edit(outsider, (v) => v.attributes['will'] = 1);
       expect(choice.toSetup().containsKey('characters'), isFalse);
+      expect(choice.racingEdits, 0, reason: 'the button counts racing ones');
     });
 
     test('crews move up and down the start order', () {

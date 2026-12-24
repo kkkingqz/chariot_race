@@ -230,9 +230,9 @@ class _PreStartPanelState extends State<PreStartPanel> {
               onPressed: () => setState(() => _tab = 2),
               icon: const Icon(Icons.psychology_outlined),
               label: Text(
-                _choice.edits.isEmpty
+                _choice.racingEdits == 0
                     ? 'Персонажи: навыки и характер'
-                    : 'Персонажи: изменено ${_choice.edits.length}',
+                    : 'Персонажи: изменено ${_choice.racingEdits}',
               ),
             ),
           ),

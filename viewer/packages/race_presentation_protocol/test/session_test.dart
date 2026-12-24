@@ -256,6 +256,8 @@ void main() {
         ('worldview', {'others': 'nice'}),
         ('worldview', 'kind'),
         ('traits', 'trait.proud'),
+        ('attributes', {'luck': 3}),
+        ('worldview', {'mood': 'kind'}),
       ]) {
         final h = jsonDecode(_hello()) as Map<String, Object?>;
         (((h['roster']! as Map<String, Object?>)['drivers']! as List<Object?>)
@@ -269,13 +271,20 @@ void main() {
         );
       }
       final h = jsonDecode(_hello()) as Map<String, Object?>;
-      (h['roster']! as Map<String, Object?>)['skills'] = [
-        {'skillId': 'x', 'roles': 'driver'},
-      ];
-      expect(
-        () => parseSessionMessage(h),
-        throwsA(isA<SessionProtocolException>()),
-      );
+      for (final roles in <Object?>[
+        'driver',
+        <String>[],
+        ['rider'],
+      ]) {
+        (h['roster']! as Map<String, Object?>)['skills'] = [
+          {'skillId': 'x', 'roles': roles},
+        ];
+        expect(
+          () => parseSessionMessage(h),
+          throwsA(isA<SessionProtocolException>()),
+          reason: '$roles',
+        );
+      }
     });
 
     test('a track section that is not an object is refused', () {
