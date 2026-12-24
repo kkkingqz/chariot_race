@@ -19,6 +19,11 @@ import 'prestart_panel.dart' show partDetails;
 /// before or during a race (the pre-start window shows them, ADR-0025) is the
 /// owner's open question; this is the one place to change for it.
 abstract final class CrewKnowledge {
+  /// Forces, fear and will to win, and the parts' condition. The race view
+  /// carries them for every crew in `--scope debug`; the card still shows
+  /// them for the player's crews only.
+  static bool knowsCondition({required bool own}) => own;
+
   /// The characters' values (worldview, characteristics, skills, traits)
   /// and the relationships inside the crew.
   static bool knowsCharacters({required bool own}) => own;
@@ -48,7 +53,11 @@ class CrewCard extends StatelessWidget {
     final own = names.isPlayer(crewId);
     final small = theme.textTheme.bodySmall!;
     final heading = small.copyWith(fontWeight: FontWeight.w600);
-    final debug = crew?.debug;
+    final knowsCondition = CrewKnowledge.knowsCondition(own: own);
+    final knowsCharacters = CrewKnowledge.knowsCharacters(own: own);
+    // Hidden values only where the player may know them, whatever the race
+    // view carries.
+    final debug = knowsCondition ? crew?.debug : null;
 
     Widget fact(String label, String value, {Key? key}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
@@ -76,7 +85,6 @@ class CrewCard extends StatelessWidget {
     final chariot = names.chariot(crewId);
     final driver = names.driverId(crewId);
     final horses = names.horseIds(crewId);
-    final knowsCharacters = CrewKnowledge.knowsCharacters(own: own);
 
     Widget character(String id, String role, {String? stamina}) {
       final values = knowsCharacters ? names.values?.call(id) : null;
@@ -213,12 +221,10 @@ class CrewCard extends StatelessWidget {
                         'Отметки',
                         crew.badges.map(GameTexts.badge).join(', '),
                       ),
-                    if (own) ...[
-                      if (share('driver.fear', scale: 100) case final v?)
-                        fact('Страх', v),
-                      if (share('driver.willToWin', scale: 100) case final v?)
-                        fact('Воля к победе', v),
-                    ],
+                    if (share('driver.fear', scale: 100) case final v?)
+                      fact('Страх', v),
+                    if (share('driver.willToWin', scale: 100) case final v?)
+                      fact('Воля к победе', v),
                     const SizedBox(height: 8),
                   ],
                   Text('Колесница', style: heading),
@@ -241,9 +247,25 @@ class CrewCard extends StatelessWidget {
                           key: Key('crew-card-part-$id'),
                         )
                       else
-                        fact(id, '')
-                  else
+                        fact(
+                          'Неизвестная деталь',
+                          [
+                            id,
+                            if (share(condition) case final v?) 'состояние $v',
+                          ].join(' · '),
+                        )
+                  else ...[
+                    // A ready chariot (no parts in the setup): its name, and
+                    // the condition of its parts where known.
                     Text(chariot ?? '–', style: theme.textTheme.bodyMedium),
+                    for (final (label, condition) in [
+                      ('Каркас', 'frameCondition'),
+                      ('Ходовая', 'runningGearCondition'),
+                      ('Сбруя', 'harnessCondition'),
+                    ])
+                      if (share(condition) case final v?)
+                        fact(label, 'состояние $v'),
+                  ],
                   const SizedBox(height: 8),
                   Text('Возница и лошади', style: heading),
                   if (driver != null)
@@ -267,11 +289,11 @@ class CrewCard extends StatelessWidget {
                         relationText(r),
                       ),
                   ],
-                  if (!knowsCharacters) ...[
+                  if (_hiddenNote(knowsCondition, knowsCharacters)
+                      case final note?) ...[
                     const SizedBox(height: 8),
                     Text(
-                      'Силы, состояние снаряжения и характер соперников '
-                      'скрыты.',
+                      note,
                       key: const Key('crew-card-hidden'),
                       style: small,
                     ),
@@ -284,4 +306,14 @@ class CrewCard extends StatelessWidget {
       ),
     );
   }
+
+  /// What the card leaves out for this crew, in one line; null when nothing.
+  static String? _hiddenNote(bool condition, bool characters) =>
+      switch ((condition, characters)) {
+        (true, true) => null,
+        (false, false) =>
+          'Силы, состояние снаряжения и характер соперников скрыты.',
+        (false, true) => 'Силы и состояние снаряжения соперников скрыты.',
+        (true, false) => 'Характер соперников скрыт.',
+      };
 }

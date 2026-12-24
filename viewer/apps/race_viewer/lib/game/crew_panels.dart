@@ -214,65 +214,71 @@ class ParticipantsPanel extends StatelessWidget {
                   : '+${(leader.progressMeters - crew.progressMeters).toStringAsFixed(0)} м · '
                         '${(crew.speedMps * 3.6).toStringAsFixed(0)} км/ч';
               final lap = crew.lap.clamp(1, names.laps);
-              return Material(
-                color: crew.crewId == open
-                    ? theme.colorScheme.secondaryContainer
-                    : player
-                    ? theme.colorScheme.primaryContainer.withValues(alpha: 0.6)
-                    : Colors.transparent,
-                child: InkWell(
-                  key: Key('participant-${crew.crewId}'),
-                  onTap: onOpen == null ? null : () => onOpen!(crew.crewId),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 26,
-                          child: Text(
-                            names
-                                    .positionOf(snapshot, crew.crewId)
-                                    ?.toString() ??
-                                '–',
-                            style: theme.textTheme.titleMedium,
+              return Semantics(
+                button: onOpen != null,
+                selected: crew.crewId == open,
+                child: Material(
+                  color: crew.crewId == open
+                      ? theme.colorScheme.secondaryContainer
+                      : player
+                      ? theme.colorScheme.primaryContainer.withValues(
+                          alpha: 0.6,
+                        )
+                      : Colors.transparent,
+                  child: InkWell(
+                    key: Key('participant-${crew.crewId}'),
+                    onTap: onOpen == null ? null : () => onOpen!(crew.crewId),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 26,
+                            child: Text(
+                              names
+                                      .positionOf(snapshot, crew.crewId)
+                                      ?.toString() ??
+                                  '–',
+                              style: theme.textTheme.titleMedium,
+                            ),
                           ),
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      names.crew(crew.crewId) +
-                                          (player ? ' (вы)' : ''),
-                                      overflow: TextOverflow.ellipsis,
-                                      style: player
-                                          ? theme.textTheme.bodyMedium!
-                                                .copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                )
-                                          : theme.textTheme.bodyMedium,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        names.crew(crew.crewId) +
+                                            (player ? ' (вы)' : ''),
+                                        overflow: TextOverflow.ellipsis,
+                                        style: player
+                                            ? theme.textTheme.bodyMedium!
+                                                  .copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  )
+                                            : theme.textTheme.bodyMedium,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  CrewIcons(crew, size: 14),
-                                ],
-                              ),
-                              Text(
-                                'круг $lap/${names.laps} · ${names.section(crew.sectionId)}',
-                                style: small,
-                              ),
-                              Text(progress, style: small),
-                            ],
+                                    const SizedBox(width: 4),
+                                    CrewIcons(crew, size: 14),
+                                  ],
+                                ),
+                                Text(
+                                  'круг $lap/${names.laps} · ${names.section(crew.sectionId)}',
+                                  style: small,
+                                ),
+                                Text(progress, style: small),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

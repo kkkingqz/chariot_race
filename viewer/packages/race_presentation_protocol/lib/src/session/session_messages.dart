@@ -107,8 +107,9 @@ final class SessionHello extends SessionMessage {
   final int schemaVersion;
   final int stepTicks;
 
-  /// Names and choices of the roster. In public scope (the default) that is
-  /// all the host sends: no attributes, traits or relationships.
+  /// The roster for choosing a race. Outside debug scope the host sends
+  /// names, choices, characters' values and relationships (H3, H4: the
+  /// pre-start window edits them), never anything of a race in progress.
   final RosterSummary roster;
 
   /// The host sent the whole roster ([RosterSummary.raw]); only with

@@ -11,10 +11,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:race_presentation_protocol/race_session.dart';
 import 'package:race_viewer/game/game_app.dart';
+import 'package:race_viewer/game/crew_card.dart';
+import 'package:race_viewer/game/crew_panels.dart';
 import 'package:race_viewer/game/quick_setup.dart';
 import 'package:race_viewer/painter/prepared_frame_painter.dart';
 import 'package:race_presentation_protocol/race_presentation_protocol.dart'
-    show SectionKind;
+    show CrewPresentation, PresentationSnapshot, SectionKind;
 
 import 'test_support.dart';
 
@@ -420,6 +422,28 @@ void main() {
       find.descendant(of: card, matching: find.text('Силы')),
       findsNWidgets(1 + own.horseIds.length),
     );
+    // The relationships inside the crew that are not 0 0 0.
+    final roster = session.roster!;
+    final members = [own.driverId, ...own.horseIds];
+    final pairs = [
+      for (final a in members)
+        for (final b in members)
+          if (a != b && !roster.relationOf(a, b).isNone) (a, b),
+    ];
+    expect(pairs, isNotEmpty, reason: 'the default relations give some');
+    expect(
+      find.descendant(of: card, matching: find.text('Отношения в экипаже')),
+      findsOneWidget,
+    );
+    for (final (a, b) in pairs) {
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text('${roster.nameOf(a)} → ${roster.nameOf(b)}'),
+        ),
+        findsOneWidget,
+      );
+    }
     expect(tester.takeException(), isNull);
 
     // Closed by its button, by Esc, and by pressing the same crew again.
@@ -434,7 +458,9 @@ void main() {
     expect(card, findsNothing);
     await tester.tap(find.byKey(Key('participant-${rival.crewId}')));
     await tester.pump();
-    Focus.of(tester.element(find.byKey(const Key('game-map')))).requestFocus();
+    // Esc closes it even while a control holds the focus.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(card, findsNothing, reason: 'Esc closes the card');
@@ -460,6 +486,79 @@ void main() {
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/game_light_crew_card.png'),
     );
+    await host.close();
+  });
+
+  testWidgets('a rival card hides forces and condition even when the race '
+      'view carries them (debug scope); a ready chariot shows its condition '
+      '(H6)', (tester) async {
+    final (host, session) = await open(tester);
+    await settle(tester);
+    final race = session.race!;
+    final begin = race.begin!;
+    final own = session.started!.playerCrews.first;
+    final rival = begin.crews.firstWhere((c) => c.crewId != own).crewId;
+    final shown = race.snapshots.last;
+    const debug = {
+      'driver.stamina': 0.5,
+      'horse1.stamina': 0.4,
+      'frameCondition': 0.9,
+      'runningGearCondition': 0.8,
+      'harnessCondition': 0.7,
+      'driver.fear': 40,
+      'driver.willToWin': 60,
+    };
+    final snapshot = PresentationSnapshot(
+      revision: shown.revision,
+      tick: shown.tick,
+      status: shown.status,
+      crews: [
+        for (final c in shown.crews)
+          CrewPresentation(
+            crewId: c.crewId,
+            lap: c.lap,
+            sectionId: c.sectionId,
+            progressMeters: c.progressMeters,
+            lateralMeters: c.lateralMeters,
+            speedMps: c.speedMps,
+            state: c.state,
+            badges: c.badges,
+            lane: c.lane,
+            debug: debug,
+          ),
+      ],
+    );
+    Future<void> show(String crewId, RaceNames names) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CrewCard(
+              snapshot: snapshot,
+              names: names,
+              crewId: crewId,
+              onClose: () {},
+            ),
+          ),
+        ),
+      );
+    }
+
+    final roster = session.roster!;
+    await show(rival, RaceNames(begin, roster, [own]));
+    expect(find.text('Силы'), findsNothing);
+    expect(find.text('Страх'), findsNothing);
+    expect(find.textContaining(RegExp(r'состояние \d')), findsNothing);
+    expect(find.byKey(const Key('crew-card-hidden')), findsOneWidget);
+    // The player's own ready chariot (no parts given): its condition shows.
+    await show(
+      own,
+      RaceNames(begin, roster, [own], chariots: {own: 'Старая колесница'}),
+    );
+    expect(find.text('Старая колесница'), findsOneWidget);
+    expect(find.text('Каркас'), findsOneWidget);
+    expect(find.text('состояние 90%'), findsOneWidget);
+    expect(find.text('Страх'), findsOneWidget);
+    expect(find.byKey(const Key('crew-card-hidden')), findsNothing);
     await host.close();
   });
 }

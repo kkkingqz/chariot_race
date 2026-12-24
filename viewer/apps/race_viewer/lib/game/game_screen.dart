@@ -615,6 +615,14 @@ class GameScreenState extends State<GameScreen>
       focusNode: _keys,
       autofocus: true,
       onKeyEvent: (node, event) {
+        // Esc closes the crew card wherever the focus is (H6).
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape &&
+            _cardCrew != null &&
+            !_choosing) {
+          setState(() => _cardCrew = null);
+          return KeyEventResult.handled;
+        }
         if (event is! KeyDownEvent || !node.hasPrimaryFocus || _choosing) {
           return KeyEventResult.ignored;
         }
@@ -629,8 +637,6 @@ class GameScreenState extends State<GameScreen>
           _choose(digit);
         } else if (key == LogicalKeyboardKey.keyF) {
           setState(() => _camera = null);
-        } else if (key == LogicalKeyboardKey.escape && _cardCrew != null) {
-          setState(() => _cardCrew = null);
         } else {
           return KeyEventResult.ignored;
         }
@@ -819,7 +825,7 @@ class GameScreenState extends State<GameScreen>
               bottom: 8,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: math.min(400, size.width - 60),
+                  maxWidth: math.max(0, math.min(400, size.width - 60)),
                 ),
                 child: Align(
                   alignment: Alignment.topLeft,
