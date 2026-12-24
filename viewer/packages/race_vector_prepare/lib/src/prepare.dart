@@ -7,14 +7,6 @@ import 'content.dart';
 import 'glyph_catalog.dart';
 import 'track_layout.dart';
 
-/// Prepare step (ADR-0005 p.5): resolves a snapshot against the race's
-/// immutable [VectorContent] into a self-contained [PreparedFrame].
-///
-/// Scene of the Arena style (viewer/design/symbols/SymbolSpec.md, "Порядок
-/// слоёв сцены"), bottom first: sand and infield, section marks, lane dashes,
-/// wall and kerb, spina with metae and lap counter, start/finish chequers,
-/// obstacles, crews, effects, badges, labels. Lengths in the spec are scene
-/// units; one lane is 16 units. The static layers are built once per race.
 /// The colour token of a section type on the map and in its legend (H5,
 /// ADR-0027).
 String sectionColorToken(SectionKind kind) => switch (kind) {
@@ -25,6 +17,14 @@ String sectionColorToken(SectionKind kind) => switch (kind) {
   SectionKind.narrow => 'section.narrow',
 };
 
+/// Prepare step (ADR-0005 p.5): resolves a snapshot against the race's
+/// immutable [VectorContent] into a self-contained [PreparedFrame].
+///
+/// Scene of the Arena style (viewer/design/symbols/SymbolSpec.md, "Порядок
+/// слоёв сцены"), bottom first: sand and infield, section marks, lane dashes,
+/// wall and kerb, spina with metae and lap counter, start/finish chequers,
+/// obstacles, crews, effects, badges, labels. Lengths in the spec are scene
+/// units; one lane is 16 units. The static layers are built once per race.
 final class RacePreparer {
   RacePreparer(this.begin, this.content)
     : layout = SchematicTrackLayout(begin.track),
@@ -201,9 +201,11 @@ final class RacePreparer {
       if (section.kind == SectionKind.straight) continue;
       ops.add(
         PreparedPath(
+          // A few centimetres past each end, so two coloured sections meet
+          // without a sand seam between their antialiased edges.
           _bandSlice(
-            starts[i],
-            starts[i] + section.lengthMeters,
+            starts[i] - 0.05,
+            starts[i] + section.lengthMeters + 0.05,
             _bandInner,
             _bandOuter,
           ),

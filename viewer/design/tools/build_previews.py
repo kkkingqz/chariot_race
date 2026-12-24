@@ -245,11 +245,14 @@ def scene(theme, T):
     s = f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}"><rect width="{W}" height="{H}" fill="{T["arena.canvas"]}"/>'
     s += f'<path d="{track_d(ROUT)}" fill="{T["arena.sand"]}"/>'
     s += f'<path d="{track_d(RIN)}" fill="{T["arena.infield"]}"/>'
-    # неровно: верхняя прямая, x 300..380
+    # неровно: верхняя прямая, x 300..380, в цвете участка (H5, ADR-0027)
+    s += f'<path d="M300 {CY-ROUT}H380V{CY-RIN}H300Z" fill="{T["section.rough"]}"/>'
+    # узко: нижняя прямая около x 420..482, в цвете участка
+    s += f'<path d="M420 {CY+RIN}H482V{CY+ROUT}H420Z" fill="{T["section.narrow"]}"/>'
     s += f'<clipPath id="rough-{theme}"><path d="M300 {CY-ROUT}H380V{CY-RIN}H300Z"/></clipPath><g clip-path="url(#rough-{theme})">'
     for k in range(-12, 30):
         x = 300 + k * 6
-        s += f'<path d="M{x} {CY-RIN}L{x+64} {CY-ROUT}" stroke="{T["arena.sand.hatch"]}" stroke-width="1.6"/>'
+        s += f'<path d="M{x} {CY-RIN}L{x+64} {CY-ROUT}" stroke="{T["section.rough.hatch"]}" stroke-width="1.6"/>'
     s += '</g>'
     # узко: нижняя прямая около x 440: клинья от бортов
     for k in range(1, NL):

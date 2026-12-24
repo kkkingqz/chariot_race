@@ -607,6 +607,19 @@ void main() {
       expect(legend, findsOneWidget);
       expect(find.byKey(const Key('legend-straight')), findsOneWidget);
       expect(find.byKey(const Key('legend-turn')), findsOneWidget);
+      // Only the types this track has.
+      final legendKinds = tester
+          .widgetList<SectionLegend>(find.byType(SectionLegend))
+          .single
+          .kinds
+          .toSet();
+      for (final kind in SectionKind.values) {
+        expect(
+          find.byKey(Key('legend-${kind.name}')),
+          legendKinds.contains(kind) ? findsOneWidget : findsNothing,
+          reason: kind.name,
+        );
+      }
       final swatch = tester.widget<SectionSwatch>(
         find.byKey(const Key('section-0-swatch')),
       );

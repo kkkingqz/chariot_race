@@ -8,6 +8,7 @@ import 'package:race_presentation_protocol/race_presentation_protocol.dart';
 import 'package:race_vector_prepare/race_vector_prepare.dart';
 
 import 'debug/debug_panel.dart';
+import 'game/section_legend.dart';
 import 'painter/prepared_frame_painter.dart';
 import 'painter/view_camera.dart';
 import 'player/player_controller.dart';
@@ -342,6 +343,16 @@ class _ViewerScreenState extends State<ViewerScreen>
               : Stack(
                   children: [
                     Positioned.fill(child: _viewer(player)),
+                    // H5 (ADR-0027): what the section colours mean.
+                    Positioned(
+                      left: 6,
+                      bottom: 6,
+                      right: 6,
+                      child: MapLegend(
+                        kinds: player.begin.track.sections.map((s) => s.kind),
+                        theme: _content.theme,
+                      ),
+                    ),
                     if (_showDebug && _debugScope)
                       Positioned(
                         top: 8,

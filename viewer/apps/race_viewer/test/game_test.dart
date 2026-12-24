@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:race_presentation_protocol/race_session.dart';
 import 'package:race_viewer/game/game_app.dart';
 import 'package:race_viewer/game/quick_setup.dart';
+import 'package:race_viewer/painter/prepared_frame_painter.dart';
 import 'package:race_presentation_protocol/race_presentation_protocol.dart'
     show SectionKind;
 
@@ -328,6 +329,39 @@ void main() {
     await tester.tap(find.byKey(const Key('game-step')));
     await settle(tester);
     expect(tester.takeException(), isNull);
+    // H5: the legend stays inside the map, clear of the fit button, and
+    // fits in the dark theme too.
+    final map = tester.getRect(find.byKey(const Key('game-map')));
+    final legend = tester.getRect(find.byKey(const Key('section-legend')));
+    final fit = tester.getRect(find.byIcon(Icons.fit_screen));
+    expect(
+      map.contains(legend.topLeft) && map.contains(legend.bottomRight),
+      isTrue,
+      reason: '$legend in $map',
+    );
+    expect(legend.overlaps(fit), isFalse);
+    await tester.tap(find.byIcon(Icons.dark_mode));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('section-legend')), findsOneWidget);
+    await host.close();
+  });
+
+  testWidgets('the map pans under its legend (H5)', (tester) async {
+    final (host, _) = await open(tester);
+    await settle(tester);
+    final legend = find.byKey(const Key('section-legend'));
+    final before = tester.widget<CustomPaint>(
+      find.byKey(const Key('game-map')),
+    );
+    await tester.dragFrom(tester.getCenter(legend), const Offset(40, -30));
+    await settle(tester);
+    final after = tester.widget<CustomPaint>(find.byKey(const Key('game-map')));
+    expect(
+      (after.painter! as PreparedFramePainter).camera,
+      isNot(same((before.painter! as PreparedFramePainter).camera)),
+      reason: 'a drag over the legend moves the map',
+    );
     await host.close();
   });
 }

@@ -311,4 +311,123 @@ void main() {
       expect(colours, hasLength(SectionKind.values.length));
     }
   });
+
+  test('section colours stay apart, also for colour-blind eyes (H5)', () {
+    // CIE76 ΔE between the colours as seen, and as seen with deuteranopia
+    // and protanopia (Machado 2009, severity 1): at least 10 for every pair.
+    double lin(int c) {
+      final v = c / 255;
+      return v <= 0.04045
+          ? v / 12.92
+          : math.pow((v + 0.055) / 1.055, 2.4) * 1.0;
+    }
+
+    double gamma(double c) {
+      c = c.clamp(0.0, 1.0);
+      return 255 *
+          (c <= 0.0031308 ? 12.92 * c : 1.055 * math.pow(c, 1 / 2.4) - 0.055);
+    }
+
+    List<double> rgb(int argb) => [
+      ((argb >> 16) & 0xFF).toDouble(),
+      ((argb >> 8) & 0xFF).toDouble(),
+      (argb & 0xFF).toDouble(),
+    ];
+    List<double> seen(List<double> c, List<List<double>>? m) {
+      if (m == null) return c;
+      final l = [for (final v in c) lin(v.round())];
+      return [
+        for (final row in m)
+          gamma(row[0] * l[0] + row[1] * l[1] + row[2] * l[2]),
+      ];
+    }
+
+    List<double> lab(List<double> c) {
+      final l = [for (final v in c) lin(v.round())];
+      final x = (0.4124 * l[0] + 0.3576 * l[1] + 0.1805 * l[2]) / 0.95047;
+      final y = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+      final z = (0.0193 * l[0] + 0.1192 * l[1] + 0.9505 * l[2]) / 1.08883;
+      double f(double t) =>
+          t > 0.008856 ? math.pow(t, 1 / 3) * 1.0 : 7.787 * t + 16 / 116;
+      return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+    }
+
+    const deutan = [
+      [0.367322, 0.860646, -0.227968],
+      [0.280085, 0.672501, 0.047413],
+      [-0.011820, 0.042940, 0.968881],
+    ];
+    const protan = [
+      [0.152286, 1.052583, -0.204868],
+      [0.114503, 0.786281, 0.099216],
+      [-0.003882, -0.048116, 1.051998],
+    ];
+    for (final (name, tokens) in [
+      ('light', ArenaTokens.light),
+      ('dark', ArenaTokens.dark),
+    ]) {
+      final kinds = SectionKind.values;
+      for (var a = 0; a < kinds.length; a++) {
+        for (var b = a + 1; b < kinds.length; b++) {
+          for (final m in [null, deutan, protan]) {
+            final la = lab(seen(rgb(tokens[sectionColorToken(kinds[a])]!), m));
+            final lb = lab(seen(rgb(tokens[sectionColorToken(kinds[b])]!), m));
+            final de = math.sqrt(
+              math.pow(la[0] - lb[0], 2) +
+                  math.pow(la[1] - lb[1], 2) +
+                  math.pow(la[2] - lb[2], 2),
+            );
+            expect(
+              de,
+              greaterThan(10),
+              reason: '$name ${kinds[a].name}/${kinds[b].name} $m',
+            );
+          }
+        }
+      }
+    }
+  });
+
+  test('a narrow section is coloured under its closed lanes; a straight is '
+      'not coloured (H5)', () {
+    final content = const VectorContent();
+    final theme = content.theme;
+    final begin = surfaces();
+    final narrow = PresentationBegin(
+      raceId: 'r',
+      scope: Scope.public,
+      tickDurationUs: 100000,
+      track: TrackDefinition(
+        trackId: 't',
+        laps: 1,
+        laneCount: 4,
+        sections: [
+          const TrackSection(
+            sectionId: 'home',
+            kind: SectionKind.straight,
+            lengthMeters: 80,
+            laneCount: 4,
+          ),
+          const TrackSection(
+            sectionId: 'gate',
+            kind: SectionKind.narrow,
+            lengthMeters: 40,
+            laneCount: 2,
+          ),
+          ...begin.track.sections.skip(2),
+        ],
+      ),
+      crews: begin.crews,
+    );
+    final ops = RacePreparer(
+      narrow,
+      content,
+    ).staticOps.whereType<PreparedPath>().toList();
+    final fill = ops.indexWhere((p) => p.fill == theme['section.narrow']);
+    final closed = ops.indexWhere((p) => p.fill == theme['arena.sand.hatch']);
+    expect(fill, isNonNegative);
+    expect(closed, greaterThan(fill), reason: 'closed lanes on top');
+    // Only the band itself is sand: no slice over the straight.
+    expect(ops.where((p) => p.fill == theme['arena.sand']), hasLength(1));
+  });
 }

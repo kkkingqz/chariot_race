@@ -352,17 +352,18 @@ class _PreStartPanelState extends State<PreStartPanel> {
   String _trackSummary(TrackDraft track) =>
       '${_lanes(track.laneCount)} · ${track.sections.length} уч. · круг ${track.lapLength.round()} м';
 
-  static String kindName(DraftKind kind) => switch (kind) {
-    DraftKind.straight => 'Прямая',
-    DraftKind.turn => 'Поворот',
-    DraftKind.rough => 'Неровный',
-    DraftKind.obstacle => 'Препятствие',
-    DraftKind.narrow => 'Сужение',
-  };
+  /// The type's name, the same as in the legend.
+  static String kindName(DraftKind kind) =>
+      SectionColors.name(sectionKind(kind));
 
   /// The race's section kind of a section being built (same names).
-  static SectionKind sectionKind(DraftKind kind) =>
-      SectionKind.values.byName(kind.name);
+  static SectionKind sectionKind(DraftKind kind) => switch (kind) {
+    DraftKind.straight => SectionKind.straight,
+    DraftKind.turn => SectionKind.turn,
+    DraftKind.rough => SectionKind.rough,
+    DraftKind.obstacle => SectionKind.obstacle,
+    DraftKind.narrow => SectionKind.narrow,
+  };
 
   static IconData kindIcon(DraftKind kind) => switch (kind) {
     DraftKind.straight => Icons.straight,
@@ -595,7 +596,7 @@ class _PreStartPanelState extends State<PreStartPanel> {
             ),
             const SizedBox(width: 6),
             SizedBox(
-              width: 130,
+              width: 172,
               child: fixed
                   ? Text(
                       kindName(section.kind),

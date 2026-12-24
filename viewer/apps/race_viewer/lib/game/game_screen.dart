@@ -769,23 +769,9 @@ class GameScreenState extends State<GameScreen>
             left: 6,
             bottom: 6,
             right: 60,
-            child: Align(
-              alignment: Alignment.bottomLeft,
-              child: Card(
-                margin: EdgeInsets.zero,
-                color: Theme.of(context).colorScheme.surface
-                    .withValues(alpha: 0.85),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
-                  ),
-                  child: SectionLegend(
-                    kinds: player.begin.track.sections.map((s) => s.kind),
-                    theme: _content.theme,
-                  ),
-                ),
-              ),
+            child: MapLegend(
+              kinds: player.begin.track.sections.map((s) => s.kind),
+              theme: _content.theme,
             ),
           ),
           Positioned(
