@@ -1,5 +1,5 @@
 # ADR 0018 — Section surfaces: rough ground and fixed obstacles
-Status: accepted-for-prototype
+Status: accepted-for-prototype; partly superseded by [ADR-0027](0027-section-colours-and-legend.md) (each section type also has its own colour, with a legend)
 Date: 2026-12-22
 
 ## Context and evidence

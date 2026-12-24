@@ -1,12 +1,15 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:race_presentation_protocol/race_presentation_protocol.dart'
+    show SectionKind;
 import 'package:race_presentation_protocol/race_session.dart';
 
 import 'package:race_vector_prepare/race_vector_prepare.dart';
 
 import 'characters_panel.dart';
 import 'race_choice.dart';
+import 'section_legend.dart';
 import 'track_draft.dart';
 import 'track_preview.dart';
 
@@ -357,6 +360,10 @@ class _PreStartPanelState extends State<PreStartPanel> {
     DraftKind.narrow => 'Сужение',
   };
 
+  /// The race's section kind of a section being built (same names).
+  static SectionKind sectionKind(DraftKind kind) =>
+      SectionKind.values.byName(kind.name);
+
   static IconData kindIcon(DraftKind kind) => switch (kind) {
     DraftKind.straight => Icons.straight,
     DraftKind.turn => Icons.u_turn_left,
@@ -381,6 +388,13 @@ class _PreStartPanelState extends State<PreStartPanel> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: TrackPreview(track: track, content: widget.content),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+          child: SectionLegend(
+            kinds: track.sections.map((s) => sectionKind(s.kind)),
+            theme: widget.content.theme,
           ),
         ),
         Padding(
@@ -572,7 +586,13 @@ class _PreStartPanelState extends State<PreStartPanel> {
               width: 26,
               child: Text('${index + 1}', style: theme.textTheme.titleSmall),
             ),
-            Icon(kindIcon(section.kind), size: 20),
+            SectionSwatch(
+              key: Key('section-$index-swatch'),
+              kind: sectionKind(section.kind),
+              theme: widget.content.theme,
+              size: 26,
+              child: Icon(kindIcon(section.kind), size: 18),
+            ),
             const SizedBox(width: 6),
             SizedBox(
               width: 130,

@@ -16,6 +16,7 @@ import 'game_texts.dart';
 import 'prestart_panel.dart';
 import 'quick_setup.dart';
 import 'race_choice.dart';
+import 'section_legend.dart';
 
 /// Chooses the setup of the next race from the roster; null: none possible.
 typedef ChooseSetup = Map<String, Object?>? Function(
@@ -758,6 +759,30 @@ class GameScreenState extends State<GameScreen>
                     key: const Key('game-map'),
                     size: size,
                     painter: PreparedFramePainter(frame, camera),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // H5: what the map's section colours mean; no labels on the map.
+          Positioned(
+            left: 6,
+            bottom: 6,
+            right: 60,
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: Card(
+                margin: EdgeInsets.zero,
+                color: Theme.of(context).colorScheme.surface
+                    .withValues(alpha: 0.85),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 5,
+                  ),
+                  child: SectionLegend(
+                    kinds: player.begin.track.sections.map((s) => s.kind),
+                    theme: _content.theme,
                   ),
                 ),
               ),

@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:race_presentation_protocol/race_session.dart';
 import 'package:race_viewer/game/game_app.dart';
 import 'package:race_viewer/game/quick_setup.dart';
+import 'package:race_presentation_protocol/race_presentation_protocol.dart'
+    show SectionKind;
 
 import 'test_support.dart';
 
@@ -102,6 +104,17 @@ void main() {
     expect(session.status, GameStatus.ready);
     expect(find.byKey(const Key('participants')), findsOneWidget);
     expect(find.byKey(const Key('game-map')), findsOneWidget);
+    // H5: the map's legend names the race's section types, no more.
+    final kinds = {
+      for (final s in session.race!.begin!.track.sections) s.kind.name,
+    };
+    for (final kind in SectionKind.values) {
+      expect(
+        find.byKey(Key('legend-${kind.name}')),
+        kinds.contains(kind.name) ? findsOneWidget : findsNothing,
+        reason: kind.name,
+      );
+    }
     expect(find.byKey(const Key('own-crew')), findsOneWidget);
     expect(find.byKey(const Key('game-log')), findsOneWidget);
     expect(find.byKey(const Key('game-step')), findsOneWidget);

@@ -13,6 +13,9 @@ import 'package:race_viewer/game/game_app.dart';
 import 'package:race_viewer/game/prestart_panel.dart';
 import 'package:race_viewer/game/quick_setup.dart';
 import 'package:race_viewer/game/race_choice.dart';
+import 'package:race_viewer/game/section_legend.dart';
+import 'package:race_presentation_protocol/race_presentation_protocol.dart'
+    show SectionKind;
 
 import 'game_test.dart' show FakeHost;
 import 'test_support.dart';
@@ -598,6 +601,16 @@ void main() {
       );
       final first = find.byKey(const Key('section-0'));
       expect(first, findsOneWidget);
+      // H5: a legend under the picture names the track's section types,
+      // each once, in the map's colours; each section row shows its colour.
+      final legend = find.byKey(const Key('section-legend'));
+      expect(legend, findsOneWidget);
+      expect(find.byKey(const Key('legend-straight')), findsOneWidget);
+      expect(find.byKey(const Key('legend-turn')), findsOneWidget);
+      final swatch = tester.widget<SectionSwatch>(
+        find.byKey(const Key('section-0-swatch')),
+      );
+      expect(swatch.kind, SectionKind.straight);
       // The first section stays a straight: no kind list, no remove.
       expect(
         find.descendant(

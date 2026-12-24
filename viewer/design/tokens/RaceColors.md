@@ -36,7 +36,13 @@ updated: 2026-12-20
 | `arena.canvas` | `#FFFFFF` | Фон за пределами арены |
 | `arena.sand` | `#EFE6D2` | Дорожка |
 | `arena.sand.line` | `#C9B99A` | Пунктир между полосами, рамка участков |
-| `arena.sand.hatch` | `#C9B99A` | Штриховка участка «неровно» |
+| `arena.sand.hatch` | `#C9B99A` | Закрытые дорожки сужения |
+| `section.straight` | `#EFE6D2` | Участок «прямая» (= arena.sand) |
+| `section.turn` | `#DCE5EC` | Участок «поворот» |
+| `section.rough` | `#E3C9A4` | Участок «неровно» |
+| `section.rough.hatch` | `#A8865A` | Штриховка неровного участка |
+| `section.obstacle` | `#F4CDC4` | Участок с препятствием |
+| `section.narrow` | `#E3D7EC` | Участок «сужение» |
 | `arena.infield` | `#E4EDE0` | Поле внутри дорожки |
 | `arena.wall` | `#8C857A` | Внешний борт |
 | `arena.kerb` | `#8C857A` | Внутренний бортик |
@@ -97,7 +103,13 @@ updated: 2026-12-20
 | `arena.canvas` | `#1B1D22` | Фон за пределами арены |
 | `arena.sand` | `#3A3427` | Дорожка |
 | `arena.sand.line` | `#6B604A` | Пунктир между полосами, рамка участков |
-| `arena.sand.hatch` | `#6B604A` | Штриховка участка «неровно» |
+| `arena.sand.hatch` | `#6B604A` | Закрытые дорожки сужения |
+| `section.straight` | `#3A3427` | Участок «прямая» (= arena.sand) |
+| `section.turn` | `#2C3640` | Участок «поворот» |
+| `section.rough` | `#4D3B24` | Участок «неровно» |
+| `section.rough.hatch` | `#8A6E48` | Штриховка неровного участка |
+| `section.obstacle` | `#4E2C2A` | Участок с препятствием |
+| `section.narrow` | `#3A3145` | Участок «сужение» |
 | `arena.infield` | `#1F2A22` | Поле внутри дорожки |
 | `arena.wall` | `#8C857A` | Внешний борт |
 | `arena.kerb` | `#8C857A` | Внутренний бортик |

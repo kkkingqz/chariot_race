@@ -276,12 +276,39 @@ void main() {
           .whereType<PreparedPath>()
           .where(
             (p) =>
-                p.fill == null && p.stroke?.color == theme['arena.sand.hatch'],
+                p.fill == null &&
+                p.stroke?.color == theme['section.rough.hatch'],
           )
           .length;
     }
 
     expect(hatches(1.0), greaterThan(hatches(0.5)));
     expect(hatches(0.5), greaterThan(hatches(0.25)));
+  });
+
+  test('each section type has its own colour; a straight keeps the sand '
+      '(H5)', () {
+    final content = const VectorContent();
+    final theme = content.theme;
+    final ops = RacePreparer(
+      surfaces(),
+      content,
+    ).staticOps.whereType<PreparedPath>().toList();
+    int filled(String token) => ops.where((p) => p.fill == theme[token]).length;
+    for (final kind in SectionKind.values) {
+      final token = sectionColorToken(kind);
+      expect(theme[token], isNotNull, reason: token);
+    }
+    // The test track: rough, obstacle, two turns and straights.
+    expect(filled('section.rough'), 1);
+    expect(filled('section.obstacle'), 1);
+    expect(filled('section.turn'), greaterThanOrEqualTo(1));
+    // Five different colours in each theme, so the legend tells them apart.
+    for (final tokens in [ArenaTokens.light, ArenaTokens.dark]) {
+      final colours = {
+        for (final kind in SectionKind.values) tokens[sectionColorToken(kind)],
+      };
+      expect(colours, hasLength(SectionKind.values.length));
+    }
   });
 }

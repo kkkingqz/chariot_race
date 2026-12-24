@@ -15,6 +15,16 @@ import 'track_layout.dart';
 /// wall and kerb, spina with metae and lap counter, start/finish chequers,
 /// obstacles, crews, effects, badges, labels. Lengths in the spec are scene
 /// units; one lane is 16 units. The static layers are built once per race.
+/// The colour token of a section type on the map and in its legend (H5,
+/// ADR-0027).
+String sectionColorToken(SectionKind kind) => switch (kind) {
+  SectionKind.straight => 'section.straight',
+  SectionKind.turn => 'section.turn',
+  SectionKind.rough => 'section.rough',
+  SectionKind.obstacle => 'section.obstacle',
+  SectionKind.narrow => 'section.narrow',
+};
+
 final class RacePreparer {
   RacePreparer(this.begin, this.content)
     : layout = SchematicTrackLayout(begin.track),
@@ -135,6 +145,29 @@ final class RacePreparer {
     );
   }
 
+  /// The band between offsets [from] and [to] along the track from [start]
+  /// to [end] metres, as a closed path.
+  List<PathCommand> _bandSlice(
+    double start,
+    double end,
+    double from,
+    double to,
+  ) {
+    final steps = math.max(2, ((end - start) / 2).ceil());
+    final edge = [
+      for (var k = 0; k <= steps; k++)
+        layout.poseAt(start + (end - start) * k / steps, from).position,
+    ];
+    final wall = [
+      for (var k = steps; k >= 0; k--)
+        layout.poseAt(start + (end - start) * k / steps, to).position,
+    ];
+    return [
+      ..._polyline([...edge, ...wall]),
+      const ClosePath(),
+    ];
+  }
+
   List<PreparedOp> _buildStatic() {
     final ops = <PreparedOp>[];
     final inner = layout.loop(_bandInner);
@@ -159,8 +192,27 @@ final class RacePreparer {
     ops.add(PreparedPath(_polygon(outer), fill: _theme['arena.sand']));
     ops.add(PreparedPath(_polygon(inner), fill: _theme['arena.infield']));
 
-    // 3. Section marks.
+    // 2b. Each section's own colour over the band (H5, ADR-0027; owner
+    // 2026-12-24: own colour per section type plus a legend, no labels on
+    // the map). A straight keeps the sand.
     final starts = layout.sectionStarts;
+    for (var i = 0; i < begin.track.sections.length; i++) {
+      final section = begin.track.sections[i];
+      if (section.kind == SectionKind.straight) continue;
+      ops.add(
+        PreparedPath(
+          _bandSlice(
+            starts[i],
+            starts[i] + section.lengthMeters,
+            _bandInner,
+            _bandOuter,
+          ),
+          fill: _theme[sectionColorToken(section.kind)],
+        ),
+      );
+    }
+
+    // 3. Section marks.
     for (var i = 0; i < begin.track.sections.length; i++) {
       final section = begin.track.sections[i];
       final start = starts[i];
@@ -178,7 +230,7 @@ final class RacePreparer {
             ops.add(
               PreparedPath(
                 _across(s),
-                stroke: Stroke(_theme['arena.sand.hatch'], 1.6 * _u),
+                stroke: Stroke(_theme['section.rough.hatch'], 1.6 * _u),
               ),
             );
           }
@@ -206,21 +258,16 @@ final class RacePreparer {
       final section = begin.track.sections[i];
       if (section.laneCount >= _maxLanes) continue;
       final from = _bandInner + section.laneCount * _laneWidth;
-      final start = starts[i], end = starts[i] + section.lengthMeters;
-      final steps = math.max(2, (section.lengthMeters / 2).ceil());
-      final edge = [
-        for (var k = 0; k <= steps; k++)
-          layout.poseAt(start + (end - start) * k / steps, from).position,
-      ];
-      final wall = [
-        for (var k = steps; k >= 0; k--)
-          layout.poseAt(start + (end - start) * k / steps, _bandOuter).position,
-      ];
       ops.add(
-        PreparedPath([
-          ..._polyline([...edge, ...wall]),
-          const ClosePath(),
-        ], fill: _theme['arena.sand.hatch']),
+        PreparedPath(
+          _bandSlice(
+            starts[i],
+            starts[i] + section.lengthMeters,
+            from,
+            _bandOuter,
+          ),
+          fill: _theme['arena.sand.hatch'],
+        ),
       );
     }
 

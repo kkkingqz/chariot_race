@@ -411,6 +411,7 @@
     "chariotPartsDecision": "docs/architecture/adr/0024-chariots-from-parts.md",
     "characterModelDecision": "docs/architecture/adr/0025-character-model-and-editor.md",
     "relationsFileDecision": "docs/architecture/adr/0026-relations-file.md",
+    "sectionColoursDecision": "docs/architecture/adr/0027-section-colours-and-legend.md",
     "harmDecision": "docs/architecture/adr/0014-aggression-failures-injuries.md",
     "decisionDecision": "docs/architecture/adr/0013-decisions-and-commands.md",
     "laneModelDecision": "docs/architecture/adr/0007-lane-model.md",
