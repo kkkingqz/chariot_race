@@ -117,6 +117,15 @@ RaceInput entityProbe(const Roster& roster) {
     return in;
 }
 
+// The race's own track rules, on a one-crew probe race; fields start at `field`.
+void trackIssues(const Roster& roster, const race::TrackDefinition& track, const std::string& field,
+                 std::vector<RosterIssue>& issues) {
+    for (const auto& issue : race::validateInput(probeInput(roster, track)).issues) {
+        if (issue.field.rfind("track", 0) != 0) continue;
+        issues.push_back({RosterIssueCode::invalidTrack, field + issue.field.substr(5), issue.message});
+    }
+}
+
 } // namespace
 
 std::vector<RosterIssue> validateRoster(const Roster& roster) {
@@ -206,11 +215,7 @@ std::vector<RosterIssue> validateRoster(const Roster& roster) {
         if (t.track.trackId.empty()) add(RosterIssueCode::missingId, field + ".trackId", "stable ID must be nonempty");
         else if (!tracks.insert(t.track.trackId).second)
             add(RosterIssueCode::duplicateId, field + ".trackId", "track ID is already used");
-        // The race's own track rules, on a one-crew probe race.
-        for (const auto& issue : race::validateInput(probeInput(roster, t.track)).issues) {
-            if (issue.field.rfind("track", 0) != 0) continue;
-            add(RosterIssueCode::invalidTrack, field + issue.field.substr(5), issue.message);
-        }
+        trackIssues(roster, t.track, field, issues);
     }
     if (roster.tracks.empty()) add(RosterIssueCode::invalidTrack, "tracks", "a roster needs at least one track");
 
@@ -271,8 +276,21 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
         add(RosterIssueCode::unsupportedSchema, "roster.schemaVersion", "supported roster schema version is 1");
     const auto* type = findBy(roster.raceTypes, setup.raceTypeId, [](const RaceType& r) -> const StableId& { return r.raceTypeId; });
     if (!type) add(RosterIssueCode::unknownRaceType, "raceTypeId", "no such race type in the roster");
-    const auto* track = findBy(roster.tracks, setup.trackId, [](const RosterTrack& t) -> const StableId& { return t.track.trackId; });
-    if (!track) add(RosterIssueCode::unknownTrack, "trackId", "no such track in the roster");
+    const RosterTrack* track = nullptr;
+    if (setup.track) {
+        if (!setup.trackId.empty())
+            add(RosterIssueCode::invalidSetup, "trackId", "give either trackId or track, not both");
+        else if (setup.track->track.trackId.empty())
+            add(RosterIssueCode::missingId, "track.trackId", "stable ID must be nonempty");
+        else {
+            const auto before = result.issues.size();
+            trackIssues(roster, setup.track->track, "track", result.issues);
+            if (result.issues.size() == before) track = &*setup.track;
+        }
+    } else {
+        track = findBy(roster.tracks, setup.trackId, [](const RosterTrack& t) -> const StableId& { return t.track.trackId; });
+        if (!track) add(RosterIssueCode::unknownTrack, "trackId", "no such track in the roster");
+    }
     if (setup.crews.empty()) add(RosterIssueCode::invalidSetup, "crews", "a race needs at least one crew");
     if (type && type->maxCrews > 0 && setup.crews.size() > type->maxCrews)
         add(RosterIssueCode::tooManyCrews, "crews", "the race type allows at most " + std::to_string(type->maxCrews) + " crews");

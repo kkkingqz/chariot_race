@@ -266,7 +266,10 @@ class GameScreenState extends State<GameScreen>
       }
     }
     _pendingChariots = chariots;
+    final ownTrack = setup['track'];
     _pendingTitle = [
+      if (ownTrack is Map<String, Object?> && ownTrack['name'] is String)
+        ownTrack['name']! as String,
       for (final t in roster.tracks)
         if (t.trackId == setup['trackId']) t.name,
       for (final r in roster.raceTypes)
@@ -636,6 +639,7 @@ class GameScreenState extends State<GameScreen>
                     ),
                 problem: _startProblem,
                 blocked: _startBlocked,
+                content: _content,
                 onChanged: (choice) => _draft = choice,
                 onStart: _startChoice,
               )

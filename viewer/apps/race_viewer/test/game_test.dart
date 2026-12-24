@@ -96,6 +96,7 @@ void main() {
   testWidgets('starts the quick race and shows the four parts', (tester) async {
     final (host, session) = await open(tester);
     await settle(tester);
+    expect(session.error, isNull);
     expect(host.unexpected, isEmpty);
     expect(host.sent.first['cmd'], 'start');
     expect(session.status, GameStatus.ready);

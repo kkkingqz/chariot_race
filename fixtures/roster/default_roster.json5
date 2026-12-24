@@ -646,7 +646,7 @@
         {
           "sectionId": "straight.home",
           "kind": "straight",
-          "lengthMeters": 120.0,
+          "lengthMeters": 60.0,
           "laneCount": 4
         },
         {
@@ -687,6 +687,12 @@
           "laneCount": 4,
           "innerRadiusMeters": 30.0,
           "laneSpacingMeters": 1.5
+        },
+        {
+          "sectionId": "straight.finish",
+          "kind": "straight",
+          "lengthMeters": 60.0,
+          "laneCount": 4
         }
       ]
     },
@@ -699,7 +705,7 @@
         {
           "sectionId": "straight.home",
           "kind": "straight",
-          "lengthMeters": 80.0,
+          "lengthMeters": 40.0,
           "laneCount": 4
         },
         {
@@ -729,6 +735,12 @@
           "laneCount": 4,
           "innerRadiusMeters": 20.0,
           "laneSpacingMeters": 1.5
+        },
+        {
+          "sectionId": "straight.finish",
+          "kind": "straight",
+          "lengthMeters": 40.0,
+          "laneCount": 4
         }
       ]
     }

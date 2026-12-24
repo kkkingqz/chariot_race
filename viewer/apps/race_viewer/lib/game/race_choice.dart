@@ -1,5 +1,7 @@
 import 'package:race_presentation_protocol/race_session.dart';
 
+import 'track_draft.dart';
+
 /// One crew of the race being chosen.
 final class CrewChoice {
   CrewChoice({
@@ -36,20 +38,28 @@ final class CrewChoice {
 final class RaceChoice {
   RaceChoice._(this.roster);
 
-  /// Bigas if the roster has them, the first track, as many crews as the
-  /// race type allows (at most six) in roster order, the player driving the
-  /// first. The same race as [quickSetup] with the same seed.
-  factory RaceChoice.initial(RosterSummary roster, {int seed = 1}) {
+  /// Bigas if the roster has them, a random track from [seed] (H1; with
+  /// [randomTrack] false the roster's first track, as [quickSetup] uses), as
+  /// many crews as the race type allows (at most six) in roster order, the
+  /// player driving the first.
+  factory RaceChoice.initial(
+    RosterSummary roster, {
+    int seed = 1,
+    bool randomTrack = true,
+  }) {
     final choice = RaceChoice._(roster)..seed = seed;
-    if (roster.raceTypes.isEmpty || roster.tracks.isEmpty) return choice;
-    choice
-      ..raceTypeId = roster.raceTypes
-          .firstWhere(
-            (r) => r.category == 2,
-            orElse: () => roster.raceTypes.first,
-          )
-          .raceTypeId
-      ..trackId = roster.tracks.first.trackId;
+    if (roster.raceTypes.isEmpty) return choice;
+    choice.raceTypeId = roster.raceTypes
+        .firstWhere(
+          (r) => r.category == 2,
+          orElse: () => roster.raceTypes.first,
+        )
+        .raceTypeId;
+    if (randomTrack) {
+      choice.track = TrackDraft.random(seed);
+    } else if (roster.tracks.isNotEmpty) {
+      choice.setTrack(roster.tracks.first.trackId);
+    }
     final per = choice.horsesPerCrew;
     final count = [
       roster.drivers.length,
@@ -81,7 +91,10 @@ final class RaceChoice {
 
   final RosterSummary roster;
   String? raceTypeId;
-  String? trackId;
+
+  /// The track being built: a roster track (unchanged or edited) or a random
+  /// one (H1, ADR-0023).
+  TrackDraft? track;
 
   /// Laps set in the window; null: the race type's, else the track's.
   int? laps;
@@ -90,8 +103,6 @@ final class RaceChoice {
 
   RosterRaceType? get raceType =>
       roster.raceTypes.where((r) => r.raceTypeId == raceTypeId).firstOrNull;
-  RosterTrack? get track =>
-      roster.tracks.where((t) => t.trackId == trackId).firstOrNull;
 
   int get horsesPerCrew => raceType?.category ?? 0;
   int get maxCrews => raceType?.maxCrews ?? crewLimit;
@@ -99,10 +110,13 @@ final class RaceChoice {
   /// Laps the race will run.
   int get effectiveLaps => laps ?? raceType?.laps ?? track?.laps ?? 1;
 
+  /// The track's ID in the race.
+  String? get trackId => track?.trackId;
+
   RaceChoice copy() {
     final other = RaceChoice._(roster)
       ..raceTypeId = raceTypeId
-      ..trackId = trackId
+      ..track = track?.copy()
       ..laps = laps
       ..seed = seed;
     other.crews.addAll(crews.map((c) => c.copy()));
@@ -139,8 +153,22 @@ final class RaceChoice {
     }
   }
 
+  /// One of the roster's tracks, as it is (it can then be edited).
   void setTrack(String id) {
-    trackId = id;
+    final t = roster.tracks.where((t) => t.trackId == id).firstOrNull;
+    if (t == null) return;
+    track = TrackDraft.fromRoster(
+      t.trackId,
+      t.name,
+      t.laps,
+      t.laneCount,
+      t.sections,
+    );
+  }
+
+  /// A new random track.
+  void randomTrack(int trackSeed) {
+    track = TrackDraft.random(trackSeed, laneCount: track?.laneCount ?? 4);
   }
 
   /// Adds a crew of free driver, horses and chariot; false when the race is
@@ -199,7 +227,11 @@ final class RaceChoice {
   List<String> problems() {
     final out = <String>[];
     if (raceType == null) out.add('Не выбран тип гонки.');
-    if (track == null) out.add('Не выбрана трасса.');
+    if (track case final track?) {
+      out.addAll(track.problems());
+    } else {
+      out.add('Не выбрана трасса.');
+    }
     if (crews.isEmpty) out.add('Нет ни одного экипажа.');
     if (crews.length > maxCrews) {
       out.add('В этом типе гонки не больше $maxCrews экипажей.');
@@ -318,7 +350,11 @@ final class RaceChoice {
     'schemaVersion': 1,
     'raceId': raceIdFor(raceTypeId ?? '', trackId ?? ''),
     'raceTypeId': raceTypeId,
-    'trackId': trackId,
+    // An unchanged roster track goes by its ID, any other with its sections.
+    if (track?.presetId case final id?)
+      'trackId': id
+    else
+      'track': track?.toJson(),
     if (laps != null) 'laps': laps,
     'seed': seed,
     'crews': [

@@ -3,7 +3,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:race_presentation_protocol/race_session.dart';
 
+import 'package:race_vector_prepare/race_vector_prepare.dart';
+
 import 'race_choice.dart';
+import 'track_draft.dart';
+import 'track_preview.dart';
 
 /// The pre-start window (stage G5, owner 2026-12-22: "before the start, a
 /// window to choose who takes part and the race type"). Everything comes from
@@ -15,6 +19,7 @@ class PreStartPanel extends StatefulWidget {
     super.key,
     required this.initial,
     required this.onStart,
+    required this.content,
     this.onChanged,
     this.problem,
     this.blocked,
@@ -33,6 +38,9 @@ class PreStartPanel extends StatefulWidget {
   /// Why the host refused the last start, if it did.
   final String? problem;
 
+  /// Theme and glyphs for the track picture.
+  final VectorContent content;
+
   @override
   State<PreStartPanel> createState() => _PreStartPanelState();
 }
@@ -45,6 +53,9 @@ class _PreStartPanelState extends State<PreStartPanel> {
 
   /// Set by the first edit: the host's last refusal is about another choice.
   bool _edited = false;
+
+  /// The right side shows the track's sections instead of the crews.
+  bool _trackTab = false;
 
   void _change(void Function() change) {
     setState(() {
@@ -80,7 +91,38 @@ class _PreStartPanelState extends State<PreStartPanel> {
       children: [
         SizedBox(width: 340, child: _race(theme, problems)),
         const VerticalDivider(width: 1),
-        Expanded(child: _crews(theme)),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SegmentedButton<bool>(
+                    key: const Key('prestart-tabs'),
+                    segments: const [
+                      ButtonSegment(
+                        value: false,
+                        label: Text('Экипажи'),
+                        icon: Icon(Icons.groups_outlined),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text('Трасса'),
+                        icon: Icon(Icons.route_outlined),
+                      ),
+                    ],
+                    selected: {_trackTab},
+                    onSelectionChanged: (v) =>
+                        setState(() => _trackTab = v.first),
+                  ),
+                ),
+              ),
+              Expanded(child: _trackTab ? _trackEditor(theme) : _crews(theme)),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -88,100 +130,139 @@ class _PreStartPanelState extends State<PreStartPanel> {
   /// Left: race type, track, laps, seed, what is wrong, Start.
   Widget _race(ThemeData theme, List<String> problems) {
     final title = theme.textTheme.titleSmall;
-    final choices = ListView(
+    // A few rows: built whole (not lazily), so every one can be scrolled to.
+    final choices = SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      children: [
-        Text('Тип гонки', style: title),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final type in _roster.raceTypes)
-              ChoiceChip(
-                key: Key('race-type-${type.raceTypeId}'),
-                label: Text(type.name),
-                tooltip: _horsesText(type.category),
-                selected: _choice.raceTypeId == type.raceTypeId,
-                onSelected: (on) {
-                  if (on) _change(() => _choice.setRaceType(type.raceTypeId));
-                },
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Text('Трасса', style: title),
-        const SizedBox(height: 4),
-        RadioGroup<String>(
-          groupValue: _choice.trackId,
-          onChanged: (id) {
-            if (id != null) _change(() => _choice.setTrack(id));
-          },
-          child: Column(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Тип гонки', style: title),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              for (final track in _roster.tracks)
-                RadioListTile<String>(
-                  key: Key('track-${track.trackId}'),
-                  value: track.trackId,
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(track.name),
-                  subtitle: Text(
-                    '${_lanes(track.laneCount)} · ${track.laps} кр. по умолчанию',
-                  ),
+              for (final type in _roster.raceTypes)
+                ChoiceChip(
+                  key: Key('race-type-${type.raceTypeId}'),
+                  label: Text(type.name),
+                  tooltip: _horsesText(type.category),
+                  selected: _choice.raceTypeId == type.raceTypeId,
+                  onSelected: (on) {
+                    if (on) _change(() => _choice.setRaceType(type.raceTypeId));
+                  },
                 ),
             ],
           ),
-        ),
-        const SizedBox(height: 12),
-        Text('Круги', style: title),
-        Row(
-          children: [
-            IconButton(
-              key: const Key('laps-minus'),
-              tooltip: 'Меньше кругов',
-              onPressed: _choice.effectiveLaps > 1
-                  ? () =>
-                        _change(() => _choice.laps = _choice.effectiveLaps - 1)
-                  : null,
-              icon: const Icon(Icons.remove),
+          const SizedBox(height: 16),
+          Text('Трасса', style: title),
+          const SizedBox(height: 4),
+          RadioGroup<String>(
+            groupValue: _choice.track?.presetId ?? _ownTrack,
+            onChanged: (id) {
+              if (id == null) return;
+              if (id == _randomTrack) {
+                _change(() => _choice.randomTrack(_random.nextInt(1000000)));
+              } else if (id != _ownTrack) {
+                _change(() => _choice.setTrack(id));
+              }
+            },
+            child: Column(
+              children: [
+                RadioListTile<String>(
+                  key: const Key('track-random'),
+                  value: _randomTrack,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Новая случайная'),
+                  subtitle: const Text(
+                    'прямые в начале и в конце, два поворота',
+                  ),
+                ),
+                for (final track in _roster.tracks)
+                  RadioListTile<String>(
+                    key: Key('track-${track.trackId}'),
+                    value: track.trackId,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(track.name),
+                    subtitle: Text(
+                      '${_lanes(track.laneCount)} · ${track.laps} кр. по умолчанию',
+                    ),
+                  ),
+                if (_choice.track case final track? when track.presetId == null)
+                  RadioListTile<String>(
+                    key: const Key('track-own'),
+                    value: _ownTrack,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(track.name),
+                    subtitle: Text(_trackSummary(track)),
+                  ),
+              ],
             ),
-            Text(
-              '${_choice.effectiveLaps}',
-              key: const Key('laps'),
-              style: theme.textTheme.titleMedium,
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('track-edit'),
+              onPressed: () => setState(() => _trackTab = true),
+              icon: const Icon(Icons.edit_road_outlined),
+              label: const Text('Участки трассы'),
             ),
-            IconButton(
-              key: const Key('laps-plus'),
-              tooltip: 'Больше кругов',
-              onPressed: _choice.effectiveLaps < 20
-                  ? () =>
-                        _change(() => _choice.laps = _choice.effectiveLaps + 1)
-                  : null,
-              icon: const Icon(Icons.add),
-            ),
-            if (_choice.laps != null)
-              TextButton(
-                onPressed: () => _change(() => _choice.laps = null),
-                child: const Text('по умолчанию'),
+          ),
+          const SizedBox(height: 12),
+          Text('Круги', style: title),
+          Row(
+            children: [
+              IconButton(
+                key: const Key('laps-minus'),
+                tooltip: 'Меньше кругов',
+                onPressed: _choice.effectiveLaps > 1
+                    ? () => _change(
+                        () => _choice.laps = _choice.effectiveLaps - 1,
+                      )
+                    : null,
+                icon: const Icon(Icons.remove),
               ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text('Случай', style: title),
-        Row(
-          children: [
-            Text('сид ${_choice.seed}', key: const Key('seed')),
-            IconButton(
-              key: const Key('seed-new'),
-              tooltip: 'Другой случай: другие броски в заезде',
-              onPressed: () =>
-                  _change(() => _choice.seed = _random.nextInt(1000000)),
-              icon: const Icon(Icons.casino_outlined),
-            ),
-          ],
-        ),
-      ],
+              Text(
+                '${_choice.effectiveLaps}',
+                key: const Key('laps'),
+                style: theme.textTheme.titleMedium,
+              ),
+              IconButton(
+                key: const Key('laps-plus'),
+                tooltip: 'Больше кругов',
+                onPressed: _choice.effectiveLaps < 20
+                    ? () => _change(
+                        () => _choice.laps = _choice.effectiveLaps + 1,
+                      )
+                    : null,
+                icon: const Icon(Icons.add),
+              ),
+              if (_choice.laps != null)
+                TextButton(
+                  onPressed: () => _change(() => _choice.laps = null),
+                  child: const Text('по умолчанию'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text('Случай', style: title),
+          Row(
+            children: [
+              Text('сид ${_choice.seed}', key: const Key('seed')),
+              IconButton(
+                key: const Key('seed-new'),
+                tooltip: 'Другой случай: другие броски в заезде',
+                onPressed: () =>
+                    _change(() => _choice.seed = _random.nextInt(1000000)),
+                icon: const Icon(Icons.casino_outlined),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
     // What keeps the race from starting and Start stay in view below the
     // choices.
@@ -234,6 +315,296 @@ class _PreStartPanelState extends State<PreStartPanel> {
           ),
         ),
       ],
+    );
+  }
+
+  static const _randomTrack = '\u0000random';
+  static const _ownTrack = '\u0000own';
+
+  String _trackSummary(TrackDraft track) =>
+      '${_lanes(track.laneCount)} · ${track.sections.length} уч. · круг ${track.lapLength.round()} м';
+
+  static String kindName(DraftKind kind) => switch (kind) {
+    DraftKind.straight => 'Прямая',
+    DraftKind.turn => 'Поворот',
+    DraftKind.rough => 'Неровный',
+    DraftKind.obstacle => 'Препятствие',
+    DraftKind.narrow => 'Сужение',
+  };
+
+  static IconData kindIcon(DraftKind kind) => switch (kind) {
+    DraftKind.straight => Icons.straight,
+    DraftKind.turn => Icons.u_turn_left,
+    DraftKind.rough => Icons.grain,
+    DraftKind.obstacle => Icons.warning_amber_rounded,
+    DraftKind.narrow => Icons.compress,
+  };
+
+  /// Right, «Трасса»: the picture, lanes and the sections one row each.
+  Widget _trackEditor(ThemeData theme) {
+    final track = _choice.track;
+    if (track == null) {
+      return const Center(child: Text('В составе нет трасс.'));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 200,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: TrackPreview(track: track, content: widget.content),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            children: [
+              Text(track.name, style: theme.textTheme.titleSmall),
+              Text('круг ${track.lapLength.round()} м'),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: const Key('lanes-minus'),
+                    tooltip: 'Меньше дорожек',
+                    onPressed: track.laneCount > TrackDraft.minLanes
+                        ? () => _change(
+                            () => track.setLaneCount(track.laneCount - 1),
+                          )
+                        : null,
+                    icon: const Icon(Icons.remove),
+                  ),
+                  Text(_lanes(track.laneCount), key: const Key('lanes')),
+                  IconButton(
+                    key: const Key('lanes-plus'),
+                    tooltip: 'Больше дорожек',
+                    onPressed: track.laneCount < TrackDraft.maxLanes
+                        ? () => _change(
+                            () => track.setLaneCount(track.laneCount + 1),
+                          )
+                        : null,
+                    icon: const Icon(Icons.add),
+                  ),
+                ],
+              ),
+              if (track.sidesUneven)
+                Text(
+                  'Стороны: ${track.homeLength.round()} и ${track.backLength.round()} м, '
+                  'на карте трасса чуть растянется',
+                  style: theme.textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Финиш между последним и первым участком. Первый и последний — '
+                  'прямые, поворотов два, по полкруга.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                for (var i = 0; i < track.sections.length; i++)
+                  _section(theme, track, i),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _section(ThemeData theme, TrackDraft track, int index) {
+    final section = track.sections[index];
+    final fixed = track.isFixed(index);
+    Widget stepper(
+      String key,
+      String text,
+      bool canDown,
+      bool canUp,
+      void Function(int by) step,
+    ) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          key: Key('section-$index-$key-minus'),
+          visualDensity: VisualDensity.compact,
+          onPressed: canDown ? () => _change(() => step(-1)) : null,
+          icon: const Icon(Icons.remove),
+        ),
+        Text(text, key: Key('section-$index-$key')),
+        IconButton(
+          key: Key('section-$index-$key-plus'),
+          visualDensity: VisualDensity.compact,
+          onPressed: canUp ? () => _change(() => step(1)) : null,
+          icon: const Icon(Icons.add),
+        ),
+      ],
+    );
+    void changed() => track.edited();
+    final details = <Widget>[
+      if (section.kind == DraftKind.turn)
+        stepper(
+          'radius',
+          'радиус ${section.radiusMeters.round()} м · ${section.length.round()} м',
+          section.radiusMeters > 15,
+          section.radiusMeters < 60,
+          (by) {
+            section.radiusMeters += 5 * by;
+            changed();
+          },
+        )
+      else
+        stepper(
+          'length',
+          '${section.lengthMeters.round()} м',
+          section.lengthMeters > TrackDraft.minLength,
+          section.lengthMeters < TrackDraft.maxLength,
+          (by) {
+            section.lengthMeters += 10 * by;
+            changed();
+          },
+        ),
+      if (section.kind == DraftKind.rough)
+        SizedBox(
+          width: 220,
+          child: Row(
+            children: [
+              const Text('неровность'),
+              Expanded(
+                child: Slider(
+                  key: Key('section-$index-roughness'),
+                  value: section.roughness.clamp(0.1, 1.0),
+                  min: 0.1,
+                  max: 1,
+                  divisions: 9,
+                  label: section.roughness.toStringAsFixed(1),
+                  onChanged: (v) => _change(() {
+                    section.roughness = v;
+                    changed();
+                  }),
+                ),
+              ),
+            ],
+          ),
+        ),
+      if (section.kind == DraftKind.narrow)
+        stepper(
+          'open',
+          'открыто ${_lanes(section.openLanes)}',
+          section.openLanes > 1,
+          section.openLanes < track.laneCount - 1,
+          (by) {
+            section.openLanes += by;
+            changed();
+          },
+        ),
+      if (section.kind == DraftKind.obstacle)
+        Wrap(
+          spacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Text('на дорожках'),
+            for (var lane = 0; lane < track.laneCount; lane++)
+              FilterChip(
+                key: Key('section-$index-lane-$lane'),
+                label: Text('${lane + 1}'),
+                visualDensity: VisualDensity.compact,
+                selected: section.obstacleLanes.contains(lane),
+                onSelected: (on) => _change(() {
+                  final lanes = {...section.obstacleLanes};
+                  on ? lanes.add(lane) : lanes.remove(lane);
+                  // At least one lane: the last one stays.
+                  if (lanes.isNotEmpty) section.obstacleLanes = lanes;
+                  changed();
+                }),
+              ),
+          ],
+        ),
+    ];
+    return Card(
+      key: Key('section-$index'),
+      margin: const EdgeInsets.only(bottom: 6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 26,
+              child: Text('${index + 1}', style: theme.textTheme.titleSmall),
+            ),
+            Icon(kindIcon(section.kind), size: 20),
+            const SizedBox(width: 6),
+            SizedBox(
+              width: 150,
+              child: fixed
+                  ? Text(
+                      kindName(section.kind),
+                      style: theme.textTheme.bodyLarge,
+                    )
+                  : DropdownButton<DraftKind>(
+                      key: Key('section-$index-kind'),
+                      value: section.kind,
+                      isDense: true,
+                      isExpanded: true,
+                      underline: const SizedBox.shrink(),
+                      items: [
+                        for (final kind in DraftKind.values)
+                          if (kind != DraftKind.turn)
+                            DropdownMenuItem(
+                              value: kind,
+                              child: Text(kindName(kind)),
+                            ),
+                      ],
+                      onChanged: (kind) {
+                        if (kind != null) {
+                          _change(() => track.setKind(index, kind));
+                        }
+                      },
+                    ),
+            ),
+            Expanded(
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: details,
+              ),
+            ),
+            if (index < track.sections.length - 1)
+              PopupMenuButton<DraftKind>(
+                key: Key('section-$index-insert'),
+                tooltip: 'Добавить участок после этого',
+                icon: const Icon(Icons.add_road),
+                onSelected: (kind) =>
+                    _change(() => track.insertAfter(index, kind)),
+                itemBuilder: (context) => [
+                  for (final kind in DraftKind.values)
+                    if (kind != DraftKind.turn)
+                      PopupMenuItem(value: kind, child: Text(kindName(kind))),
+                ],
+              )
+            else
+              const SizedBox(width: 48),
+            IconButton(
+              key: Key('section-$index-remove'),
+              tooltip: 'Убрать участок',
+              onPressed: fixed
+                  ? null
+                  : () => _change(() => track.remove(index)),
+              icon: const Icon(Icons.delete_outline),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

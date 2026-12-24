@@ -229,6 +229,13 @@ if(BUILD_TESTING)
                  --out ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
         add_test(NAME cli-build-validates COMMAND race-cli validate ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
         set_tests_properties(cli-build-validates PROPERTIES DEPENDS cli-build)
+        # H1 (ADR-0023): a setup with its own track; a crew out of control behind
+        # wrecks no longer keeps the race from ending (it used to hit the tick guard).
+        add_test(NAME cli-build-own-track COMMAND race-cli build ${FX}/roster/default_roster.json5
+                 ${FX}/roster/stuck_out_of_control_setup.json --out ${CMAKE_CURRENT_BINARY_DIR}/built_own_track.json)
+        add_test(NAME cli-run-own-track COMMAND race-cli run ${CMAKE_CURRENT_BINARY_DIR}/built_own_track.json
+                 --rules ${FX}/rules/baseline.json --policy utility)
+        set_tests_properties(cli-run-own-track PROPERTIES DEPENDS cli-build-own-track)
         add_test(NAME cli-serve COMMAND ${CMAKE_COMMAND}
                  "-DCMD=$<TARGET_FILE:race-cli>;serve;${FX}/roster/default_roster.json5;--rules;${FX}/rules/baseline.json"
                  -DINPUT=${FX}/session/default_commands.jsonl -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/serve_session.cmake)

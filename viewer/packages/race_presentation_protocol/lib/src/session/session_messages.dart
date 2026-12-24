@@ -238,11 +238,21 @@ final class RosterEntry {
 }
 
 final class RosterTrack {
-  const RosterTrack(this.trackId, this.name, this.laps, this.laneCount);
+  const RosterTrack(
+    this.trackId,
+    this.name,
+    this.laps,
+    this.laneCount, {
+    this.sections = const [],
+  });
   final String trackId;
   final String name;
   final int laps;
   final int laneCount;
+
+  /// The track's sections as the host sent them (race-roster track
+  /// sections); the pre-start window copies them to edit a track (H1).
+  final List<Map<String, Object?>> sections;
 }
 
 final class RosterRaceType {
@@ -363,6 +373,18 @@ RosterSummary parseRosterSummary(Map<String, Object?> roster) {
             _optString(item, 'name') ?? _string(item, 'trackId'),
             _int(item, 'laps'),
             _int(item, 'laneCount'),
+            sections: [
+              for (final section
+                  in item.containsKey('sections')
+                      ? _list(item, 'sections')
+                      : const <Object?>[])
+                if (section is Map<String, Object?>)
+                  section
+                else
+                  throw const SessionProtocolException(
+                    'roster: a track section is not an object',
+                  ),
+            ],
           )
         else
           throw const SessionProtocolException(

@@ -2368,7 +2368,10 @@ bool RaceSession::maybeStopRace(std::int64_t atUs) {
         if (crew.status != CrewStatus::racing) continue;
         ++racing;
         if (crew.riderless) ++riderless;
-        still = still && crew.speed == 0.0 && crew.controlLostUntilUs < 0 && !crew.toLane;
+        // Out of control counts as standing when the crew does not move: it
+        // may wait for a lane debris keeps taken (H1 review of generated
+        // tracks: such a crew waited for ever and the race hit the tick guard).
+        still = still && crew.speed == 0.0 && !crew.toLane;
     }
     if (!still || racing == 0) {
         stillSinceUs_.reset();

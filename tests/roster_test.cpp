@@ -323,10 +323,54 @@ void json() {
     check(!race::json::parseRaceSetup(wrongKind).ok(), "a setup says it is one");
 }
 
+// H1 (ADR-0023): a setup may bring a track of its own instead of a roster track.
+void ownTrack() {
+    const auto pool = defaultRoster();
+    auto setup = defaultSetup();
+    roster::RosterTrack own = pool.tracks[1];
+    own.track.trackId = "track.own";
+    own.name = "Своя";
+    own.track.sections.front().lengthMeters = 90.0;
+    setup.trackId.clear();
+    setup.track = own;
+    const auto built = roster::buildRaceInput(pool, setup);
+    check(built.ok() && built.input->track.trackId == "track.own" &&
+              built.input->track.sections.front().lengthMeters == 90.0 && built.input->track.laps == 3,
+          "a setup's own track is raced, with its default laps");
+    auto both = setup;
+    both.trackId = "track.big_oval";
+    const auto b = roster::buildRaceInput(pool, both);
+    check(!b.ok() && has(b.issues, RosterIssueCode::invalidSetup), "trackId and track together are refused");
+    auto broken = setup;
+    broken.track->track.sections[1].innerRadiusMeters = -1.0;
+    const auto br = roster::buildRaceInput(pool, broken);
+    check(!br.ok() && has(br.issues, RosterIssueCode::invalidTrack) &&
+              std::any_of(br.issues.begin(), br.issues.end(), [](const auto& i) { return i.field.rfind("track.sections[1]", 0) == 0; }),
+          "an own track follows the race's track rules, its issues name it");
+    auto noId = setup;
+    noId.track->track.trackId.clear();
+    const auto ni = roster::buildRaceInput(pool, noId);
+    check(!ni.ok() && has(ni.issues, RosterIssueCode::missingId), "an own track needs an ID");
+    const auto text = race::json::writeRaceSetup(setup);
+    check(text.find("\"trackId\": \"track.own\"") != std::string::npos && text.find("\"track\":") != std::string::npos,
+          "the own track is written in the setup");
+    const auto again = race::json::parseRaceSetup(text);
+    check(again.ok() && race::json::writeRaceSetup(*again.value) == text, "a setup with its own track round-trips");
+    auto bothText = text;
+    bothText.replace(bothText.find("\"track\":"), 0, "\"trackId\": \"track.big_oval\", ");
+    const auto parsedBoth = race::json::parseRaceSetup(bothText);
+    check(parsedBoth.ok() && !roster::buildRaceInput(pool, *parsedBoth.value).ok(), "both in JSON: read, then refused by the build");
+    auto none = readFixture("roster/default_setup.json5");
+    const std::string trackLine = "\"trackId\": \"track.big_oval\",";
+    none.replace(none.find(trackLine), trackLine.size(), "");
+    check(!race::json::parseRaceSetup(none).ok(), "a setup without trackId or track is refused");
+}
+
 } // namespace
 
 int main() {
     defaultFiles();
+    ownTrack();
     lapsAndSlots();
     refusals();
     rosterChecks();

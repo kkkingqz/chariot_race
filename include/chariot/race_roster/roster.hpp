@@ -88,7 +88,10 @@ struct RaceSetup {
     std::uint32_t schemaVersion{setup_schema_version};
     StableId raceId;
     StableId raceTypeId;
+    // The track: a roster track by ID, or (H1, ADR-0023) a track of its own,
+    // built in the game's pre-start window. Exactly one of the two.
     StableId trackId;
+    std::optional<RosterTrack> track;
     std::optional<std::uint32_t> laps;    // Else the race type's, else the track's.
     std::uint64_t seed{};
     std::uint32_t tickDurationUs{100'000};

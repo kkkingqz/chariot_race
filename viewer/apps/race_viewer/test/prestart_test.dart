@@ -55,7 +55,9 @@ void main() {
       ) as Map<String, Object?>;
       final recorded = (entry['cmd']! as Map<String, Object?>)['setup'];
       expect(
-        jsonEncode(RaceChoice.initial(_roster(), seed: 1).toSetup()),
+        jsonEncode(
+          RaceChoice.initial(_roster(), seed: 1, randomTrack: false).toSetup(),
+        ),
         jsonEncode(recorded),
       );
       expect(jsonEncode(quickSetup(_roster(), seed: 1)), jsonEncode(recorded));
@@ -226,6 +228,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('track-track.small_oval')));
       await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('laps-plus')));
       await tester.tap(find.byKey(const Key('laps-plus')));
       await tester.pump();
       await tester.ensureVisible(find.byKey(const Key('crew-5-remove')));
@@ -270,6 +273,9 @@ void main() {
         final host = FakeHost();
         final session = GameSession(output: host.output, send: host.send);
         await pumpApp(tester, session, seed: 1);
+        // The recorded race runs on the roster's first track.
+        await tester.tap(find.byKey(const Key('track-track.big_oval')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('prestart-start')));
         for (var i = 0; i < 40; i++) {
           await tester.pump(const Duration(milliseconds: 100));
@@ -346,6 +352,8 @@ void main() {
                   as List<Object?>)
               .cast<String>();
       host.reply = start.join('\n');
+      await tester.tap(find.byKey(const Key('track-track.big_oval')));
+      await tester.pump();
       await tester.tap(find.byKey(const Key('prestart-start')));
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -369,6 +377,7 @@ void main() {
       expect(find.byKey(const Key('prestart')), findsOneWidget);
       // Editing hides the old refusal; the edits survive going back and forth.
       expect(find.textContaining('выбор заезда не подходит'), findsWidgets);
+      await tester.ensureVisible(find.byKey(const Key('laps-plus')));
       await tester.tap(find.byKey(const Key('laps-plus')));
       await tester.pump();
       expect(find.textContaining('выбор заезда не подходит'), findsNothing);
@@ -389,6 +398,80 @@ void main() {
         '4',
         reason: 'small oval 3 + 1',
       );
+      await host.close();
+    });
+
+    testWidgets('the track tab: a random track, edits, the setup carries it', (
+      tester,
+    ) async {
+      final host = ScriptedHost()
+        ..reply =
+            '{"kind":"session.rejected","cmd":"start","reason":"invalid_setup","issues":["x"]}';
+      final session = GameSession(output: host.output, send: host.send);
+      await pumpApp(tester, session, seed: 4);
+      await tester.tap(find.byKey(const Key('track-edit')));
+      await tester.pump();
+      expect(find.byKey(const Key('track-preview')), findsOneWidget);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/game_light_prestart_track.png'),
+      );
+      final first = find.byKey(const Key('section-0'));
+      expect(first, findsOneWidget);
+      // The first section stays a straight: no kind list, no remove.
+      expect(
+        find.descendant(
+          of: first,
+          matching: find.byKey(const Key('section-0-kind')),
+        ),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('section-0-remove')))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.byKey(const Key('section-0-insert')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Препятствие').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('section-1-lane-0')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('section-1-lane-2')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('section-1-length-plus')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('lanes-plus')));
+      await tester.pump();
+      expect(find.text('Случайная трасса (изменена)'), findsNothing);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('lanes'))).data,
+        '5 дорожек',
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('prestart-start')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final setup = host.sent.single['setup']! as Map<String, Object?>;
+      expect(setup.containsKey('trackId'), isFalse);
+      final track = setup['track']! as Map<String, Object?>;
+      expect(track['trackId'], 'track.random');
+      expect(track['laneCount'], 5);
+      final sections = (track['sections']! as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(sections.first['kind'], 'straight');
+      expect(sections.last['kind'], 'straight');
+      expect(sections[1]['kind'], 'obstacle');
+      expect(sections[1]['lengthMeters'], 50.0);
+      expect(
+        (sections[1]['obstacles']! as List<Object?>).single,
+        containsPair('lanes', [0, 2]),
+      );
+      // Picking a roster track after the edits goes back to it by ID.
+      await tester.tap(find.byKey(const Key('track-track.small_oval')));
+      await tester.pump();
+      expect(find.byKey(const Key('track-own')), findsNothing);
       await host.close();
     });
   });

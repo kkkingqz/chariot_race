@@ -1429,6 +1429,26 @@ std::string writeBatchSummary(const BatchSummary& s, const std::vector<BatchRace
     return dumpSafe(d, 2) + "\n";
 }
 
+namespace {
+// A roster track, also a setup's own track (H1, ADR-0023).
+roster::RosterTrack readRosterTrack(Reader& r, const json& node, const std::string& path) {
+    roster::RosterTrack track;
+    if (r.object(node, path, {"trackId", "name", "laps", "laneCount", "sections"})) {
+        r.string(node, path, "trackId", track.track.trackId);
+        r.string(node, path, "name", track.name, false);
+        r.unsignedInt(node, path, "laps", track.track.laps);
+        r.unsignedInt(node, path, "laneCount", track.track.laneCount);
+        if (const auto* sections = r.field(node, path, "sections", true)) {
+            if (!sections->is_array()) r.fail(path + "/sections", "expected an array");
+            else for (std::size_t k = 0; k < sections->size(); ++k)
+                track.track.sections.push_back(
+                    readSection(r, (*sections)[k], path + "/sections/" + std::to_string(k), true));
+        }
+    }
+    return track;
+}
+} // namespace
+
 
 // ---- G2: roster and race setup (ADR-0019) -----------------------------------
 
@@ -1487,20 +1507,7 @@ Parsed<roster::Roster> parseRoster(std::string_view text) {
             else for (std::size_t i = 0; i < c->size(); ++i) {
                 const auto path = "/tracks/" + std::to_string(i);
                 const auto& node = (*c)[i];
-                roster::RosterTrack track;
-                if (r.object(node, path, {"trackId", "name", "laps", "laneCount", "sections"})) {
-                    r.string(node, path, "trackId", track.track.trackId);
-                    r.string(node, path, "name", track.name, false);
-                    r.unsignedInt(node, path, "laps", track.track.laps);
-                    r.unsignedInt(node, path, "laneCount", track.track.laneCount);
-                    if (const auto* sections = r.field(node, path, "sections", true)) {
-                        if (!sections->is_array()) r.fail(path + "/sections", "expected an array");
-                        else for (std::size_t k = 0; k < sections->size(); ++k)
-                            track.track.sections.push_back(
-                                readSection(r, (*sections)[k], path + "/sections/" + std::to_string(k), true));
-                    }
-                }
-                out.tracks.push_back(std::move(track));
+                out.tracks.push_back(readRosterTrack(r, node, path));
             }
         }
         if (const auto* c = r.field(d, "", "raceTypes", true)) {
@@ -1536,7 +1543,7 @@ Parsed<roster::Roster> parseRoster(std::string_view text) {
 namespace {
 roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& path) {
     roster::RaceSetup out;
-    if (r.object(node, path, {"$comment", "kind", "schemaVersion", "raceId", "raceTypeId", "trackId", "laps", "seed",
+    if (r.object(node, path, {"$comment", "kind", "schemaVersion", "raceId", "raceTypeId", "trackId", "track", "laps", "seed",
                             "tickDurationUs", "maxTicks", "rulesetId", "rulesetVersion", "crews"})) {
         const json& d = node;
         std::string kind;
@@ -1545,7 +1552,9 @@ roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& 
         r.unsignedInt(d, path, "schemaVersion", out.schemaVersion);
         r.string(d, path, "raceId", out.raceId);
         r.string(d, path, "raceTypeId", out.raceTypeId);
-        r.string(d, path, "trackId", out.trackId);
+        // A roster track by ID, or a track of the setup's own (exactly one).
+        if (const auto* t = r.field(d, path, "track", false)) out.track = readRosterTrack(r, *t, path + "/track");
+        r.string(d, path, "trackId", out.trackId, !out.track);
         if (d.contains("laps")) {
             std::uint32_t laps = 0;
             r.unsignedInt(d, path, "laps", laps);
@@ -1609,6 +1618,15 @@ Parsed<roster::RaceSetup> parseRaceSetup(std::string_view text) {
     return result;
 }
 
+namespace {
+ordered_json rosterTrackJson(const roster::RosterTrack& t) {
+    ordered_json track{{"trackId", t.track.trackId}, {"name", t.name}, {"laps", t.track.laps},
+                       {"laneCount", t.track.laneCount}, {"sections", ordered_json::array()}};
+    for (const auto& s : t.track.sections) track["sections"].push_back(sectionJson(s));
+    return track;
+}
+} // namespace
+
 std::string writeRoster(const roster::Roster& roster, bool oneLine) {
     ordered_json d;
     d["kind"] = "race-roster";
@@ -1629,12 +1647,7 @@ std::string writeRoster(const roster::Roster& roster, bool oneLine) {
     d["componentTypes"] = ordered_json::array();
     for (const auto& t : roster.componentTypes) d["componentTypes"].push_back(componentTypeJson(t));
     d["tracks"] = ordered_json::array();
-    for (const auto& t : roster.tracks) {
-        ordered_json track{{"trackId", t.track.trackId}, {"name", t.name}, {"laps", t.track.laps},
-                           {"laneCount", t.track.laneCount}, {"sections", ordered_json::array()}};
-        for (const auto& s : t.track.sections) track["sections"].push_back(sectionJson(s));
-        d["tracks"].push_back(std::move(track));
-    }
+    for (const auto& t : roster.tracks) d["tracks"].push_back(rosterTrackJson(t));
     d["raceTypes"] = ordered_json::array();
     for (const auto& r : roster.raceTypes) {
         ordered_json type{{"raceTypeId", r.raceTypeId}, {"name", r.name}, {"category", static_cast<unsigned>(r.category)}};
@@ -1653,7 +1666,8 @@ std::string writeRaceSetup(const roster::RaceSetup& setup) {
     d["schemaVersion"] = setup.schemaVersion;
     d["raceId"] = setup.raceId;
     d["raceTypeId"] = setup.raceTypeId;
-    d["trackId"] = setup.trackId;
+    if (setup.track) d["track"] = rosterTrackJson(*setup.track);
+    else d["trackId"] = setup.trackId;
     if (setup.laps) d["laps"] = *setup.laps;
     d["seed"] = setup.seed;
     d["tickDurationUs"] = setup.tickDurationUs;

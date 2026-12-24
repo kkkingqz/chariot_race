@@ -1,0 +1,112 @@
+{
+  "kind": "race-setup",
+  "schemaVersion": 1,
+  "raceId": "race.biga.random",
+  "raceTypeId": "race.biga",
+  "track": {
+    "trackId": "track.random",
+    "name": "Случайная трасса",
+    "laps": 2,
+    "laneCount": 4,
+    "sections": [
+      {
+        "sectionId": "straight.1",
+        "kind": "straight",
+        "lengthMeters": 60.0,
+        "laneCount": 4
+      },
+      {
+        "sectionId": "turn.1",
+        "kind": "turn",
+        "lengthMeters": 78.54,
+        "laneCount": 4,
+        "innerRadiusMeters": 25.0,
+        "laneSpacingMeters": 1.5
+      },
+      {
+        "sectionId": "narrow.1",
+        "kind": "narrow",
+        "lengthMeters": 50.0,
+        "laneCount": 2
+      },
+      {
+        "sectionId": "straight.2",
+        "kind": "straight",
+        "lengthMeters": 70.0,
+        "laneCount": 4
+      },
+      {
+        "sectionId": "turn.2",
+        "kind": "turn",
+        "lengthMeters": 78.54,
+        "laneCount": 4,
+        "innerRadiusMeters": 25.0,
+        "laneSpacingMeters": 1.5
+      },
+      {
+        "sectionId": "straight.3",
+        "kind": "straight",
+        "lengthMeters": 60.0,
+        "laneCount": 4
+      }
+    ]
+  },
+  "seed": 16,
+  "crews": [
+    {
+      "crewId": "crew.cassius",
+      "driverId": "driver.cassius",
+      "horseIds": [
+        "horse.ventus",
+        "horse.aquila"
+      ],
+      "chariotId": "chariot.1"
+    },
+    {
+      "crewId": "crew.marcus",
+      "driverId": "driver.marcus",
+      "horseIds": [
+        "horse.ferrox",
+        "horse.nox"
+      ],
+      "chariotId": "chariot.2"
+    },
+    {
+      "crewId": "crew.lucius",
+      "driverId": "driver.lucius",
+      "horseIds": [
+        "horse.aurora",
+        "horse.tonitrus"
+      ],
+      "chariotId": "chariot.3"
+    },
+    {
+      "crewId": "crew.gaius",
+      "driverId": "driver.gaius",
+      "horseIds": [
+        "horse.celer",
+        "horse.fulgur"
+      ],
+      "chariotId": "chariot.4"
+    },
+    {
+      "crewId": "crew.titus",
+      "driverId": "driver.titus",
+      "horseIds": [
+        "horse.luna",
+        "horse.ignis"
+      ],
+      "chariotId": "chariot.5"
+    },
+    {
+      "crewId": "crew.decimus",
+      "driverId": "driver.decimus",
+      "horseIds": [
+        "horse.boreas",
+        "horse.zephyrus"
+      ],
+      "chariotId": "chariot.6"
+    }
+  ],
+  "$comment": "H1 regression: a random track (seed 16) where a crew slid out of control and waited for ever for a lane that wrecks kept taken; the race must end (stopped_by_crash), not hit the tick guard."
+}
