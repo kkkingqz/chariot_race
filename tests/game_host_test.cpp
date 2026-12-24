@@ -125,12 +125,14 @@ void helloAndStart() {
     // Public scope: names and choices only, no hidden values.
     const auto& view = lines[0]["roster"];
     check(lines[0]["rosterView"] == "public" && view["rosterId"] == "roster.default" && view["drivers"].size() == 8 &&
-              view["horses"].size() == 24 && view["chariots"].size() == 8 && view["tracks"].size() == 2 &&
-              view["raceTypes"].size() == 3,
-          "the public roster lists drivers, horses, chariots, tracks and race types");
+              view["horses"].size() == 24 && view["chariots"].empty() && view["componentTypes"].size() == 9 &&
+              view["tracks"].size() == 2 && view["raceTypes"].size() == 3,
+          "the public roster lists drivers, horses, chariot parts, tracks and race types");
+    check(view["componentTypes"][0]["name"] == "Лёгкий каркас" && view["componentTypes"][0].contains("parameters"),
+          "equipment is public with its names and parameters (H2)");
     check(view["drivers"][0] == json{{"characterId", "driver.cassius"}, {"name", "Кассий"}},
           "a public driver is an ID and a name");
-    check(!view.contains("relationships") && !view.contains("componentTypes") &&
+    check(!view.contains("relationships") &&
               lines[0].dump().find("temperament") == std::string::npos && lines[0].dump().find("traits") == std::string::npos,
           "the public roster carries no attributes, traits or relationships");
     check(view["tracks"][0].contains("sections"), "tracks are public with their sections");

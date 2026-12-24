@@ -189,6 +189,19 @@ std::vector<RosterIssue> validateRoster(const Roster& roster) {
             add(RosterIssueCode::duplicateId, indexed("componentTypes", i) + ".typeId", "component type ID is already used");
     }
 
+    // Without ready chariots crews assemble theirs: every kind must be there.
+    if (roster.chariots.empty()) {
+        const std::pair<ComponentKind, const char*> kinds[] = {
+            {ComponentKind::frame, "frame"}, {ComponentKind::running_gear, "running_gear"}, {ComponentKind::harness, "harness"}};
+        for (const auto& [kind, name] : kinds)
+            if (std::none_of(roster.componentTypes.begin(), roster.componentTypes.end(),
+                             [kind = kind](const race::ComponentType& t) { return t.kind == kind; }))
+                add(RosterIssueCode::invalidComponentType, "componentTypes",
+                    std::string("a roster without chariots needs a component type of kind ") + name);
+    }
+    for (const auto& [id, name] : roster.componentNames)
+        if (!findType(roster, id)) add(RosterIssueCode::unknownComponentType, "componentTypes", "a name for an unknown type");
+
     std::set<StableId> chariots;
     for (std::size_t i = 0; i < roster.chariots.size(); ++i) {
         const auto& c = roster.chariots[i];
@@ -351,10 +364,38 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
                 add(RosterIssueCode::usedTwice, indexed(field + ".horseIds", h), "a horse runs in one crew only");
             horses.push_back(horse);
         }
-        const auto* chariot = findBy(roster.chariots, sc.chariotId, [](const Chariot& c) -> const StableId& { return c.chariotId; });
-        if (!chariot) add(RosterIssueCode::unknownChariot, field + ".chariotId", "no such chariot in the roster");
-        else if (!usedChariots.insert(sc.chariotId).second)
-            add(RosterIssueCode::usedTwice, field + ".chariotId", "a chariot goes out with one crew only");
+        // A roster chariot, or three parts (H2): component types may serve
+        // several crews (GDD §22: a type unlocked for the school, not a thing).
+        const bool anyPart = !sc.frameTypeId.empty() || !sc.runningGearTypeId.empty() || !sc.harnessTypeId.empty();
+        const Chariot* chariot = nullptr;
+        StableId parts[3] = {sc.frameTypeId, sc.runningGearTypeId, sc.harnessTypeId};
+        bool partsOk = false;
+        if (!sc.chariotId.empty()) {
+            if (anyPart) add(RosterIssueCode::invalidSetup, field, "give either chariotId or the three parts, not both");
+            chariot = findBy(roster.chariots, sc.chariotId, [](const Chariot& c) -> const StableId& { return c.chariotId; });
+            if (!chariot) add(RosterIssueCode::unknownChariot, field + ".chariotId", "no such chariot in the roster");
+            else if (!usedChariots.insert(sc.chariotId).second)
+                add(RosterIssueCode::usedTwice, field + ".chariotId", "a chariot goes out with one crew only");
+        } else {
+            partsOk = true;
+            const std::pair<ComponentKind, const char*> kinds[] = {
+                {ComponentKind::frame, "frameTypeId"}, {ComponentKind::running_gear, "runningGearTypeId"},
+                {ComponentKind::harness, "harnessTypeId"}};
+            for (std::size_t k = 0; k < 3; ++k) {
+                const auto* type = parts[k].empty() ? nullptr : findType(roster, parts[k]);
+                if (parts[k].empty()) {
+                    add(RosterIssueCode::invalidSetup, field + "." + kinds[k].second,
+                        "a crew needs a chariot: chariotId or all three parts");
+                    partsOk = false;
+                } else if (!type) {
+                    add(RosterIssueCode::unknownComponentType, field + "." + kinds[k].second, "unknown component type");
+                    partsOk = false;
+                } else if (type->kind != kinds[k].first) {
+                    add(RosterIssueCode::wrongComponentKind, field + "." + kinds[k].second, "component type of another kind");
+                    partsOk = false;
+                }
+            }
+        }
         if (sc.startLane.has_value() != sc.startRow.has_value()) {
             add(RosterIssueCode::invalidStart, field, "give both startLane and startRow, or neither");
         } else if (sc.startLane) {
@@ -374,10 +415,15 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
         crew.controlMode = sc.controlMode;
         crew.plan = sc.plan;
         if (chariot) {
-            crew.frameTypeId = chariot->frameTypeId;
-            crew.runningGearTypeId = chariot->runningGearTypeId;
-            crew.harnessTypeId = chariot->harnessTypeId;
-            usedTypes.insert({chariot->frameTypeId, chariot->runningGearTypeId, chariot->harnessTypeId});
+            parts[0] = chariot->frameTypeId;
+            parts[1] = chariot->runningGearTypeId;
+            parts[2] = chariot->harnessTypeId;
+        }
+        if (chariot || partsOk) {
+            crew.frameTypeId = parts[0];
+            crew.runningGearTypeId = parts[1];
+            crew.harnessTypeId = parts[2];
+            usedTypes.insert({parts[0], parts[1], parts[2]});
         }
         if (driver) in.characters.push_back(driver->character);
         for (const auto* horse : horses)

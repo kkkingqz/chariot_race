@@ -17,6 +17,7 @@
 #include "chariot/race/validate.hpp"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -67,6 +68,8 @@ struct Roster {
     std::vector<RosterCharacter> horses;
     std::vector<Chariot> chariots;
     std::vector<race::ComponentType> componentTypes;
+    // H2 (ADR-0024): display names of component types («Лёгкий каркас»), by type ID.
+    std::map<StableId, std::string, std::less<>> componentNames;
     std::vector<RosterTrack> tracks;
     std::vector<RaceType> raceTypes;
     std::vector<race::Relationship> relationships;
@@ -77,7 +80,12 @@ struct SetupCrew {
     StableId crewId;                      // Empty: "crew." + driverId without a leading "driver.".
     StableId driverId;
     std::vector<StableId> horseIds;       // As many as the race type's category.
+    // The chariot: a roster chariot by ID, or (H2, ADR-0024) one assembled
+    // from three component types, one of each kind. Exactly one of the two.
     StableId chariotId;
+    StableId frameTypeId;
+    StableId runningGearTypeId;
+    StableId harnessTypeId;
     race::ControlMode controlMode{race::ControlMode::automatic};
     race::RacePlan plan;
     std::optional<std::uint32_t> startLane;  // Both or neither; without them the

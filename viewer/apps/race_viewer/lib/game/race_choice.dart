@@ -7,13 +7,20 @@ final class CrewChoice {
   CrewChoice({
     required this.driverId,
     required this.horseIds,
-    required this.chariotId,
+    required this.frameId,
+    required this.gearId,
+    required this.harnessId,
     this.player = false,
   });
 
   String driverId;
   List<String> horseIds;
-  String chariotId;
+
+  /// The chariot, assembled from three parts (H2, ADR-0024): component
+  /// types of kind frame, running_gear and harness.
+  String frameId;
+  String gearId;
+  String harnessId;
 
   /// The player drives this crew (controlMode player_driver).
   bool player;
@@ -21,7 +28,9 @@ final class CrewChoice {
   CrewChoice copy() => CrewChoice(
     driverId: driverId,
     horseIds: [...horseIds],
-    chariotId: chariotId,
+    frameId: frameId,
+    gearId: gearId,
+    harnessId: harnessId,
     player: player,
   );
 }
@@ -33,7 +42,7 @@ final class CrewChoice {
 ///
 /// Rules checked here so the window can say what is wrong before the host
 /// does: every crew has a driver, the race type's number of horses and a
-/// chariot; nobody and no chariot is in two crews; at least one crew and no
+/// chariot of three parts; nobody is in two crews (parts may be shared); at least one crew and no
 /// more than the race type allows. The host checks everything again.
 final class RaceChoice {
   RaceChoice._(this.roster);
@@ -64,7 +73,6 @@ final class RaceChoice {
     final count = [
       roster.drivers.length,
       per == 0 ? 0 : roster.horses.length ~/ per,
-      roster.chariots.length,
       choice.maxCrews,
       defaultCrews,
     ].reduce((a, b) => a < b ? a : b);
@@ -75,7 +83,9 @@ final class RaceChoice {
           horseIds: [
             for (var h = 0; h < per; h++) roster.horses[i * per + h].id,
           ],
-          chariotId: roster.chariots[i].id,
+          frameId: choice._part(kindFrame, i, 0),
+          gearId: choice._part(kindGear, i, 1),
+          harnessId: choice._part(kindHarness, i, 2),
           player: i == 0,
         ),
       );
@@ -125,7 +135,39 @@ final class RaceChoice {
 
   Set<String> get _usedDrivers => {for (final c in crews) c.driverId};
   Set<String> get _usedHorses => {for (final c in crews) ...c.horseIds};
-  Set<String> get _usedChariots => {for (final c in crews) c.chariotId};
+
+  static const kindFrame = 'frame';
+  static const kindGear = 'running_gear';
+  static const kindHarness = 'harness';
+
+  /// Part [which] (0 frame, 1 running gear, 2 harness) of kind [kind] for
+  /// the crew at [index]: the roster's parts in turn, shifted by one more
+  /// every round, so the first nine crews of three parts each start with
+  /// different chariots; empty when the roster has none.
+  String _part(String kind, int index, int which) {
+    final parts = roster.componentsOf(kind);
+    if (parts.isEmpty) return '';
+    final n = parts.length;
+    return parts[(index + which * (1 + index ~/ n)) % n].typeId;
+  }
+
+  /// Sets one part of a crew's chariot.
+  void setPart(int crew, String kind, String typeId) {
+    final c = crews[crew];
+    switch (kind) {
+      case kindFrame:
+        c.frameId = typeId;
+      case kindGear:
+        c.gearId = typeId;
+      case kindHarness:
+        c.harnessId = typeId;
+    }
+  }
+
+  /// How a crew's chariot reads: «Лёгкий каркас, гоночная ходовая, тугая
+  /// сбруя».
+  String chariotName(CrewChoice crew) =>
+      chariotNameOf(roster, crew.frameId, crew.gearId, crew.harnessId);
 
   /// A new race type: every crew gets the type's number of horses (keeping
   /// the ones it has, adding free ones), crews past its limit go.
@@ -176,7 +218,7 @@ final class RaceChoice {
   bool addCrew() {
     if (!canAddCrew) return false;
     final driver = _firstFree(roster.drivers, _usedDrivers)!;
-    final chariot = _firstFree(roster.chariots, _usedChariots)!;
+    final n = crews.length;
     final horses = <String>[];
     final used = _usedHorses;
     for (final horse in roster.horses) {
@@ -187,7 +229,9 @@ final class RaceChoice {
       CrewChoice(
         driverId: driver,
         horseIds: horses,
-        chariotId: chariot,
+        frameId: _part(kindFrame, n, 0),
+        gearId: _part(kindGear, n, 1),
+        harnessId: _part(kindHarness, n, 2),
         player: crews.every((c) => !c.player),
       ),
     );
@@ -198,7 +242,6 @@ final class RaceChoice {
       raceType != null &&
       crews.length < maxCrews &&
       _firstFree(roster.drivers, _usedDrivers) != null &&
-      _firstFree(roster.chariots, _usedChariots) != null &&
       roster.horses.where((h) => !_usedHorses.contains(h.id)).length >=
           horsesPerCrew;
 
@@ -239,7 +282,7 @@ final class RaceChoice {
     if (laps != null && laps! < 1) {
       out.add('Кругов должно быть не меньше одного.');
     }
-    final drivers = <String>{}, horses = <String>{}, chariots = <String>{};
+    final drivers = <String>{}, horses = <String>{};
     for (var i = 0; i < crews.length; i++) {
       final crew = crews[i];
       final n = i + 1;
@@ -256,31 +299,30 @@ final class RaceChoice {
           out.add('Экипаж $n: ${roster.nameOf(horse)} уже в другой упряжке.');
         }
       }
-      if (!chariots.add(crew.chariotId)) {
-        out.add(
-          'Экипаж $n: колесница «${roster.nameOf(crew.chariotId)}» уже занята.',
-        );
+      for (final (kind, id, what) in [
+        (kindFrame, crew.frameId, 'каркас'),
+        (kindGear, crew.gearId, 'ходовая'),
+        (kindHarness, crew.harnessId, 'сбруя'),
+      ]) {
+        if (!roster.componentsOf(kind).any((c) => c.typeId == id)) {
+          out.add('Экипаж $n: не выбрана $what.');
+        }
       }
     }
     return out;
   }
 
-  /// Puts [id] in a crew's place: the driver ([slot] -1), horse [slot] or
-  /// the chariot ([slot] -2). Where [id] is used elsewhere in the race, the
-  /// two places swap, so a full race can still be rearranged.
+  /// Puts [id] in a crew's place: the driver ([slot] -1) or horse [slot].
+  /// Where [id] is used elsewhere in the race, the two places swap, so a full
+  /// race can still be rearranged.
   void assign(int crew, int slot, String id) {
     final target = crews[crew];
     final current = slot == driverSlot
         ? target.driverId
-        : slot == chariotSlot
-        ? target.chariotId
         : target.horseIds[slot];
     if (current == id) return;
     for (final other in crews) {
       if (slot == driverSlot && other.driverId == id) other.driverId = current;
-      if (slot == chariotSlot && other.chariotId == id) {
-        other.chariotId = current;
-      }
       if (slot >= 0) {
         final i = other.horseIds.indexOf(id);
         if (i >= 0) other.horseIds = [...other.horseIds]..[i] = current;
@@ -288,15 +330,12 @@ final class RaceChoice {
     }
     if (slot == driverSlot) {
       target.driverId = id;
-    } else if (slot == chariotSlot) {
-      target.chariotId = id;
     } else {
       target.horseIds = [...target.horseIds]..[slot] = id;
     }
   }
 
   static const driverSlot = -1;
-  static const chariotSlot = -2;
 
   /// Which crew (index) uses [id] in a place of this kind, other than
   /// [except]; null when it is free.
@@ -304,11 +343,7 @@ final class RaceChoice {
     for (var i = 0; i < crews.length; i++) {
       if (i == except) continue;
       final c = crews[i];
-      if (slot == driverSlot
-          ? c.driverId == id
-          : slot == chariotSlot
-          ? c.chariotId == id
-          : c.horseIds.contains(id)) {
+      if (slot == driverSlot ? c.driverId == id : c.horseIds.contains(id)) {
         return i;
       }
     }
@@ -365,7 +400,9 @@ final class RaceChoice {
           'crewId': crewIds()[i],
           'driverId': crew.driverId,
           'horseIds': crew.horseIds,
-          'chariotId': crew.chariotId,
+          'frameTypeId': crew.frameId,
+          'runningGearTypeId': crew.gearId,
+          'harnessTypeId': crew.harnessId,
           if (crew.player) 'controlMode': 'player_driver',
         },
     ],
@@ -386,4 +423,21 @@ String raceIdFor(String raceTypeId, String trackId) {
   String strip(String id, String prefix) =>
       id.startsWith(prefix) ? id.substring(prefix.length) : id;
   return 'race.${strip(raceTypeId, 'race.')}.${strip(trackId, 'track.')}';
+}
+
+/// How a chariot of three parts reads: the frame's name, then the running
+/// gear's and the harness's with a small first letter.
+String chariotNameOf(
+  RosterSummary roster,
+  String frameId,
+  String gearId,
+  String harnessId,
+) {
+  String low(String text) =>
+      text.isEmpty ? text : text[0].toLowerCase() + text.substring(1);
+  return [
+    roster.nameOf(frameId),
+    low(roster.nameOf(gearId)),
+    low(roster.nameOf(harnessId)),
+  ].join(', ');
 }

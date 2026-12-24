@@ -522,68 +522,11 @@
       }
     }
   ],
-  "chariots": [
-    {
-      "chariotId": "chariot.1",
-      "name": "Лёгкая красная",
-      "frameTypeId": "frame.light",
-      "runningGearTypeId": "gear.standard",
-      "harnessTypeId": "harness.standard"
-    },
-    {
-      "chariotId": "chariot.2",
-      "name": "Лёгкая синяя",
-      "frameTypeId": "frame.light",
-      "runningGearTypeId": "gear.racing",
-      "harnessTypeId": "harness.standard"
-    },
-    {
-      "chariotId": "chariot.3",
-      "name": "Тяжёлая зелёная",
-      "frameTypeId": "frame.heavy",
-      "runningGearTypeId": "gear.standard",
-      "harnessTypeId": "harness.standard"
-    },
-    {
-      "chariotId": "chariot.4",
-      "name": "Тяжёлая белая",
-      "frameTypeId": "frame.heavy",
-      "runningGearTypeId": "gear.standard",
-      "harnessTypeId": "harness.tight"
-    },
-    {
-      "chariotId": "chariot.5",
-      "name": "Гоночная золотая",
-      "frameTypeId": "frame.light",
-      "runningGearTypeId": "gear.racing",
-      "harnessTypeId": "harness.tight"
-    },
-    {
-      "chariotId": "chariot.6",
-      "name": "Гоночная серая",
-      "frameTypeId": "frame.heavy",
-      "runningGearTypeId": "gear.racing",
-      "harnessTypeId": "harness.tight"
-    },
-    {
-      "chariotId": "chariot.7",
-      "name": "Учебная",
-      "frameTypeId": "frame.heavy",
-      "runningGearTypeId": "gear.standard",
-      "harnessTypeId": "harness.standard"
-    },
-    {
-      "chariotId": "chariot.8",
-      "name": "Старая",
-      "frameTypeId": "frame.light",
-      "runningGearTypeId": "gear.standard",
-      "harnessTypeId": "harness.tight"
-    }
-  ],
   "componentTypes": [
     {
       "typeId": "frame.light",
       "kind": "frame",
+      "name": "Лёгкий каркас",
       "parameters": {
         "durability": 0.8,
         "handling": 1.05,
@@ -591,8 +534,19 @@
       }
     },
     {
+      "typeId": "frame.standard",
+      "kind": "frame",
+      "name": "Обычный каркас",
+      "parameters": {
+        "durability": 1.0,
+        "handling": 1.0,
+        "massKg": 160.0
+      }
+    },
+    {
       "typeId": "frame.heavy",
       "kind": "frame",
+      "name": "Тяжёлый каркас",
       "parameters": {
         "durability": 1.4,
         "handling": 0.95,
@@ -602,6 +556,7 @@
     {
       "typeId": "gear.standard",
       "kind": "running_gear",
+      "name": "Обычная ходовая",
       "parameters": {
         "durability": 1.0,
         "handling": 1.0,
@@ -611,6 +566,7 @@
     {
       "typeId": "gear.racing",
       "kind": "running_gear",
+      "name": "Гоночная ходовая",
       "parameters": {
         "durability": 0.8,
         "handling": 1.1,
@@ -618,8 +574,29 @@
       }
     },
     {
+      "typeId": "gear.sturdy",
+      "kind": "running_gear",
+      "name": "Прочная ходовая",
+      "parameters": {
+        "durability": 1.3,
+        "handling": 0.95,
+        "rollingDrag": 0.025
+      }
+    },
+    {
+      "typeId": "harness.loose",
+      "kind": "harness",
+      "name": "Свободная сбруя",
+      "parameters": {
+        "control": 0.9,
+        "durability": 1.1,
+        "transfer": 0.95
+      }
+    },
+    {
       "typeId": "harness.standard",
       "kind": "harness",
+      "name": "Обычная сбруя",
       "parameters": {
         "control": 1.0,
         "durability": 1.0,
@@ -629,6 +606,7 @@
     {
       "typeId": "harness.tight",
       "kind": "harness",
+      "name": "Тугая сбруя",
       "parameters": {
         "control": 1.15,
         "durability": 0.9,

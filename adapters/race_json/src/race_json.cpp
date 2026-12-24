@@ -516,9 +516,13 @@ CharacterSnapshot readCharacter(Reader& r, const json& node, const std::string& 
     return actor;
 }
 
-ComponentType readComponentType(Reader& r, const json& node, const std::string& path) {
+// `name` (roster only, H2): the type's display name is read into it.
+ComponentType readComponentType(Reader& r, const json& node, const std::string& path, std::string* name = nullptr) {
     ComponentType type;
-    if (!r.object(node, path, {"typeId", "kind", "parameters"})) return type;
+    if (!(name ? r.object(node, path, {"typeId", "kind", "name", "parameters"})
+               : r.object(node, path, {"typeId", "kind", "parameters"})))
+        return type;
+    if (name) r.string(node, path, "name", *name, false);
     r.string(node, path, "typeId", type.typeId);
     std::string kind;
     r.string(node, path, "kind", kind);
@@ -1481,7 +1485,7 @@ Parsed<roster::Roster> parseRoster(std::string_view text) {
         };
         list("drivers", out.drivers, ActorRole::driver);
         list("horses", out.horses, ActorRole::horse);
-        if (const auto* c = r.field(d, "", "chariots", true)) {
+        if (const auto* c = r.field(d, "", "chariots", false)) {
             if (!c->is_array()) r.fail("/chariots", "expected an array");
             else for (std::size_t i = 0; i < c->size(); ++i) {
                 const auto path = "/chariots/" + std::to_string(i);
@@ -1499,8 +1503,11 @@ Parsed<roster::Roster> parseRoster(std::string_view text) {
         }
         if (const auto* c = r.field(d, "", "componentTypes", true)) {
             if (!c->is_array()) r.fail("/componentTypes", "expected an array");
-            else for (std::size_t i = 0; i < c->size(); ++i)
-                out.componentTypes.push_back(readComponentType(r, (*c)[i], "/componentTypes/" + std::to_string(i)));
+            else for (std::size_t i = 0; i < c->size(); ++i) {
+                std::string name;
+                out.componentTypes.push_back(readComponentType(r, (*c)[i], "/componentTypes/" + std::to_string(i), &name));
+                if (!name.empty()) out.componentNames[out.componentTypes.back().typeId] = name;
+            }
         }
         if (const auto* c = r.field(d, "", "tracks", true)) {
             if (!c->is_array()) r.fail("/tracks", "expected an array");
@@ -1572,7 +1579,8 @@ roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& 
                 const auto crewPath = path + "/crews/" + std::to_string(i);
                 const auto& cnode = (*c)[i];
                 roster::SetupCrew crew;
-                if (r.object(cnode, crewPath, {"crewId", "driverId", "horseIds", "chariotId", "controlMode", "plan",
+                if (r.object(cnode, crewPath, {"crewId", "driverId", "horseIds", "chariotId", "frameTypeId",
+                                          "runningGearTypeId", "harnessTypeId", "controlMode", "plan",
                                           "startLane", "startRow"})) {
                     r.string(cnode, crewPath, "crewId", crew.crewId, false);
                     if (cnode.contains("crewId") && crew.crewId.empty()) r.fail(crewPath + "/crewId", "must not be empty (leave it out for the default)");
@@ -1584,7 +1592,11 @@ roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& 
                             else r.fail(crewPath + "/horseIds/" + std::to_string(j), "expected a string");
                         }
                     }
-                    r.string(cnode, crewPath, "chariotId", crew.chariotId);
+                    // A roster chariot, or the three parts (H2, ADR-0024).
+                    r.string(cnode, crewPath, "chariotId", crew.chariotId, false);
+                    r.string(cnode, crewPath, "frameTypeId", crew.frameTypeId, false);
+                    r.string(cnode, crewPath, "runningGearTypeId", crew.runningGearTypeId, false);
+                    r.string(cnode, crewPath, "harnessTypeId", crew.harnessTypeId, false);
                     std::string mode;
                     r.string(cnode, crewPath, "controlMode", mode, false);
                     if (!mode.empty() && !enumFrom(mode, controlModes, crew.controlMode))
@@ -1646,7 +1658,15 @@ std::string writeRoster(const roster::Roster& roster, bool oneLine) {
         d["chariots"].push_back({{"chariotId", c.chariotId}, {"name", c.name}, {"frameTypeId", c.frameTypeId},
                                  {"runningGearTypeId", c.runningGearTypeId}, {"harnessTypeId", c.harnessTypeId}});
     d["componentTypes"] = ordered_json::array();
-    for (const auto& t : roster.componentTypes) d["componentTypes"].push_back(componentTypeJson(t));
+    for (const auto& t : roster.componentTypes) {
+        auto type = componentTypeJson(t);
+        if (const auto name = roster.componentNames.find(t.typeId); name != roster.componentNames.end()) {
+            ordered_json named{{"typeId", type["typeId"]}, {"kind", type["kind"]}, {"name", name->second}};
+            if (type.contains("parameters")) named["parameters"] = type["parameters"];
+            type = std::move(named);
+        }
+        d["componentTypes"].push_back(std::move(type));
+    }
     d["tracks"] = ordered_json::array();
     for (const auto& t : roster.tracks) d["tracks"].push_back(rosterTrackJson(t));
     d["raceTypes"] = ordered_json::array();
@@ -1682,7 +1702,10 @@ std::string writeRaceSetup(const roster::RaceSetup& setup) {
         if (!c.crewId.empty()) crew["crewId"] = c.crewId;
         crew["driverId"] = c.driverId;
         crew["horseIds"] = c.horseIds;
-        crew["chariotId"] = c.chariotId;
+        if (!c.chariotId.empty()) crew["chariotId"] = c.chariotId;
+        if (!c.frameTypeId.empty()) crew["frameTypeId"] = c.frameTypeId;
+        if (!c.runningGearTypeId.empty()) crew["runningGearTypeId"] = c.runningGearTypeId;
+        if (!c.harnessTypeId.empty()) crew["harnessTypeId"] = c.harnessTypeId;
         crew["controlMode"] = nameOf(controlModes, c.controlMode);
         crew["plan"] = {{"pace", c.plan.pace}, {"risk", c.plan.risk}};
         if (c.startLane) crew["startLane"] = *c.startLane;
@@ -1788,6 +1811,8 @@ std::string writeSessionHello(const roster::Roster& roster, std::uint64_t stepTi
             for (const auto& c : full[key]) view[key].push_back({{"characterId", c["characterId"]}, {"name", c["name"]}});
         }
         view["chariots"] = std::move(full["chariots"]);
+        // Equipment is known to everyone (H2): types, names and parameters.
+        view["componentTypes"] = std::move(full["componentTypes"]);
         view["tracks"] = std::move(full["tracks"]);
         view["raceTypes"] = std::move(full["raceTypes"]);
         d["roster"] = std::move(view);

@@ -65,9 +65,9 @@ void defaultFiles() {
     const auto issues = roster::validateRoster(pool);
     for (const auto& i : issues) std::cerr << "  " << roster::toString(i.code) << " " << i.field << ": " << i.message << '\n';
     check(issues.empty(), "the default roster is valid");
-    check(pool.drivers.size() == 8 && pool.horses.size() == 24 && pool.chariots.size() == 8 && pool.tracks.size() == 2 &&
-              pool.raceTypes.size() == 3,
-          "the default roster holds 8 drivers, 24 horses, 8 chariots, 2 tracks, 3 race types");
+    check(pool.drivers.size() == 8 && pool.horses.size() == 24 && pool.chariots.empty() && pool.componentTypes.size() == 9 &&
+              pool.componentNames.size() == 9 && pool.tracks.size() == 2 && pool.raceTypes.size() == 3,
+          "the default roster holds 8 drivers, 24 horses, 9 named chariot parts (no ready chariots), 2 tracks, 3 race types");
     check(!pool.drivers[0].name.empty() && pool.drivers[0].character.role == race::ActorRole::driver &&
               pool.horses[0].character.role == race::ActorRole::horse,
           "names are read, roles come from the list");
@@ -129,7 +129,9 @@ void defaultFiles() {
                 roster::SetupCrew crew;
                 crew.driverId = pool.drivers[c].character.characterId;
                 for (std::size_t h = 0; h < horses; ++h) crew.horseIds.push_back(pool.horses[c * horses + h].character.characterId);
-                crew.chariotId = pool.chariots[c].chariotId;
+                crew.frameTypeId = "frame.standard";
+                crew.runningGearTypeId = "gear.standard";
+                crew.harnessTypeId = "harness.standard";
                 s.crews.push_back(crew);
             }
             const auto b = roster::buildRaceInput(pool, s);
@@ -205,11 +207,45 @@ void refusals() {
     check(refused([](auto& s) { s.crews[1].driverId = "driver.none"; }, RosterIssueCode::unknownDriver), "unknown driver");
     check(refused([](auto& s) { s.crews[1].horseIds[0] = "horse.none"; }, RosterIssueCode::unknownHorse), "unknown horse");
     check(refused([](auto& s) { s.crews[1].horseIds[0] = "driver.titus"; }, RosterIssueCode::unknownHorse), "a driver is no horse");
-    check(refused([](auto& s) { s.crews[1].chariotId = "chariot.none"; }, RosterIssueCode::unknownChariot), "unknown chariot");
+    check(refused([](auto& s) { s.crews[1].frameTypeId = "frame.none"; }, RosterIssueCode::unknownComponentType),
+          "unknown frame");
+    check(refused([](auto& s) { s.crews[1].harnessTypeId = "gear.racing"; }, RosterIssueCode::wrongComponentKind),
+          "a part of another kind");
+    check(refused([](auto& s) { s.crews[1].runningGearTypeId.clear(); }, RosterIssueCode::invalidSetup), "a missing part");
+    check(refused([](auto& s) { s.crews[1].chariotId = "chariot.1"; }, RosterIssueCode::invalidSetup),
+          "a chariot and parts together");
     check(refused([](auto& s) { s.crews[1].horseIds.pop_back(); }, RosterIssueCode::wrongHorseCount), "too few horses for the type");
     check(refused([](auto& s) { s.crews[1].driverId = s.crews[0].driverId; }, RosterIssueCode::usedTwice), "a driver twice");
     check(refused([](auto& s) { s.crews[1].horseIds[0] = s.crews[0].horseIds[0]; }, RosterIssueCode::usedTwice), "a horse twice");
-    check(refused([](auto& s) { s.crews[1].chariotId = s.crews[0].chariotId; }, RosterIssueCode::usedTwice), "a chariot twice");
+    {
+        // Parts serve several crews (GDD §22): the same three parts twice build.
+        auto same = defaultSetup();
+        same.crews[1].frameTypeId = same.crews[0].frameTypeId;
+        same.crews[1].runningGearTypeId = same.crews[0].runningGearTypeId;
+        same.crews[1].harnessTypeId = same.crews[0].harnessTypeId;
+        check(roster::buildRaceInput(pool, same).ok(), "two crews may race the same parts");
+    }
+    {
+        // A roster with ready chariots (G2) still works: by ID, once each.
+        auto withChariots = pool;
+        withChariots.chariots = {{"chariot.1", "Первая", "frame.light", "gear.racing", "harness.tight"},
+                                 {"chariot.2", "Вторая", "frame.heavy", "gear.standard", "harness.loose"}};
+        check(roster::validateRoster(withChariots).empty(), "ready chariots are still valid");
+        auto s = defaultSetup();
+        for (std::size_t i = 0; i < 2; ++i) {
+            s.crews[i].frameTypeId.clear();
+            s.crews[i].runningGearTypeId.clear();
+            s.crews[i].harnessTypeId.clear();
+            s.crews[i].chariotId = withChariots.chariots[i].chariotId;
+        }
+        const auto b = roster::buildRaceInput(withChariots, s);
+        check(b.ok() && b.input->crews[0].frameTypeId == "frame.light" && b.input->crews[1].harnessTypeId == "harness.loose",
+              "a ready chariot gives its parts");
+        s.crews[1].chariotId = "chariot.1";
+        check(has(roster::buildRaceInput(withChariots, s).issues, RosterIssueCode::usedTwice), "a chariot twice");
+        s.crews[1].chariotId = "chariot.none";
+        check(has(roster::buildRaceInput(withChariots, s).issues, RosterIssueCode::unknownChariot), "unknown chariot");
+    }
     check(refused([](auto& s) { s.crews[1].crewId = "crew.cassius"; }, RosterIssueCode::duplicateId), "a crew ID twice");
     check(refused([](auto& s) { s.crews[1].startLane = 2; }, RosterIssueCode::invalidStart), "lane without row");
     check(refused([](auto& s) { s.crews[1].startLane = 9; s.crews[1].startRow = 0; }, RosterIssueCode::invalidStart), "no such lane");
@@ -245,11 +281,23 @@ void rosterChecks() {
     };
     check(broken([](auto& r) { r.horses[1].character.characterId = r.drivers[0].character.characterId; },
                  RosterIssueCode::duplicateId), "character IDs are unique across drivers and horses");
-    check(broken([](auto& r) { r.chariots[1].chariotId = r.chariots[0].chariotId; }, RosterIssueCode::duplicateId), "chariot IDs");
-    check(broken([](auto& r) { r.chariots[0].frameTypeId = "frame.none"; }, RosterIssueCode::unknownComponentType),
+    auto twoChariots = [](roster::Roster& r) {
+        r.chariots = {{"chariot.1", "Первая", "frame.light", "gear.racing", "harness.tight"},
+                      {"chariot.2", "Вторая", "frame.heavy", "gear.standard", "harness.loose"}};
+    };
+    check(broken([&](auto& r) { twoChariots(r); r.chariots[1].chariotId = r.chariots[0].chariotId; }, RosterIssueCode::duplicateId),
+          "chariot IDs");
+    check(broken([&](auto& r) { twoChariots(r); r.chariots[0].frameTypeId = "frame.none"; }, RosterIssueCode::unknownComponentType),
           "a chariot names known component types");
-    check(broken([](auto& r) { r.chariots[0].frameTypeId = "gear.standard"; }, RosterIssueCode::wrongComponentKind),
+    check(broken([&](auto& r) { twoChariots(r); r.chariots[0].frameTypeId = "gear.standard"; }, RosterIssueCode::wrongComponentKind),
           "of the right kind");
+    check(broken([](auto& r) {
+              std::erase_if(r.componentTypes, [](const auto& t) { return t.kind == race::ComponentKind::harness; });
+              std::erase_if(r.componentNames, [](const auto& n) { return n.first.rfind("harness.", 0) == 0; });
+          }, RosterIssueCode::invalidComponentType),
+          "without ready chariots every kind of part is needed");
+    check(broken([](auto& r) { r.componentNames["frame.none"] = "Нет"; }, RosterIssueCode::unknownComponentType),
+          "a name for an unknown part");
     check(broken([](auto& r) { r.tracks[0].track.sections[0].lengthMeters = -5.0; }, RosterIssueCode::invalidTrack),
           "tracks follow the race's track rules");
     check(broken([](auto& r) { r.tracks[0].track.sections[3].obstacles.clear(); }, RosterIssueCode::invalidTrack),
@@ -303,16 +351,17 @@ void json() {
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
              {"\"category\": 2", "\"category\": 3"},
              {"\"category\": 2", "\"category\": 0"},
-             {"\"chariotId\": \"chariot.1\",", "\"chariotId\": 1,"},
+             {"\"typeId\": \"frame.light\",", "\"typeId\": 1,"},
              {"\"maxCrews\": 6", "\"maxCrews\": -1"}}) {
         auto text = readFixture("roster/default_roster.json5");
         text.replace(text.find(from), from.size(), to);
         check(!race::json::parseRoster(text).ok(), "roster refused: " + to);
     }
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
-             {"\"chariotId\": \"chariot.2\"", "\"chariotId\": \"chariot.2\", \"startLane\": -1, \"startRow\": 0"},
-             {"\"chariotId\": \"chariot.2\"", "\"chariotId\": \"chariot.2\", \"startLane\": null, \"startRow\": 0"},
-             {"\"chariotId\": \"chariot.2\"", "\"chariotId\": \"chariot.2\", \"plan\": 3"},
+             {"\"driverId\": \"driver.marcus\"", "\"driverId\": \"driver.marcus\", \"startLane\": -1, \"startRow\": 0"},
+             {"\"driverId\": \"driver.marcus\"", "\"driverId\": \"driver.marcus\", \"startLane\": null, \"startRow\": 0"},
+             {"\"driverId\": \"driver.marcus\"", "\"driverId\": \"driver.marcus\", \"plan\": 3"},
+             {"\"driverId\": \"driver.marcus\"", "\"driverId\": \"driver.marcus\", \"frameTypeId\": 3"},
              {"\"seed\": 7", "\"seed\": 7, \"laps\": -2"}}) {
         auto text = readFixture("roster/default_setup.json5");
         text.replace(text.find(from), from.size(), to);

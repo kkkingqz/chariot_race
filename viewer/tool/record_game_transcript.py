@@ -27,8 +27,14 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 def quick_setup(roster, seed=1):
     race_type = next((r for r in roster["raceTypes"] if r["category"] == 2), roster["raceTypes"][0])
     per = race_type["category"]
-    crews = min(len(roster["drivers"]), len(roster["horses"]) // per, len(roster["chariots"]),
-                race_type.get("maxCrews", 6), 6)
+    crews = min(len(roster["drivers"]), len(roster["horses"]) // per, race_type.get("maxCrews", 6), 6)
+    # Chariots of parts (H2): the roster's parts of each kind in turn.
+    def part(kind, i, which):
+        parts = [c["typeId"] for c in roster.get("componentTypes", []) if c["kind"] == kind]
+        if not parts:
+            return ""
+        n = len(parts)
+        return parts[(i + which * (1 + i // n)) % n]
     track = roster["tracks"][0]
     def strip(value, prefix):
         return value[len(prefix):] if value.startswith(prefix) else value
@@ -40,7 +46,8 @@ def quick_setup(roster, seed=1):
         name = driver[len("driver."):] if driver.startswith("driver.") else driver
         crew = {"crewId": f"crew.{name}" if name else f"crew.{i}", "driverId": driver,
                 "horseIds": [roster["horses"][i * per + h]["characterId"] for h in range(per)],
-                "chariotId": roster["chariots"][i]["chariotId"]}
+                "frameTypeId": part("frame", i, 0), "runningGearTypeId": part("running_gear", i, 1),
+                "harnessTypeId": part("harness", i, 2)}
         if i == 0:
             crew["controlMode"] = "player_driver"
         setup["crews"].append(crew)

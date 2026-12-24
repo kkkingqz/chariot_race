@@ -73,7 +73,6 @@ void main() {
       choice.assign(0, 0, horseB);
       expect(a.horseIds[0], horseB);
       expect(b.horseIds[1], horseA);
-      choice.assign(3, RaceChoice.chariotSlot, a.chariotId);
       expect(choice.problems(), isEmpty);
       expect(choice.usedBy(a.driverId, RaceChoice.driverSlot, 3), 0);
       expect(choice.usedBy(a.driverId, RaceChoice.driverSlot, 0), isNull);
@@ -82,6 +81,34 @@ void main() {
       final horse = choice.crews[5].horseIds[3];
       choice.assign(0, 0, horse);
       expect(choice.crews[0].horseIds[0], horse);
+      expect(choice.problems(), isEmpty);
+    });
+
+    test('chariots of parts: different ones at first, any part per crew', () {
+      final roster = _roster();
+      final choice = RaceChoice.initial(roster);
+      expect(roster.chariots, isEmpty, reason: 'no ready chariots (H2)');
+      expect(roster.componentsOf(RaceChoice.kindFrame), hasLength(3));
+      final chariots = {
+        for (final c in choice.crews) (c.frameId, c.gearId, c.harnessId),
+      };
+      expect(chariots.length, greaterThan(1));
+      choice.setPart(1, RaceChoice.kindHarness, 'harness.loose');
+      final setup = choice.toSetup();
+      final crew =
+          ((setup['crews']! as List<Object?>)[1]! as Map<String, Object?>);
+      expect(crew['harnessTypeId'], 'harness.loose');
+      expect(crew.containsKey('chariotId'), isFalse);
+      expect(
+        choice.chariotName(choice.crews[1]),
+        startsWith('${roster.nameOf(choice.crews[1].frameId)}, '),
+      );
+      expect(choice.chariotName(choice.crews[1]), endsWith('свободная сбруя'));
+      // A new crew gets parts too, even when every crew is out.
+      while (choice.canAddCrew) {
+        choice.addCrew();
+      }
+      expect(choice.crews, hasLength(RaceChoice.crewLimit));
       expect(choice.problems(), isEmpty);
     });
 
@@ -101,7 +128,12 @@ void main() {
         rosterId: 'r',
         drivers: const [RosterEntry('driver.a', 'A'), RosterEntry('a', 'A2')],
         horses: const [RosterEntry('h1', 'H1'), RosterEntry('h2', 'H2')],
-        chariots: const [RosterEntry('c1', 'C1'), RosterEntry('c2', 'C2')],
+        chariots: const [],
+        components: const [
+          RosterComponent('f', 'frame', 'F', {}),
+          RosterComponent('g', 'running_gear', 'G', {}),
+          RosterComponent('h', 'harness', 'H', {}),
+        ],
         tracks: const [RosterTrack('t', 'T', 1, 2)],
         raceTypes: const [RosterRaceType('race.single', 'S', 1)],
         raw: const {},
@@ -171,11 +203,20 @@ void main() {
       final choice = RaceChoice.initial(_roster());
       choice.crews[1].driverId = choice.crews[0].driverId;
       choice.crews[2].horseIds = [...choice.crews[0].horseIds];
-      choice.crews[3].chariotId = choice.crews[0].chariotId;
+      // Two crews may race the same parts (H2); a missing part is a problem.
+      choice.crews[3]
+        ..frameId = choice.crews[0].frameId
+        ..gearId = choice.crews[0].gearId
+        ..harnessId = choice.crews[0].harnessId;
+      choice.crews[4].gearId = 'gear.none';
       final problems = choice.problems();
       expect(problems.where((p) => p.contains('уже правит')), hasLength(1));
       expect(problems.where((p) => p.contains('другой упряжке')), hasLength(2));
-      expect(problems.where((p) => p.contains('уже занята')), hasLength(1));
+      expect(
+        problems.where((p) => p.contains('не выбрана ходовая')),
+        hasLength(1),
+      );
+      expect(problems, hasLength(4));
       choice.crews.clear();
       expect(choice.problems(), contains('Нет ни одного экипажа.'));
     });

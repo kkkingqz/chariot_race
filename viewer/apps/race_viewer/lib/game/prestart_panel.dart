@@ -700,6 +700,60 @@ class _PreStartPanelState extends State<PreStartPanel> {
       ),
     );
 
+    // A chariot part: every part of the kind (parts may serve several crews),
+    // each with what it does in the list.
+    Widget part(String label, Key key, String kind, String value) {
+      final parts = _roster.componentsOf(kind);
+      return SizedBox(
+        width: 190,
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            isDense: true,
+            border: const OutlineInputBorder(),
+            contentPadding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              key: key,
+              value: parts.any((c) => c.typeId == value) ? value : null,
+              isExpanded: true,
+              isDense: true,
+              itemHeight: null,
+              menuWidth: 300,
+              selectedItemBuilder: (context) => [
+                for (final c in parts)
+                  Text(partShortName(c), overflow: TextOverflow.ellipsis),
+              ],
+              items: [
+                for (final c in parts)
+                  DropdownMenuItem(
+                    value: c.typeId,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(c.name),
+                          Text(
+                            partDetails(c),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+              onChanged: (id) {
+                if (id != null) _change(() => _choice.setPart(index, kind, id));
+              },
+            ),
+          ),
+        ),
+      );
+    }
+
     return Card(
       key: Key('crew-$index'),
       color: crew.player
@@ -738,12 +792,23 @@ class _PreStartPanelState extends State<PreStartPanel> {
                       crew.horseIds[h],
                       _roster.horses,
                     ),
-                  pick(
-                    'Колесница',
-                    Key('crew-$index-chariot'),
-                    RaceChoice.chariotSlot,
-                    crew.chariotId,
-                    _roster.chariots,
+                  part(
+                    'Каркас',
+                    Key('crew-$index-frame'),
+                    RaceChoice.kindFrame,
+                    crew.frameId,
+                  ),
+                  part(
+                    'Ходовая',
+                    Key('crew-$index-gear'),
+                    RaceChoice.kindGear,
+                    crew.gearId,
+                  ),
+                  part(
+                    'Сбруя',
+                    Key('crew-$index-harness'),
+                    RaceChoice.kindHarness,
+                    crew.harnessId,
                   ),
                 ],
               ),
@@ -790,4 +855,36 @@ class _PreStartPanelState extends State<PreStartPanel> {
       ),
     );
   }
+}
+
+/// What a chariot part does, in a few words, from its parameters (stub
+/// values until formula tuning, ADR-0012): durability, handling, mass,
+/// rolling drag, control, transfer.
+String partDetails(RosterComponent part) {
+  // Up to three decimals, trailing zeros dropped: 0.025, 1.1, 130.
+  String num(double v) => v
+      .toStringAsFixed(3)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+  final p = part.parameters;
+  return [
+    if (p['massKg'] case final v?) '${num(v)} кг',
+    if (p['handling'] case final v?) 'управляемость ${num(v)}',
+    if (p['control'] case final v?) 'контроль ${num(v)}',
+    if (p['transfer'] case final v?) 'тяга ${num(v)}',
+    if (p['rollingDrag'] case final v?) 'сопротивление ${num(v)}',
+    if (p['durability'] case final v?) 'прочность ${num(v)}',
+  ].join(' · ');
+}
+
+/// A part's name without its kind, for the field that already says the kind:
+/// «Гоночная» in the field «Ходовая».
+String partShortName(RosterComponent part) {
+  final short = part.name
+      .replaceFirst(
+        RegExp(r'\s+(каркас|ходовая|сбруя)$', caseSensitive: false),
+        '',
+      )
+      .trim();
+  return short.isEmpty ? part.name : short;
 }

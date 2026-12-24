@@ -19,7 +19,8 @@ final class RaceNames {
   final RosterSummary? roster;
   final List<String> playerCrews;
 
-  /// Chariot ID by crew ID, from the setup the window sent.
+  /// Chariot ID (or, for a chariot of parts, its name) by crew ID, from the
+  /// setup the window sent.
   final Map<String, String> chariots;
   final Map<String, CrewBegin> _crews;
   final Map<String, TrackSection> _sections;

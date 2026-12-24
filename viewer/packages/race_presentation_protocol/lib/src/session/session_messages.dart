@@ -211,6 +211,7 @@ final class RosterSummary {
     required this.tracks,
     required this.raceTypes,
     required this.raw,
+    this.components = const [],
   });
   final String rosterId;
   final List<RosterEntry> drivers;
@@ -220,15 +221,40 @@ final class RosterSummary {
   final List<RosterRaceType> raceTypes;
   final Map<String, Object?> raw;
 
-  /// The display name of a driver, horse or chariot; the ID when unknown.
+  /// Chariot parts (H2, ADR-0024): crews assemble their chariot from one
+  /// frame, one running gear and one harness.
+  final List<RosterComponent> components;
+
+  /// The parts of one kind (`frame`, `running_gear`, `harness`), in roster order.
+  List<RosterComponent> componentsOf(String kind) => [
+    for (final c in components)
+      if (c.kind == kind) c,
+  ];
+
+  /// The display name of a driver, horse, chariot or chariot part; the ID
+  /// when unknown.
   String nameOf(String id) {
     for (final list in [drivers, horses, chariots]) {
       for (final entry in list) {
         if (entry.id == id) return entry.name;
       }
     }
+    for (final c in components) {
+      if (c.typeId == id) return c.name;
+    }
     return id;
   }
+}
+
+/// A chariot part of the roster: its kind, name and parameters (public, H2).
+final class RosterComponent {
+  const RosterComponent(this.typeId, this.kind, this.name, this.parameters);
+  final String typeId;
+
+  /// `frame`, `running_gear` or `harness`.
+  final String kind;
+  final String name;
+  final Map<String, double> parameters;
 }
 
 final class RosterEntry {
@@ -364,7 +390,28 @@ RosterSummary parseRosterSummary(Map<String, Object?> roster) {
     rosterId: _string(roster, 'rosterId'),
     drivers: entries('drivers', 'characterId'),
     horses: entries('horses', 'characterId'),
-    chariots: entries('chariots', 'chariotId'),
+    chariots: roster.containsKey('chariots')
+        ? entries('chariots', 'chariotId')
+        : const [],
+    components: [
+      if (roster.containsKey('componentTypes'))
+        for (final item in _list(roster, 'componentTypes'))
+          if (item is Map<String, Object?>)
+            RosterComponent(
+              _string(item, 'typeId'),
+              _string(item, 'kind'),
+              _optString(item, 'name') ?? _string(item, 'typeId'),
+              {
+                if (item['parameters'] case final Map<String, Object?> p)
+                  for (final e in p.entries)
+                    if (e.value case final num v) e.key: v.toDouble(),
+              },
+            )
+          else
+            throw const SessionProtocolException(
+              'roster: componentTypes holds a non-object',
+            ),
+    ],
     tracks: [
       for (final item in _list(roster, 'tracks'))
         if (item is Map<String, Object?>)

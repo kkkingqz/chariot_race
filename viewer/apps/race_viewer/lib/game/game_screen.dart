@@ -261,8 +261,18 @@ class GameScreenState extends State<GameScreen>
       for (final crew in crews) {
         if (crew is! Map<String, Object?>) continue;
         final crewId = crew['crewId'];
-        final chariot = crew['chariotId'];
-        if (crewId is String && chariot is String) chariots[crewId] = chariot;
+        if (crewId is! String) continue;
+        if (crew['chariotId'] case final String chariot) {
+          chariots[crewId] = chariot;
+        } else if ((
+              crew['frameTypeId'],
+              crew['runningGearTypeId'],
+              crew['harnessTypeId'],
+            )
+            case (final String f, final String g, final String h)) {
+          // A chariot of parts (H2) reads as its parts.
+          chariots[crewId] = chariotNameOf(roster, f, g, h);
+        }
       }
     }
     _pendingChariots = chariots;

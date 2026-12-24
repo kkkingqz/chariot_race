@@ -60,7 +60,9 @@
         "horse.ventus",
         "horse.aquila"
       ],
-      "chariotId": "chariot.1"
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard"
     },
     {
       "crewId": "crew.marcus",
@@ -69,7 +71,9 @@
         "horse.ferrox",
         "horse.nox"
       ],
-      "chariotId": "chariot.2"
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.racing",
+      "harnessTypeId": "harness.standard"
     },
     {
       "crewId": "crew.lucius",
@@ -78,7 +82,9 @@
         "horse.aurora",
         "horse.tonitrus"
       ],
-      "chariotId": "chariot.3"
+      "frameTypeId": "frame.heavy",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.standard"
     },
     {
       "crewId": "crew.gaius",
@@ -87,7 +93,9 @@
         "horse.celer",
         "horse.fulgur"
       ],
-      "chariotId": "chariot.4"
+      "frameTypeId": "frame.heavy",
+      "runningGearTypeId": "gear.standard",
+      "harnessTypeId": "harness.tight"
     },
     {
       "crewId": "crew.titus",
@@ -96,7 +104,9 @@
         "horse.luna",
         "horse.ignis"
       ],
-      "chariotId": "chariot.5"
+      "frameTypeId": "frame.light",
+      "runningGearTypeId": "gear.racing",
+      "harnessTypeId": "harness.tight"
     },
     {
       "crewId": "crew.decimus",
@@ -105,7 +115,9 @@
         "horse.boreas",
         "horse.zephyrus"
       ],
-      "chariotId": "chariot.6"
+      "frameTypeId": "frame.heavy",
+      "runningGearTypeId": "gear.racing",
+      "harnessTypeId": "harness.tight"
     }
   ],
   "$comment": "H1 regression: a random track (seed 16) where a crew slid out of control and waited for ever for a lane that wrecks kept taken; the race must end (stopped_by_crash), not hit the tick guard."
