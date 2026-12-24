@@ -1471,8 +1471,6 @@ void regainBlockedLane() {
     // behind, never on top of the other; the recovery roll is not repeated.
     const auto [back, backSpy] = run(RegainBlocked::fallBehind);
     if (back) {
-        const double length = crewLength(Ruleset{}, Category::one);
-        (void)length;
         bool regained = true;
         for (const auto& c : backSpy->asked) {
             bool found = false;
@@ -1482,7 +1480,7 @@ void regainBlockedLane() {
         }
         check(!backSpy->asked.empty() && regained, "a crew falling behind regains control later");
         bool once = true;
-        for (const auto& [crew, n] : backSpy->recoveries) once = once && n <= 2;
+        for (const auto& [crew, n] : backSpy->recoveries) once = once && n == 1;
         check(once, "waiting for a slot does not roll the recovery again");
         check(back->status() == SessionStatus::completed, "the race completes when crews fall behind");
     } else check(false, "fall-behind session");
@@ -1500,6 +1498,152 @@ void regainBlockedLane() {
     check(std::fabs(f.fallBehindSpeed({15.0, 12.0, 1.0}) - 11.0) < 1e-12, "FallBehindSpeed: 1 m/s slower than the other");
     check(f.fallBehindSpeed({8.0, 12.0, 1.0}) == 8.0, "FallBehindSpeed never speeds a crew up");
     check(f.fallBehindSpeed({8.0, 0.5, 1.0}) == 0.0, "FallBehindSpeed stops behind a slow or standing crew");
+}
+
+// ADR-0029 review: the hard cases of a taken lane after a slide. Every race
+// must end without a fault; no crew settles on top of another; a pair makes
+// at most one contact per slide; debris is never "fallen in behind".
+namespace regain_cases {
+struct Pol final : ICrewPolicy {
+    std::string slider; int dir; mutable bool done = false;
+    Pol(std::string s, int d) : slider(std::move(s)), dir(d) {}
+    CrewIntent decide(const DecisionContext& c) const override {
+        CrewIntent i;
+        i.targetSpeedMps = 15.0;
+        if (!slider.empty() && c.sectionIndex == 1 && !done && c.crewId == slider && (done = true))
+            i.laneChange = LaneChangeRequest{dir, LaneChangeMode::forced};
+        return i;
+    }
+};
+struct Chk final : StubRaceChecks {
+    std::string slider, wrecker; DriftSide side; bool alwaysSlide;
+    Chk(std::string s, std::string w, DriftSide d, bool a)
+        : StubRaceChecks([] { StubCheckSettings c; c.controlLossFromSeverityMps = 0.0; c.wreckFromSeverityMps = 1e9; return c; }()),
+          slider(std::move(s)), wrecker(std::move(w)), side(d), alwaysSlide(a) {}
+    ControlLossAnswer controlLoss(const ControlLossCheck& c) const override {
+        if (c.crew.crewId != slider && c.crew.crewId != wrecker) return {};
+        ControlLoss loss;
+        loss.durationUs = 300'000;
+        if (c.crew.crewId == slider) loss.drift = side;
+        return {loss};
+    }
+    ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& c) const override {
+        if (c.crew.crewId == wrecker) return {ControlRecoveryOutcome::wreck};
+        return {ControlRecoveryOutcome::regain};
+    }
+    RegainLaneAnswer regainLane(const RegainLaneCheck& c) const override {
+        return alwaysSlide ? RegainLaneAnswer{RegainLane::slideLane} : StubRaceChecks::regainLane(c);
+    }
+    RegainBlockedAnswer regainBlocked(const RegainBlockedCheck& c) const override {
+        asked.push_back(c);
+        return StubRaceChecks::regainBlocked(c);
+    }
+    mutable std::vector<RegainBlockedCheck> asked;
+};
+// Two crews slide into the lane between them side by side on rough ground.
+struct Rough final : StubRaceChecks {
+    mutable std::map<StableId, int> fired;
+    Rough() : StubRaceChecks([] { StubCheckSettings c; c.wreckFromSeverityMps = 1e9; c.controlLossFromSeverityMps = 1e9; return c; }()) {}
+    RoughGroundAnswer roughGround(const RoughGroundCheck& c) const override {
+        if (c.crew.crewId == "crew.2" || fired[c.crew.crewId]++) return {};
+        ControlLoss loss;
+        loss.durationUs = c.crew.crewId == "crew.3" ? 700'000 : 300'000;
+        loss.drift = c.crew.crewId == "crew.1" ? DriftSide::outer : DriftSide::inner;
+        return {loss};
+    }
+    RegainLaneAnswer regainLane(const RegainLaneCheck&) const override { return {RegainLane::slideLane}; }
+};
+
+bool overlapSeen(RaceSession& s, std::uint64_t maxTicks) {
+    const double length = crewLength(Ruleset{}, Category::one);
+    bool overlap = false;
+    for (std::uint64_t t = 0; t < maxTicks && (s.status() == SessionStatus::ready || s.status() == SessionStatus::running); ++t) {
+        s.advance(1);
+        const auto v = s.view();
+        for (std::size_t i = 0; i < v.crews.size(); ++i)
+            for (std::size_t j = i + 1; j < v.crews.size(); ++j) {
+                const auto& a = v.crews[i];
+                const auto& b = v.crews[j];
+                if (a.status != CrewStatus::racing || b.status != CrewStatus::racing || a.lane != b.lane) continue;
+                if (a.controlLost || b.controlLost || a.targetLane || b.targetLane) continue;
+                if (std::fabs(a.progressMeters - b.progressMeters) < length - 1e-6) overlap = true;
+            }
+    }
+    return overlap;
+}
+
+int pairContacts(const RaceSession& s, const StableId& a, const StableId& b) {
+    int n = 0;
+    for (const auto& e : eventsOf(s, EventType::contact))
+        if ((e.crewId == a && e.otherCrewId == b) || (e.crewId == b && e.otherCrewId == a)) ++n;
+    return n;
+}
+} // namespace regain_cases
+
+void regainBlockedHardCases() {
+    using namespace regain_cases;
+    {
+        // Abreast on three lanes, crew.3 forces into lane 1 and slides there
+        // beside crew.2; it always wants that lane back.
+        auto in = straightTrack(3, 3, 500.0);
+        in.track.sections = {{"a", SectionKind::straight, 150.0, 3, 0.0, 0.0}, {"b", SectionKind::straight, 600.0, 3, 0.0, 0.0}};
+        for (int k = 0; k < 3; ++k) { in.crews[k].startLane = static_cast<std::uint32_t>(k); in.crews[k].startRow = 0; }
+        auto chk = std::make_shared<Chk>("crew.3", "", DriftSide::inner, true);
+        auto created = RaceSession::create(in, {}, portsOf(std::make_shared<Pol>("crew.3", -1), chk, nullptr));
+        if (created.session) {
+            const bool overlap = overlapSeen(*created.session, 20000);
+            check(!chk->asked.empty(), "abreast: the taken lane is judged by RegainBlocked");
+            check(created.session->status() == SessionStatus::completed && !overlap,
+                  "abreast: the race completes and nobody settles on top of another");
+            // The forced change's contact starts the slide; regaining makes at
+            // most one more with that crew.
+            check(pairContacts(*created.session, "crew.3", "crew.2") <= 2, "abreast: one regain contact per pair and slide");
+        } else check(false, "abreast session");
+    }
+    {
+        // Two crews slide into the lane between them, side by side: only the
+        // one behind brakes, so they part (it used to stop both for ever).
+        auto in = fixtures::surfacesDemoInput(Category::one, 3);
+        in.track.laps = 1;
+        in.track.laneCount = 3;
+        in.track.sections = {{"a", SectionKind::straight, 150.0, 3, 0.0, 0.0}, {"b", SectionKind::rough, 30.0, 3, 0.0, 0.0},
+                             {"c", SectionKind::straight, 600.0, 3, 0.0, 0.0}};
+        in.track.sections[1].roughness = 0.3;
+        for (auto& ch : in.characters) { ch.attributes = CharacterAttributes{}; ch.skills.clear(); ch.traits.clear(); }
+        for (auto& cr : in.crews) {
+            cr.frameTypeId = in.crews[0].frameTypeId;
+            cr.runningGearTypeId = in.crews[0].runningGearTypeId;
+            cr.harnessTypeId = in.crews[0].harnessTypeId;
+            cr.plan = in.crews[0].plan;
+        }
+        in.crews[0].startLane = 0; in.crews[0].startRow = 0;
+        in.crews[1].startLane = 1; in.crews[1].startRow = 3;
+        in.crews[2].startLane = 2; in.crews[2].startRow = 0;
+        auto created = RaceSession::create(in, {}, portsOf(std::make_shared<Pol>("", 0), std::make_shared<Rough>(), nullptr));
+        if (created.session) {
+            const bool overlap = overlapSeen(*created.session, 20000);
+            check(created.session->status() == SessionStatus::completed && !overlap,
+                  "two crews sliding into one lane side by side part and the race completes");
+            check(pairContacts(*created.session, "crew.1", "crew.3") <= 1, "side by side: at most one contact between them");
+        } else check(false, "side-by-side session");
+    }
+    {
+        // Debris in the slot: crew.1 wrecks in lane 0 while crew.2 slides in
+        // beside it; crew.2 settles in its other lane instead of stopping
+        // inside the debris.
+        auto in = straightTrack(2, 2, 500.0);
+        in.track.sections = {{"a", SectionKind::straight, 150.0, 2, 0.0, 0.0}, {"b", SectionKind::straight, 600.0, 2, 0.0, 0.0}};
+        for (int k = 0; k < 2; ++k) { in.crews[k].startLane = static_cast<std::uint32_t>(k); in.crews[k].startRow = 0; }
+        auto chk = std::make_shared<Chk>("crew.2", "crew.1", DriftSide::inner, true);
+        auto created = RaceSession::create(in, {}, portsOf(std::make_shared<Pol>("crew.2", -1), chk, nullptr));
+        if (created.session) {
+            auto& s = *created.session;
+            while (s.status() == SessionStatus::ready || s.status() == SessionStatus::running) s.advance(1);
+            check(s.status() == SessionStatus::completed, "debris in the slot: the race ends without a fault");
+            check(!eventsOf(s, EventType::control_regained, "crew.2").empty(),
+                  "debris in the slot: the crew settles in its other lane and regains control");
+        } else check(false, "debris session");
+    }
 }
 
 void incidentDeterminism() {
@@ -1645,6 +1789,7 @@ int main() {
     staminaAccounting();
     regainIntoTakenLane();
     regainBlockedLane();
+    regainBlockedHardCases();
     incidentDeterminism();
     finishDetails();
     followerAtFinish();

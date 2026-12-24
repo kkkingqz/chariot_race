@@ -904,7 +904,12 @@ void RaceSession::resolveSideContacts(std::int64_t t0Us) {
                         touches = checks_->slideContact(check).contact;
                     }
                     // A slide's contact belongs to the loss of control that caused it.
-                    if (touches) contact(hitter, hit, kind, severity, t0Us, sliding ? intruder.controlIncident : 0);
+                    if (touches) {
+                        // ADR-0029: the slide's contact counts as its one contact
+                        // with that crew when it later regains into its lane.
+                        if (sliding) intruder.regainContacted = hit;
+                        contact(hitter, hit, kind, severity, t0Us, sliding ? intruder.controlIncident : 0);
+                    }
                     else if (sliding && crews_[hit].status == CrewStatus::racing && crews_[hit].controlLostUntilUs < 0) {
                         // The crew alongside got out of the way: it pays with speed
                         // (DodgeSpeed formula) and the driver's effort (none when riderless).
@@ -1030,6 +1035,16 @@ void RaceSession::startLaneChanges(std::int64_t t0Us) {
     }
 }
 
+// How far b's front is ahead of a's front on a lane (negative: behind, the
+// nearer way round the lap), and how much of the two overlap along it.
+std::pair<double, double> RaceSession::leadAndOverlap(const Crew& a, const Crew& b, std::uint32_t lane) const {
+    const double lap = track_.lapLength(lane);
+    double lead = positiveModulo(positionOn(b, lane) - positionOn(a, lane), lap);
+    if (lead > lap / 2.0) lead -= lap;
+    const double overlap = lead >= 0.0 ? std::max(0.0, b.length - lead) : std::max(0.0, a.length + lead);
+    return {lead, overlap};
+}
+
 double RaceSession::targetSpeed(const Crew& crew, bool* heldBack) const {
     if (heldBack) *heldBack = false;
     const double dt = input_.tickDurationUs / 1e6;
@@ -1046,7 +1061,7 @@ double RaceSession::targetSpeed(const Crew& crew, bool* heldBack) const {
             FallBehindSpeedInput behind;
             behind.speedMps = crew.speed;
             behind.otherSpeedMps = other.wreck ? 0.0 : other.speed;
-            behind.overlapMeters = 0.0;
+            if (crew.driftLane) behind.overlapMeters = leadAndOverlap(crew, other, *crew.driftLane).second;
             const double slower = formulas_->fallBehindSpeed(behind);
             if (std::isfinite(slower)) target = std::min(target, slower);
         }
@@ -1719,7 +1734,9 @@ bool RaceSession::tick() {
         toOwn[i] = checks_->regainLane(where).lane == RegainLane::ownLane;
     }
     for (const auto i : regaining) {
-        if (crews_[i].driftLane) settle[i] = toOwn[i] ? crews_[i].lane : *crews_[i].driftLane;
+        // A crew already waiting for a slot stays where it slid until it
+        // actually settles, so every crew sees it in the same place.
+        if (crews_[i].driftLane && !crews_[i].waitingForLane) settle[i] = toOwn[i] ? crews_[i].lane : *crews_[i].driftLane;
     }
     for (const auto i : regaining) {  // Commit in crewId order, each into a free slot only.
         auto& crew = crews_[i];
@@ -1727,19 +1744,20 @@ bool RaceSession::tick() {
         if (crew.driftLane) {
             const std::uint32_t lane = toOwn[i] ? crew.lane : *crew.driftLane;
             settle[i].reset();
+            std::uint32_t target = lane;
             if (const auto blocker = blockerOn(i, lane)) {
-                // Taken (owner, 2026-12-24, ADR-0029): fall in behind the crew
-                // there with room to brake, else a contact with it. Until the
-                // slot is clear the crew holds only the lane it slid into.
+                // Taken (owner, 2026-12-24, ADR-0029): with room to brake the
+                // crew falls in behind the crew there, too close it is a
+                // contact. Until a slot is clear the crew holds only the lane
+                // it slid into.
                 const std::size_t j = *blocker;
                 auto& other = crews_[j];
                 crew.waitingForLane = true;
-                const double lap = track_.lapLength(lane);
-                double lead = positiveModulo(positionOn(other, lane) - positionOn(crew, lane), lap);
-                if (lead > lap / 2.0) lead -= lap;
-                const double overlap = lead >= 0.0 ? std::max(0.0, other.length - lead) : std::max(0.0, crew.length + lead);
-                bool fallBehind = crew.fallingBehind == j || crew.regainContacted == j;
-                if (!fallBehind) {
+                const auto [lead, overlap] = leadAndOverlap(crew, other, lane);
+                // One contact per pair and slide: the slide's own, or one either
+                // of the two made on regaining.
+                const bool touched = crew.regainContacted == j || other.regainContacted == i;
+                if (!touched && crew.fallingBehind != j) {
                     RegainBlockedCheck blocked;
                     blocked.frame = frame(t1Us, crew.controlIncident);
                     blocked.crew = checkCrew(crew);
@@ -1750,8 +1768,7 @@ bool RaceSession::tick() {
                     blocked.speedMps = crew.speed;
                     blocked.otherSpeedMps = other.wreck ? 0.0 : other.speed;
                     blocked.otherIsDebris = other.wreck;
-                    fallBehind = checks_->regainBlocked(blocked).outcome == RegainBlocked::fallBehind;
-                    if (!fallBehind) {
+                    if (checks_->regainBlocked(blocked).outcome == RegainBlocked::contact) {
                         ContactSeverityInput hard;
                         hard.kind = other.wreck ? ContactKind::obstacle : ContactKind::side;
                         hard.hitterSpeedMps = crew.speed;
@@ -1760,30 +1777,43 @@ bool RaceSession::tick() {
                         hard.fromSide = true;
                         const double severity = std::max(0.0, formulas_->contactSeverity(hard));
                         crew.regainContacted = j;
+                        crew.fallingBehind.reset();
                         contact(i, j, hard.kind, severity, t1Us, crew.controlIncident);
                     }
                 }
                 if (crew.status != CrewStatus::racing) continue;
-                if (fallBehind) {
-                    // Brakes (FallBehindSpeed formula, see targetSpeed) and looks
-                    // again next tick.
-                    crew.fallingBehind = j;
-                    crew.controlLostUntilUs = t1Us + input_.tickDurationUs;
+                const std::uint32_t otherLane = toOwn[i] ? *crew.driftLane : crew.lane;
+                if (other.wreck) {
+                    // Debris: nothing to fall in behind (the crew already
+                    // overlaps it). It settles in its other lane when that is
+                    // free, else it looks again later.
+                    crew.fallingBehind.reset();
+                    if (otherLane == lane || !freeFor(i, otherLane)) {
+                        crew.controlLostUntilUs = t1Us + std::max<std::int64_t>(rules_.decisionRetryUs, input_.tickDurationUs);
+                        continue;
+                    }
+                    target = otherLane;
                 } else {
-                    crew.controlLostUntilUs = t1Us + std::max<std::int64_t>(rules_.decisionRetryUs, input_.tickDurationUs);
+                    // Only the crew behind brakes (ties: the later crew); the
+                    // crew ahead runs on and settles once it is clear ahead.
+                    // Both look again next tick.
+                    const bool behind = lead > 0.0 || (lead == 0.0 && i > j);
+                    if (behind && other.fallingBehind != i) crew.fallingBehind = j;
+                    else crew.fallingBehind.reset();
+                    crew.controlLostUntilUs = t1Us + input_.tickDurationUs;
+                    continue;
                 }
-                continue;
             }
-            crew.lane = lane;
+            crew.lane = target;
             ++crew.manoeuvres;
-            settle[i] = lane;
+            settle[i] = target;
         }
         crew.controlLostUntilUs = -1;
         crew.waitingForLane = false;
         crew.fallingBehind.reset();
         crew.regainContacted.reset();
         crew.driftLane.reset();
-        crew.decisionDue = true;
+        crew.decisionDue = !crew.riderless;  // Horses without a driver make no decisions.
         RaceEvent event;
         event.type = EventType::control_regained;
         event.timeUs = t1Us;
@@ -2880,6 +2910,12 @@ std::uint64_t RaceSession::digest() const {
         d.add(static_cast<std::uint64_t>(crew.changeAttempts));
         d.add(static_cast<std::uint64_t>(crew.driftLane.value_or(0xffffffffu)));
         d.add(static_cast<std::uint64_t>(crew.controlLostUntilUs));
+        // ADR-0029 state, only when set (older digests stay the same).
+        if (crew.waitingForLane || crew.fallingBehind || crew.regainContacted) {
+            d.add(static_cast<std::uint64_t>(crew.waitingForLane));
+            d.add(static_cast<std::uint64_t>(crew.fallingBehind.value_or(0xffffffffu)));
+            d.add(static_cast<std::uint64_t>(crew.regainContacted.value_or(0xffffffffu)));
+        }
         d.add(static_cast<std::uint64_t>(crew.wreck));
         d.add(static_cast<std::uint64_t>(crew.dnfReason));
         d.add(crew.length);

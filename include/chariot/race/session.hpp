@@ -513,6 +513,7 @@ private:
     [[nodiscard]] double lanePosition(const Crew& crew) const;
     [[nodiscard]] double positionOn(const Crew& crew, std::uint32_t lane) const;
     [[nodiscard]] double targetSpeed(const Crew& crew, bool* heldBack = nullptr) const;
+    std::pair<double, double> leadAndOverlap(const Crew& a, const Crew& b, std::uint32_t lane) const;
 
     RaceInput input_;
     Ruleset rules_;
