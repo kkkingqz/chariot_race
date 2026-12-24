@@ -46,7 +46,13 @@ std::string readFixture(const std::string& name) {
     return buffer.str();
 }
 
-roster::Roster defaultRoster() { return race::json::parseRoster(readFixture("roster/default_roster.json5")).value.value_or(roster::Roster{}); }
+// The default roster with its relations file (H4), as the game reads it.
+roster::Roster defaultRoster() {
+    auto out = race::json::parseRoster(readFixture("roster/default_roster.json5")).value.value_or(roster::Roster{});
+    out.relationships = race::json::parseRelations(readFixture("roster/default_relations.json5"))
+                            .value.value_or(std::vector<race::Relationship>{});
+    return out;
+}
 roster::RaceSetup defaultSetup() { return race::json::parseRaceSetup(readFixture("roster/default_setup.json5")).value.value_or(roster::RaceSetup{}); }
 
 race::Ruleset baselineRules() {
@@ -137,7 +143,8 @@ void helloAndStart() {
               view["drivers"][0]["worldview"]["others"] == "kind" && view["skills"].size() == 23 &&
               view["traits"].size() == 5,
           "characters come with their values, the skill and trait lists too");
-    check(!view.contains("relationships"), "the public roster carries no relationships");
+    check(view["relationships"].size() == 9 && view["relationships"][6]["fromId"] == "horse.ventus",
+          "relationships come too, horses' as well (H4)");
     check(view["tracks"][0].contains("sections"), "tracks are public with their sections");
 
     Harness debug(presentation::Scope::debug);

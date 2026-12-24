@@ -135,9 +135,35 @@ final class RaceChoice {
     }
   }
 
-  /// How many characters in the race have values of their own (the ones
-  /// the setup sends).
-  int get racingEdits => edits.keys.where(racing.contains).length;
+  /// How many changes the setup sends: characters in the race with values
+  /// of their own, and relationships between characters in the race.
+  int get racingEdits {
+    final r = racing;
+    return edits.keys.where(r.contains).length +
+        relationEdits.keys
+            .where((p) => r.contains(p.$1) && r.contains(p.$2))
+            .length;
+  }
+
+  /// H4 (ADR-0026): relationships changed for this race, by (from, to);
+  /// only those that differ from the roster's.
+  final relationEdits = <(String, String), Relation>{};
+
+  /// The relationship of [from] to [to] in this race: changed, else the
+  /// roster's, else 0 0 0.
+  Relation relationOf(String from, String to) =>
+      relationEdits[(from, to)] ?? roster.relationOf(from, to);
+
+  /// Sets the relationship of [from] to [to] for this race. Back to the
+  /// roster's, the change is dropped.
+  void setRelation(String from, String to, Relation value) {
+    if (from == to) return;
+    if (value == roster.relationOf(from, to)) {
+      relationEdits.remove((from, to));
+    } else {
+      relationEdits[(from, to)] = value;
+    }
+  }
 
   /// Every character in the race (drivers and horses of the crews).
   Set<String> get racing => {
@@ -162,6 +188,7 @@ final class RaceChoice {
       ..track = track?.copy()
       ..laps = laps
       ..edits.addAll({for (final e in edits.entries) e.key: e.value.copy()})
+      ..relationEdits.addAll(relationEdits)
       ..seed = seed;
     other.crews.addAll(crews.map((c) => c.copy()));
     return other;
@@ -445,6 +472,16 @@ final class RaceChoice {
       'characters': [
         for (final e in edits.entries)
           if (racing.contains(e.key)) e.value.toJson(e.key),
+      ],
+    // Relationships changed for this race, between characters who race
+    // (H4); 0 0 0 removes the roster's pair.
+    if (relationEdits.keys.any(
+      (p) => racing.contains(p.$1) && racing.contains(p.$2),
+    ))
+      'relationships': [
+        for (final e in relationEdits.entries)
+          if (racing.contains(e.key.$1) && racing.contains(e.key.$2))
+            e.value.toJson(e.key.$1, e.key.$2),
       ],
     'crews': [
       for (final (i, crew) in crews.indexed)

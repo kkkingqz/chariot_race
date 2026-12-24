@@ -541,8 +541,27 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
     }
     for (const auto& t : roster.componentTypes)
         if (usedTypes.count(t.typeId) != 0) in.componentTypes.push_back(t);
+    // The roster's relationships between those who race, then this race's
+    // own pairs (H4): a pair given replaces the roster's, 0 0 0 removes it.
+    std::map<std::pair<StableId, StableId>, std::size_t> given;
+    for (std::size_t i = 0; i < setup.relationships.size(); ++i) {
+        const auto& r = setup.relationships[i];
+        const auto field = indexed("relationships", i);
+        if (usedCharacters.count(r.fromId) == 0 || usedCharacters.count(r.toId) == 0 || r.fromId == r.toId)
+            add(RosterIssueCode::invalidRelationship, field, "a relationship joins two different characters of the race");
+        for (const auto& [value, name] : {std::pair{r.affection, ".affection"}, {r.trust, ".trust"}, {r.respect, ".respect"}})
+            if (value < -3 || value > 3) add(RosterIssueCode::invalidRelationship, field + name, "must be -3..+3");
+        if (!given.emplace(std::pair{r.fromId, r.toId}, i).second)
+            add(RosterIssueCode::duplicateId, field, "at most one relationship per (from, to)");
+    }
+    auto zero = [](const race::Relationship& r) { return r.affection == 0 && r.trust == 0 && r.respect == 0; };
     for (const auto& r : roster.relationships)
-        if (usedCharacters.count(r.fromId) != 0 && usedCharacters.count(r.toId) != 0) in.relationships.push_back(r);
+        if (usedCharacters.count(r.fromId) != 0 && usedCharacters.count(r.toId) != 0 &&
+            given.count({r.fromId, r.toId}) == 0)
+            in.relationships.push_back(r);
+    for (const auto& r : setup.relationships)
+        if (!zero(r) && given.at({r.fromId, r.toId}) == static_cast<std::size_t>(&r - setup.relationships.data()))
+            in.relationships.push_back(r);
     if (!result.issues.empty()) return result;
     for (const auto& issue : race::validateInput(in).issues)
         add(RosterIssueCode::invalidInput, issue.field, std::string(race::toString(issue.code)) + ": " + issue.message);

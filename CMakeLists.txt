@@ -224,9 +224,13 @@ if(BUILD_TESTING)
         add_test(NAME cli-run-injuries COMMAND race-cli run ${FX}/lanes/oval_v4.json --rules ${FX}/rules/baseline.json
                  --policy utility --injuries ${FX}/catalog/injuries.json)
         add_test(NAME cli-validate-decisions-file COMMAND race-cli validate ${FX}/lanes/oval_v4.json)
-        add_test(NAME cli-roster COMMAND race-cli roster ${FX}/roster/default_roster.json5)
+        add_test(NAME cli-roster COMMAND race-cli roster ${FX}/roster/default_roster.json5 --relations ${FX}/roster/default_relations.json5)
+        # H4 (ADR-0026): a relations file naming a character the roster lacks is refused.
+        add_test(NAME cli-roster-bad-relations COMMAND race-cli roster ${FX}/roster/default_roster.json5
+                 --relations ${FX}/roster/bad_relations.json)
+        set_tests_properties(cli-roster-bad-relations PROPERTIES WILL_FAIL TRUE)
         add_test(NAME cli-build COMMAND race-cli build ${FX}/roster/default_roster.json5 ${FX}/roster/default_setup.json5
-                 --out ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
+                 --relations ${FX}/roster/default_relations.json5 --out ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
         add_test(NAME cli-build-validates COMMAND race-cli validate ${CMAKE_CURRENT_BINARY_DIR}/built_default.json)
         set_tests_properties(cli-build-validates PROPERTIES DEPENDS cli-build)
         # H1 (ADR-0023): a setup with its own track; a crew out of control behind
@@ -242,7 +246,7 @@ if(BUILD_TESTING)
                  --rules ${FX}/rules/baseline.json --policy utility)
         set_tests_properties(cli-run-waiting-crews PROPERTIES DEPENDS cli-build-waiting-crews)
         add_test(NAME cli-serve COMMAND ${CMAKE_COMMAND}
-                 "-DCMD=$<TARGET_FILE:race-cli>;serve;${FX}/roster/default_roster.json5;--rules;${FX}/rules/baseline.json"
+                 "-DCMD=$<TARGET_FILE:race-cli>;serve;${FX}/roster/default_roster.json5;--relations;${FX}/roster/default_relations.json5;--rules;${FX}/rules/baseline.json"
                  -DINPUT=${FX}/session/default_commands.jsonl -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/serve_session.cmake)
         add_test(NAME cli-serve-usage COMMAND ${CMAKE_COMMAND}
                  "-DCMD=$<TARGET_FILE:race-cli>;serve;${FX}/roster/default_roster.json5;--script;x.json" -DEXPECTED=2

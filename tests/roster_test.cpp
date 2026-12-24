@@ -42,10 +42,15 @@ std::string readFixture(const std::string& name) {
     return buffer.str();
 }
 
+// The default roster with its relations file (H4), as the game reads it.
 roster::Roster defaultRoster() {
     auto parsed = race::json::parseRoster(readFixture("roster/default_roster.json5"));
     for (const auto& i : parsed.issues) std::cerr << "  roster " << i.path << ": " << i.message << '\n';
-    return parsed.value.value_or(roster::Roster{});
+    auto out = parsed.value.value_or(roster::Roster{});
+    auto relations = race::json::parseRelations(readFixture("roster/default_relations.json5"));
+    for (const auto& i : relations.issues) std::cerr << "  relations " << i.path << ": " << i.message << '\n';
+    out.relationships = relations.value.value_or(std::vector<race::Relationship>{});
+    return out;
 }
 
 roster::RaceSetup defaultSetup() {
@@ -554,10 +559,77 @@ void ownTrack() {
 
 } // namespace
 
+// H4 (ADR-0026): the relations file, and relationships for one race.
+void relations() {
+    const auto file = race::json::parseRelations(readFixture("roster/default_relations.json5"));
+    check(file.ok() && file.value->size() == 9, "the default relations file reads");
+    const auto bare = race::json::parseRoster(readFixture("roster/default_roster.json5"));
+    check(bare.ok() && bare.value->relationships.empty(), "the roster keeps no relationships of its own");
+    if (file.ok()) {
+        const auto text = race::json::writeRelations(*file.value);
+        const auto again = race::json::parseRelations(text);
+        check(again.ok() && race::json::writeRelations(*again.value) == text, "the relations file round-trips");
+    }
+    check(!race::json::parseRelations(R"({"kind":"race-roster","schemaVersion":1,"relationships":[]})").ok(),
+          "another kind of file is refused");
+    check(!race::json::parseRelations(R"({"kind":"race-relations","schemaVersion":2,"relationships":[]})").ok(),
+          "another schema is refused");
+    check(!race::json::parseRelations(
+              R"({"kind":"race-relations","schemaVersion":1,"relationships":[{"fromId":"a","toId":"b","love":1}]})")
+               .ok(),
+          "an unknown field is refused");
+
+    const auto pool = defaultRoster();
+    auto setup = defaultSetup();
+    auto find = [](const race::RaceInput& in, const char* from, const char* to) -> const race::Relationship* {
+        for (const auto& r : in.relationships)
+            if (r.fromId == from && r.toId == to) return &r;
+        return nullptr;
+    };
+    const auto before = roster::buildRaceInput(pool, setup);
+    check(before.ok() && find(*before.input, "driver.cassius", "driver.marcus") &&
+              find(*before.input, "horse.ventus", "driver.cassius"),
+          "the file's relationships reach the race, horses' too");
+    // A pair given for this race replaces the roster's; 0 0 0 removes one;
+    // a new pair is added.
+    setup.relationships.push_back({"driver.cassius", "driver.marcus", 3, 3, 3});
+    setup.relationships.push_back({"horse.ventus", "driver.cassius", 0, 0, 0});
+    setup.relationships.push_back({"driver.marcus", "horse.ventus", -1, 0, 2});
+    const auto after = roster::buildRaceInput(pool, setup);
+    check(after.ok(), "relationships for one race build");
+    if (after.ok()) {
+        const auto* replaced = find(*after.input, "driver.cassius", "driver.marcus");
+        check(replaced && replaced->affection == 3 && replaced->respect == 3, "a pair given replaces the roster's");
+        check(!find(*after.input, "horse.ventus", "driver.cassius"), "0 0 0 removes a pair");
+        const auto* added = find(*after.input, "driver.marcus", "horse.ventus");
+        check(added && added->affection == -1 && added->respect == 2, "a new pair is added");
+        check(find(*after.input, "driver.marcus", "driver.cassius") != nullptr, "other pairs stay");
+    }
+    check(pool.relationships.size() == 9, "the roster itself is unchanged");
+    auto refused = [&](const std::function<void(roster::RaceSetup&)>& change, RosterIssueCode code) {
+        auto s = setup;
+        change(s);
+        return has(roster::buildRaceInput(pool, s).issues, code);
+    };
+    check(refused([](auto& s) { s.relationships[0].toId = "driver.sextus"; }, RosterIssueCode::invalidRelationship),
+          "a character not in the race");
+    check(refused([](auto& s) { s.relationships[0].toId = "driver.cassius"; }, RosterIssueCode::invalidRelationship),
+          "a character to itself");
+    check(refused([](auto& s) { s.relationships[0].trust = -4; }, RosterIssueCode::invalidRelationship),
+          "values keep -3..+3");
+    check(refused([](auto& s) { s.relationships.push_back(s.relationships[0]); }, RosterIssueCode::duplicateId),
+          "one pair twice");
+    const auto text = race::json::writeRaceSetup(setup);
+    const auto again = race::json::parseRaceSetup(text);
+    check(again.ok() && again.value->relationships.size() == 3 && race::json::writeRaceSetup(*again.value) == text,
+          "relationships for one race round-trip in the setup");
+}
+
 int main() {
     defaultFiles();
     ownTrack();
     characters();
+    relations();
     lapsAndSlots();
     refusals();
     rosterChecks();

@@ -1,5 +1,5 @@
 # ADR 0019 — Roster and race setup
-Status: accepted-for-prototype; partly superseded by [ADR-0024](0024-chariots-from-parts.md) (the default roster has no ready chariots and crews may give three parts instead of a chariot)
+Status: accepted-for-prototype; partly superseded by [ADR-0024](0024-chariots-from-parts.md) (the default roster has no ready chariots and crews may give three parts instead of a chariot) and [ADR-0026](0026-relations-file.md) (relationships come from a separate relations file)
 Date: 2026-12-23
 
 ## Context and evidence

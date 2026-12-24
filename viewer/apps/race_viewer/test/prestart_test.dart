@@ -202,6 +202,55 @@ void main() {
       expect(choice.racingEdits, 0, reason: 'the button counts racing ones');
     });
 
+    test('relationships for this race go into the setup (H4)', () {
+      final roster = _roster();
+      final choice = RaceChoice.initial(roster);
+      final a = choice.crews[0].driverId;
+      final b = choice.crews[1].driverId;
+      final horse = choice.crews[0].horseIds.first;
+      expect(roster.relations, isNotEmpty);
+      final base = choice.relationOf(a, b);
+      choice.setRelation(a, b, base.withValue('trust', 3));
+      choice.setRelation(horse, a, const Relation(affection: -2));
+      expect(choice.relationOf(a, b).trust, 3);
+      expect(choice.racingEdits, 2);
+      var sent = choice.toSetup()['relationships']! as List<Object?>;
+      expect(sent, hasLength(2));
+      expect(
+        sent,
+        contains(
+          equals({
+            'fromId': horse,
+            'toId': a,
+            'affection': -2,
+            'trust': 0,
+            'respect': 0,
+          }),
+        ),
+      );
+      // A copy keeps them apart; back to the roster's drops the change.
+      final copy = choice.copy();
+      copy.setRelation(a, b, Relation.none);
+      expect(choice.relationOf(a, b).trust, 3);
+      choice.setRelation(a, b, base);
+      expect(choice.relationEdits.keys, [(horse, a)]);
+      // 0 0 0 over a roster pair is sent: it removes the pair in this race.
+      final pair = roster.relations.keys.firstWhere(
+        (p) => choice.racing.contains(p.$1) && choice.racing.contains(p.$2),
+      );
+      choice.setRelation(pair.$1, pair.$2, Relation.none);
+      sent = choice.toSetup()['relationships']! as List<Object?>;
+      expect(sent, contains(equals(Relation.none.toJson(pair.$1, pair.$2))));
+      // Not to itself; pairs with someone not racing are kept but not sent.
+      choice.setRelation(a, a, const Relation(trust: 1));
+      expect(choice.relationEdits.containsKey((a, a)), isFalse);
+      final outsider = roster.drivers.last.id;
+      choice.setRelation(a, outsider, const Relation(trust: 1));
+      sent = choice.toSetup()['relationships']! as List<Object?>;
+      expect(sent.every((r) => (r! as Map)['toId'] != outsider), isTrue);
+      expect(choice.racingEdits, 2);
+    });
+
     test('crews move up and down the start order', () {
       final choice = RaceChoice.initial(_roster());
       final first = choice.crews[0];
@@ -717,6 +766,67 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const Key('character-horse.ventus')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await host.close();
+    });
+
+    testWidgets('the characters tab edits relationships (H4)', (tester) async {
+      final host = ScriptedHost()
+        ..reply =
+            '{"kind":"session.rejected","cmd":"start","reason":"invalid_setup","issues":["x"]}';
+      final session = GameSession(output: host.output, send: host.send);
+      await pumpApp(tester, session, seed: 3);
+      await tester.ensureVisible(find.byKey(const Key('characters-edit')));
+      await tester.tap(find.byKey(const Key('characters-edit')));
+      await tester.pump();
+      // Cassius races; his relationship to Marcus comes from the file.
+      expect(find.byKey(const Key('relations')), findsOneWidget);
+      final trust = find.byKey(const Key('rel-driver.marcus-trust'));
+      await tester.ensureVisible(trust);
+      expect(tester.widget<Text>(trust).data, '−2');
+      await tester.tap(find.byKey(const Key('rel-driver.marcus-trust-plus')));
+      await tester.pump();
+      expect(tester.widget<Text>(trust).data, '−1');
+      await tester.ensureVisible(find.byKey(const Key('relations')));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/game_light_prestart_relations.png'),
+      );
+      // A horse has relationships too.
+      await tester.tap(find.byKey(const Key('character-horse.ventus')));
+      await tester.pump();
+      final toCassius = find.byKey(const Key('rel-driver.cassius-affection'));
+      await tester.ensureVisible(toCassius);
+      expect(tester.widget<Text>(toCassius).data, '+2');
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('prestart-start')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final setup = host.sent.single['setup']! as Map<String, Object?>;
+      expect(setup['relationships'], [
+        {
+          'fromId': 'driver.cassius',
+          'toId': 'driver.marcus',
+          'affection': -2,
+          'trust': -1,
+          'respect': 1,
+        },
+      ]);
+      await host.close();
+    });
+
+    testWidgets('relationships fit the smallest window', (tester) async {
+      final host = ScriptedHost();
+      final session = GameSession(output: host.output, send: host.send);
+      await pumpApp(tester, session, seed: 3);
+      tester.view.physicalSize = const Size(960, 600);
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('characters-edit')));
+      await tester.tap(find.byKey(const Key('characters-edit')));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('relations')));
       await tester.pump();
       expect(tester.takeException(), isNull);
       await host.close();

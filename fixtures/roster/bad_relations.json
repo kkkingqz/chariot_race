@@ -1,0 +1,7 @@
+{
+  "kind": "race-relations",
+  "schemaVersion": 1,
+  "relationships": [
+    {"fromId": "driver.cassius", "toId": "driver.nobody", "affection": 1}
+  ]
+}

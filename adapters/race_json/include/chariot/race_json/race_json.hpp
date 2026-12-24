@@ -86,6 +86,12 @@ struct ReplayRecord {
 [[nodiscard]] std::string writeRaceSetup(const roster::RaceSetup& setup);
 // A roster as a document, or as one line (no newline) to embed in a stream.
 [[nodiscard]] std::string writeRoster(const roster::Roster& roster, bool oneLine = false);
+// H4 (ADR-0026): the relations file (kind "race-relations", schema 1) — the
+// directed relationships of a roster's characters, kept apart from the
+// roster. A pair not in the file is 0 0 0. Checked by roster::validateRoster
+// once put into the roster.
+[[nodiscard]] Parsed<std::vector<Relationship>> parseRelations(std::string_view text);
+[[nodiscard]] std::string writeRelations(const std::vector<Relationship>& relationships);
 
 // G3 (ADR-0020): race-session/1, the two-way line protocol between a game
 // window and `race-cli serve` (docs/contracts/SESSION.md). Commands come one

@@ -1133,50 +1133,8 @@
       "maxCrews": 6
     }
   ],
-  "relationships": [
-    {
-      "fromId": "driver.cassius",
-      "toId": "driver.marcus",
-      "affection": -2,
-      "trust": -2,
-      "respect": 1
-    },
-    {
-      "fromId": "driver.marcus",
-      "toId": "driver.cassius",
-      "affection": -1,
-      "trust": -1,
-      "respect": 1
-    },
-    {
-      "fromId": "driver.lucius",
-      "toId": "driver.gaius",
-      "affection": 2,
-      "trust": 2,
-      "respect": 1
-    },
-    {
-      "fromId": "driver.gaius",
-      "toId": "driver.lucius",
-      "affection": 1,
-      "trust": 1,
-      "respect": 1
-    },
-    {
-      "fromId": "driver.titus",
-      "toId": "driver.decimus",
-      "affection": -3,
-      "trust": -3,
-      "respect": 1
-    },
-    {
-      "fromId": "driver.quintus",
-      "toId": "driver.sextus",
-      "affection": 1,
-      "trust": 1,
-      "respect": 1
-    }
-  ],
+  // Отношения персонажей — в отдельном файле default_relations.json5 (H4).
+  "relationships": [],
   "skills": [
     {
       "skillId": "start",

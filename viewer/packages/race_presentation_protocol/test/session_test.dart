@@ -287,6 +287,49 @@ void main() {
       }
     });
 
+    test('relationships, horses\' too; a missing pair is 0 (H4)', () {
+      final hello = jsonDecode(_hello()) as Map<String, Object?>;
+      final roster = hello['roster']! as Map<String, Object?>;
+      roster['relationships'] = [
+        {
+          'fromId': 'driver.a',
+          'toId': 'horse.a',
+          'affection': 2,
+          'trust': -3,
+          'respect': 1,
+        },
+        {'fromId': 'horse.a', 'toId': 'driver.a', 'trust': 1},
+      ];
+      final summary = (parseSessionMessage(hello) as SessionHello).roster;
+      expect(
+        summary.relationOf('driver.a', 'horse.a'),
+        const Relation(affection: 2, trust: -3, respect: 1),
+      );
+      expect(summary.relationOf('horse.a', 'driver.a').trust, 1);
+      expect(summary.relationOf('horse.a', 'driver.a').affection, 0);
+      expect(summary.relationOf('driver.a', 'nobody'), Relation.none);
+      expect(summary.relationOf('driver.a', 'nobody').isNone, isTrue);
+      expect(
+        const Relation(trust: 2).withValue('respect', -1).toJson('a', 'b'),
+        {'fromId': 'a', 'toId': 'b', 'affection': 0, 'trust': 2, 'respect': -1},
+      );
+      for (final bad in <Object?>[
+        3,
+        {'fromId': 'a', 'toId': 'b', 'trust': 4},
+        {'fromId': 'a', 'toId': 'b', 'trust': 1.5},
+        {'fromId': 'a', 'toId': 'b', 'love': 1},
+        {'toId': 'b'},
+      ]) {
+        final h = jsonDecode(_hello()) as Map<String, Object?>;
+        (h['roster']! as Map<String, Object?>)['relationships'] = [bad];
+        expect(
+          () => parseSessionMessage(h),
+          throwsA(isA<SessionProtocolException>()),
+          reason: '$bad',
+        );
+      }
+    });
+
     test('a track section that is not an object is refused', () {
       final hello = jsonDecode(_hello()) as Map<String, Object?>;
       final roster = hello['roster']! as Map<String, Object?>;
@@ -582,6 +625,8 @@ void main() {
       '${Directory.current.path}/../../../fixtures/roster/default_roster.json5';
   final rules =
       '${Directory.current.path}/../../../fixtures/rules/baseline.json';
+  final relations =
+      '${Directory.current.path}/../../../fixtures/roster/default_relations.json5';
   final setupFile =
       '${Directory.current.path}/../../../fixtures/roster/default_setup.json5';
   test(
@@ -590,6 +635,8 @@ void main() {
       final process = await Process.start(cli, [
         'serve',
         roster,
+        '--relations',
+        relations,
         '--rules',
         rules,
       ]);

@@ -1634,7 +1634,8 @@ namespace {
 roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& path) {
     roster::RaceSetup out;
     if (r.object(node, path, {"$comment", "kind", "schemaVersion", "raceId", "raceTypeId", "trackId", "track", "laps", "seed",
-                            "tickDurationUs", "maxTicks", "rulesetId", "rulesetVersion", "crews", "characters"})) {
+                            "tickDurationUs", "maxTicks", "rulesetId", "rulesetVersion", "crews", "characters",
+                            "relationships"})) {
         const json& d = node;
         std::string kind;
         r.string(d, path, "kind", kind);
@@ -1701,6 +1702,13 @@ roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& 
                 out.crews.push_back(std::move(crew));
             }
         }
+        // H4 (ADR-0026): relationships for this race, pair by pair.
+        if (const auto* c = r.field(d, path, "relationships", false)) {
+            if (!c->is_array()) r.fail(path + "/relationships", "expected an array");
+            else for (std::size_t i = 0; i < c->size(); ++i)
+                out.relationships.push_back(
+                    readRelationship(r, (*c)[i], path + "/relationships/" + std::to_string(i)));
+        }
         // H3 (ADR-0025): characters' values for this race.
         if (const auto* c = r.field(d, path, "characters", false)) {
             if (!c->is_array()) r.fail(path + "/characters", "expected an array");
@@ -1736,6 +1744,40 @@ roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& 
     return out;
 }
 } // namespace
+
+Parsed<std::vector<Relationship>> parseRelations(std::string_view text) {
+    Parsed<std::vector<Relationship>> result;
+    auto doc = parseText(text, result.issues);
+    if (!doc) return result;
+    Reader r;
+    std::vector<Relationship> out;
+    if (r.object(*doc, "", {"$comment", "kind", "schemaVersion", "relationships"})) {
+        const json& d = *doc;
+        std::string kind;
+        r.string(d, "", "kind", kind);
+        if (kind != "race-relations") r.fail("/kind", "expected race-relations");
+        std::uint32_t schema = 0;
+        r.unsignedInt(d, "", "schemaVersion", schema);
+        if (d.contains("schemaVersion") && schema != 1) r.fail("/schemaVersion", "supported relations schema version is 1");
+        if (const auto* c = r.field(d, "", "relationships", true)) {
+            if (!c->is_array()) r.fail("/relationships", "expected an array");
+            else for (std::size_t i = 0; i < c->size(); ++i)
+                out.push_back(readRelationship(r, (*c)[i], "/relationships/" + std::to_string(i)));
+        }
+    }
+    result.issues = std::move(r.issues);
+    if (result.issues.empty()) result.value = std::move(out);
+    return result;
+}
+
+std::string writeRelations(const std::vector<Relationship>& relationships) {
+    ordered_json d;
+    d["kind"] = "race-relations";
+    d["schemaVersion"] = 1;
+    d["relationships"] = ordered_json::array();
+    for (const auto& r : relationships) d["relationships"].push_back(relationshipJson(r));
+    return dumpSafe(d, 2) + "\n";
+}
 
 Parsed<roster::RaceSetup> parseRaceSetup(std::string_view text) {
     Parsed<roster::RaceSetup> result;
@@ -1861,6 +1903,10 @@ std::string writeRaceSetup(const roster::RaceSetup& setup) {
             d["characters"].push_back(std::move(entry));
         }
     }
+    if (!setup.relationships.empty()) {
+        d["relationships"] = ordered_json::array();
+        for (const auto& r : setup.relationships) d["relationships"].push_back(relationshipJson(r));
+    }
     return dumpSafe(d, 2) + "\n";
 }
 
@@ -1962,6 +2008,8 @@ std::string writeSessionHello(const roster::Roster& roster, std::uint64_t stepTi
         view["horses"] = std::move(full["horses"]);
         if (full.contains("skills")) view["skills"] = std::move(full["skills"]);
         if (full.contains("traits")) view["traits"] = std::move(full["traits"]);
+        // H4 (ADR-0026): the relationships too, for the characters panel.
+        view["relationships"] = std::move(full["relationships"]);
         view["chariots"] = std::move(full["chariots"]);
         // Equipment is known to everyone (H2): types, names and parameters.
         view["componentTypes"] = std::move(full["componentTypes"]);

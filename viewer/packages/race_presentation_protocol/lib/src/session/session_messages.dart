@@ -215,6 +215,7 @@ final class RosterSummary {
     this.values = const {},
     this.skillList = const [],
     this.traitList = const [],
+    this.relations = const {},
   });
   final String rosterId;
   final List<RosterEntry> drivers;
@@ -235,6 +236,14 @@ final class RosterSummary {
   /// The skills and traits characters may have (empty: no list given).
   final List<CatalogEntry> skillList;
   final List<CatalogEntry> traitList;
+
+  /// H4 (ADR-0026): the directed relationships, by (from, to). A pair not
+  /// here is 0 0 0.
+  final Map<(String, String), Relation> relations;
+
+  /// The relationship of [from] to [to]; 0 0 0 when none is given.
+  Relation relationOf(String from, String to) =>
+      relations[(from, to)] ?? Relation.none;
 
   /// The display name of a skill or trait; the ID when unknown.
   String catalogName(String id) {
@@ -263,6 +272,53 @@ final class RosterSummary {
     }
     return id;
   }
+}
+
+/// A directed relationship's three values, −3..+3 each (H4, GDD §11):
+/// attachment (JSON `affection`), trust and recognition (JSON `respect`).
+final class Relation {
+  const Relation({this.affection = 0, this.trust = 0, this.respect = 0});
+  final int affection;
+  final int trust;
+  final int respect;
+
+  static const none = Relation();
+
+  /// The JSON keys, in the order the window shows them.
+  static const keys = ['affection', 'trust', 'respect'];
+
+  int operator [](String key) => switch (key) {
+    'affection' => affection,
+    'trust' => trust,
+    'respect' => respect,
+    _ => throw ArgumentError.value(key, 'key'),
+  };
+
+  Relation withValue(String key, int value) => Relation(
+    affection: key == 'affection' ? value : affection,
+    trust: key == 'trust' ? value : trust,
+    respect: key == 'respect' ? value : respect,
+  );
+
+  bool get isNone => affection == 0 && trust == 0 && respect == 0;
+
+  Map<String, Object?> toJson(String from, String to) => {
+    'fromId': from,
+    'toId': to,
+    'affection': affection,
+    'trust': trust,
+    'respect': respect,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is Relation &&
+      other.affection == affection &&
+      other.trust == trust &&
+      other.respect == respect;
+
+  @override
+  int get hashCode => Object.hash(affection, trust, respect);
 }
 
 /// An entry of the roster's skill or trait list (H3).
@@ -543,6 +599,12 @@ RosterSummary parseRosterSummary(Map<String, Object?> roster) {
             _string(item, 'characterId'): _values(item, role),
     },
     skillList: _catalog(roster, 'skills', 'skillId'),
+    relations: {
+      if (roster.containsKey('relationships'))
+        for (final item in _list(roster, 'relationships'))
+          (_string(_object(item), 'fromId'), _string(_object(item), 'toId')):
+              _relation(_object(item)),
+    },
     traitList: _catalog(roster, 'traits', 'traitId'),
     components: [
       if (roster.containsKey('componentTypes'))
@@ -741,6 +803,32 @@ CharacterValues _values(Map<String, Object?> item, String role) {
     skills: ints('skills'),
     traits: item.containsKey('traits') ? _strings(item, 'traits') : const [],
     worldview: worldview,
+  );
+}
+
+Map<String, Object?> _object(Object? item) => item is Map<String, Object?>
+    ? item
+    : throw SessionProtocolException(
+        'roster: relationships holds a non-object',
+      );
+
+Relation _relation(Map<String, Object?> item) {
+  for (final k in item.keys) {
+    if (!const ['fromId', 'toId', ...Relation.keys].contains(k)) {
+      throw SessionProtocolException('roster: unknown relationship field $k');
+    }
+  }
+  int value(String key) => switch (item[key]) {
+    null => 0,
+    final int v when v >= -3 && v <= 3 => v,
+    _ => throw SessionProtocolException(
+      'roster: relationship $key must be a whole number -3..3',
+    ),
+  };
+  return Relation(
+    affection: value('affection'),
+    trust: value('trust'),
+    respect: value('respect'),
   );
 }
 

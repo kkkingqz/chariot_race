@@ -130,6 +130,9 @@ struct RaceSetup {
     std::uint32_t rulesetVersion{1};
     std::vector<SetupCrew> crews;
     std::vector<CharacterOverride> characters;  // H3: values for this race only.
+    // H4 (ADR-0026): relationships for this race only, pair by pair: a pair
+    // given replaces the roster's (0 0 0: no relationship); both characters race.
+    std::vector<race::Relationship> relationships;
 };
 
 enum class RosterIssueCode {

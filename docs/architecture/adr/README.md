@@ -26,5 +26,6 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0023 Tracks built from sections](0023-tracks-from-sections.md)
 - [0024 Chariots assembled from parts](0024-chariots-from-parts.md)
 - [0025 Full character model and the characters panel](0025-character-model-and-editor.md)
+- [0026 Relationships from a separate JSON file](0026-relations-file.md)
 - [Template](template.md)
 

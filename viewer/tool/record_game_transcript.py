@@ -55,7 +55,8 @@ def quick_setup(roster, seed=1):
 
 
 def record(cli, scenario):
-    host = subprocess.Popen([cli, "serve", str(ROOT / "fixtures/roster/default_roster.json5"), "--rules",
+    host = subprocess.Popen([cli, "serve", str(ROOT / "fixtures/roster/default_roster.json5"),
+                             "--relations", str(ROOT / "fixtures/roster/default_relations.json5"), "--rules",
                              str(ROOT / "fixtures/rules/baseline.json")],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     entries = []

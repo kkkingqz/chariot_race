@@ -98,11 +98,13 @@ void help() {
               << "  race-cli replay <replay.json>          re-run a record and check its digest\n"
               << "  race-cli batch <input.json> --seeds 1..100 [--rules] [--policy] [--catalog] [--injuries] [--out]\n"
               << "  race-cli run-demo [--out outcome.json] [--events events.jsonl]\n"
-              << "  race-cli roster <roster.json>          check a roster (G2) and list what it holds\n"
-              << "  race-cli build <roster.json> <setup.json> [--out input.json]\n"
+              << "  race-cli roster <roster.json> [--relations relations.json]\n"
+              << "      checks a roster (G2) and lists what it holds; a relations file's relationships\n"
+              << "      replace the roster's own (H4)\n"
+              << "  race-cli build <roster.json> <setup.json> [--relations relations.json] [--out input.json]\n"
               << "      builds the race input of a setup from a roster (stdout unless --out)\n"
-              << "  race-cli serve <roster.json> [--rules] [--policy utility|greedy] [--catalog] [--injuries] [--step ticks]\n"
-              << "               [--scope player|public|debug]\n"
+              << "  race-cli serve <roster.json> [--relations] [--rules] [--policy utility|greedy] [--catalog] [--injuries]\n"
+              << "               [--step ticks] [--scope player|public|debug]\n"
               << "      the game host (G3): reads race-session/1 commands on stdin (start, step,\n"
               << "      action, signal, quit), answers on stdout with session messages and each\n"
               << "      race's race-presentation/1 frames; --step is the window's default step (10);\n"
@@ -577,11 +579,21 @@ std::optional<RunOptions> parseOptions(const std::vector<std::string_view>& args
         return std::nullopt;
     return options;
 }
+// H4 (ADR-0026): a roster with its relations file, if one is given: the
+// file's relationships replace the roster's own.
+std::optional<chariot::roster::Roster> loadRoster(const std::string& path, const std::optional<std::string>& relations) {
+    auto pool = load<chariot::roster::Roster>(path, json::parseRoster);
+    if (!pool || !relations) return pool;
+    auto list = load<std::vector<chariot::race::Relationship>>(*relations, json::parseRelations);
+    if (!list) return std::nullopt;
+    pool->relationships = std::move(*list);
+    return pool;
+}
 } // namespace
 
 // stdout of serve carries only race-session/1 lines, so its usage goes to stderr.
 int serveUsage() {
-    std::cerr << "Usage: race-cli serve <roster.json> [--rules R] [--policy utility|greedy] [--catalog C]\n"
+    std::cerr << "Usage: race-cli serve <roster.json> [--relations F] [--rules R] [--policy utility|greedy] [--catalog C]\n"
                  "                      [--injuries I] [--step ticks] [--scope player|public|debug]\n";
     return 2;
 }
@@ -613,8 +625,9 @@ int main(int argc, char* argv[]) {
                   << ", crews=" << input->crews.size() << "\n";
         return 0;
     }
-    if (args.size() == 2 && args[0] == "roster") {
-        const auto pool = load<chariot::roster::Roster>(std::string(args[1]), json::parseRoster);
+    if ((args.size() == 2 || (args.size() == 4 && args[2] == "--relations")) && args[0] == "roster") {
+        const auto pool = loadRoster(std::string(args[1]),
+                                     args.size() == 4 ? std::optional<std::string>(args[3]) : std::nullopt);
         if (!pool) return 1;
         const auto issues = chariot::roster::validateRoster(*pool);
         for (const auto& issue : issues)
@@ -630,9 +643,14 @@ int main(int argc, char* argv[]) {
                       << static_cast<unsigned>(r.category) << "\n";
         return 0;
     }
-    if ((args.size() == 3 || args.size() == 5) && args[0] == "build") {
-        if (args.size() == 5 && args[3] != "--out") { help(); return 2; }
-        const auto pool = load<chariot::roster::Roster>(std::string(args[1]), json::parseRoster);
+    if (args.size() >= 3 && args.size() % 2 == 1 && args[0] == "build") {
+        std::optional<std::string> outPath, relations;
+        for (std::size_t i = 3; i < args.size(); i += 2) {
+            if (args[i] == "--out" && !outPath) outPath = std::string(args[i + 1]);
+            else if (args[i] == "--relations" && !relations) relations = std::string(args[i + 1]);
+            else { help(); return 2; }
+        }
+        const auto pool = loadRoster(std::string(args[1]), relations);
         const auto setup = load<chariot::roster::RaceSetup>(std::string(args[2]), json::parseRaceSetup);
         if (!pool || !setup) return 1;
         auto issues = chariot::roster::validateRoster(*pool);
@@ -641,9 +659,9 @@ int main(int argc, char* argv[]) {
             issues = std::move(built.issues);
             if (built.ok()) {
                 const auto text = json::writeRaceInput(*built.input);
-                if (args.size() == 5) {
-                    if (!writeFile(std::string(args[4]), text)) {
-                        std::cerr << "cannot write " << args[4] << '\n';
+                if (outPath) {
+                    if (!writeFile(*outPath, text)) {
+                        std::cerr << "cannot write " << *outPath << '\n';
                         return 1;
                     }
                 } else {
@@ -733,6 +751,7 @@ int main(int argc, char* argv[]) {
         auto scope = chariot::presentation::Scope::player;
         std::vector<std::string_view> rest{args[0], args[1]};
         bool policyGiven = false;
+        std::optional<std::string> relations;
         for (std::size_t i = 2; i < args.size(); i += 2) {
             if (i + 1 >= args.size()) return serveUsage();
             const auto value = args[i + 1];
@@ -740,6 +759,8 @@ int main(int argc, char* argv[]) {
                 const auto step = parseUnsigned(value);
                 if (!step || *step == 0) { return serveUsage(); }
                 stepTicks = *step;
+            } else if (args[i] == "--relations" && !relations) {
+                relations = std::string(value);
             } else if (args[i] == "--scope") {
                 if (value == "public") scope = chariot::presentation::Scope::public_view;
                 else if (value == "player") scope = chariot::presentation::Scope::player;
@@ -760,7 +781,7 @@ int main(int argc, char* argv[]) {
         auto options = parseOptions(rest, 2, true);
         // No --script here, so the scripted policy would run without a plan.
         if (!options || options->policy == "scripted") return serveUsage();
-        auto pool = load<chariot::roster::Roster>(std::string(args[1]), json::parseRoster);
+        auto pool = loadRoster(std::string(args[1]), relations);
         if (!pool) return 1;
         if (const auto issues = chariot::roster::validateRoster(*pool); !issues.empty()) {
             for (const auto& issue : issues)

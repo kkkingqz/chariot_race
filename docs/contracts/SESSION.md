@@ -5,7 +5,7 @@ Status: working draft (stage G3, [ADR-0020](../architecture/adr/0020-game-sessio
 The game window starts one host process for the whole game and talks to it over the process's standard streams:
 
 ```
-race-cli serve <roster> [--rules R] [--policy utility|greedy] [--catalog C] [--injuries I]
+race-cli serve <roster> [--relations F] [--rules R] [--policy utility|greedy] [--catalog C] [--injuries I]
                [--step N] [--scope player|public|debug]
 ```
 
@@ -13,7 +13,7 @@ race-cli serve <roster> [--rules R] [--policy utility|greedy] [--catalog C] [--i
 - **stdout**: one JSON object per line. Lines whose `kind` starts with `session.` are session messages; every other line is a frame of the current race's [race-presentation/1](PRESENTATION.md) stream (`begin`, `snapshot`, `effect`, `end`), unchanged. Each race has its own presentation stream: it opens with `begin` right after `session.started` and closes with `end`.
 - **stderr**: diagnostics only (usage errors too).
 
-The roster is validated when the host starts (exit 1 and the problems on stderr when it is not valid; exit 2 and the usage on stderr on a usage error). The policy defaults to `utility` (`scripted` is not offered: serve takes no script); the rules default to the built-in baseline. Exit codes after the start: 0 after `quit` or the end of stdin; 1 when stdout failed (the window went away) or when the race stream stopped on a frame the presenter refused (a host bug: stderr says why and the host stops reading commands).
+With `--relations` (H4, ADR-0026) the relations file's relationships replace the roster's own before anything else. The roster is validated when the host starts (exit 1 and the problems on stderr when it is not valid; exit 2 and the usage on stderr on a usage error). The policy defaults to `utility` (`scripted` is not offered: serve takes no script); the rules default to the built-in baseline. Exit codes after the start: 0 after `quit` or the end of stdin; 1 when stdout failed (the window went away) or when the race stream stopped on a frame the presenter refused (a host bug: stderr says why and the host stops reading commands).
 
 ## Commands
 
@@ -48,7 +48,7 @@ Rejection reasons: `invalid_command` (the line is not JSON or not a command; `is
 - A step is a whole number of ticks; the window animates between snapshots, as the viewer does for any stream.
 - Showing never changes the race: a race run through the host ends with the same digest as the same input and commands run directly (tests/game_host_test.cpp).
 - `--scope player` (default, G4, ADR-0021) puts hidden values (stamina, condition, fear…) only on the player's crews, so the window can show the player's own chariot while the rivals' psychology stays hidden (owner 2026-12-22); `--scope public` keeps all hidden values out; `--scope debug` adds them for every crew, for development.
-- The roster in `session.hello` is the roster the host read, written back by the host (comments dropped, defaults filled). With `--scope player` or `public` it is a view for choosing a race (`rosterView` `public`): `rosterId`; `drivers` and `horses` whole — name, Stamina, attributes, worldview, skills, traits (H3, ADR-0025: the pre-start window shows and edits them; in the race the `player` scope still hides other crews' values); the `skills` and `traits` lists when the roster has them; `chariots` (may be empty); `componentTypes` with their names and parameters (H2, ADR-0024: equipment is public); `tracks` with their sections; `raceTypes` — no relationships. With `--scope debug` it is the whole roster document (`rosterView` `full`).
+- The roster in `session.hello` is the roster the host read, written back by the host (comments dropped, defaults filled). With `--scope player` or `public` it is a view for choosing a race (`rosterView` `public`): `rosterId`; `drivers` and `horses` whole — name, Stamina, attributes, worldview, skills, traits (H3, ADR-0025: the pre-start window shows and edits them; in the race the `player` scope still hides other crews' values); the `skills` and `traits` lists when the roster has them; `relationships` (H4, ADR-0026); `chariots` (may be empty); `componentTypes` with their names and parameters (H2, ADR-0024: equipment is public); `tracks` with their sections; `raceTypes`. With `--scope debug` it is the whole roster document (`rosterView` `full`).
 - The Dart side is `package:race_presentation_protocol/race_session.dart` (`GameSession`, commands, messages).
 
 ## Example

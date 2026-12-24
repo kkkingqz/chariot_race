@@ -103,7 +103,7 @@ class _CharactersPanelState extends State<CharactersPanel> {
                   subtitle: Text(
                     [
                       if (racing.contains(id)) 'в заезде',
-                      if (_choice.edits.containsKey(id)) 'изменён',
+                      if (_changed(id)) 'изменён',
                     ].join(' · '),
                   ),
                   onTap: () => setState(() => _selected = id),
@@ -112,12 +112,18 @@ class _CharactersPanelState extends State<CharactersPanel> {
           ),
         ),
         const VerticalDivider(width: 1),
-        Expanded(child: _editor(theme, selected)),
+        Expanded(child: _editor(theme, selected, ids)),
       ],
     );
   }
 
-  Widget _editor(ThemeData theme, String id) {
+  /// The character's own values or its relationships differ from the
+  /// roster's.
+  bool _changed(String id) =>
+      _choice.edits.containsKey(id) ||
+      _choice.relationEdits.keys.any((p) => p.$1 == id);
+
+  Widget _editor(ThemeData theme, String id, List<String> ids) {
     final values = _choice.valuesOf(id)!;
     final role = values.role;
     final title = theme.textTheme.titleSmall;
@@ -217,8 +223,11 @@ class _CharactersPanelState extends State<CharactersPanel> {
               ),
               TextButton.icon(
                 key: const Key('character-reset'),
-                onPressed: _choice.edits.containsKey(id)
-                    ? () => widget.change(() => _choice.edits.remove(id))
+                onPressed: _changed(id)
+                    ? () => widget.change(() {
+                        _choice.edits.remove(id);
+                        _choice.relationEdits.removeWhere((p, _) => p.$1 == id);
+                      })
                     : null,
                 icon: const Icon(Icons.undo),
                 label: const Text('Как в составе'),
@@ -335,8 +344,137 @@ class _CharactersPanelState extends State<CharactersPanel> {
               ],
             ),
           ],
+          const SizedBox(height: 12),
+          _relations(theme, id, ids),
         ],
       ),
+    );
+  }
+
+  /// H4 (ADR-0026): how [id] relates to each other character in the race,
+  /// three values −3..+3 (GDD §11). Directed: the other way round is edited
+  /// at the other character.
+  Widget _relations(ThemeData theme, String id, List<String> ids) {
+    final racing = _choice.racing;
+    final title = theme.textTheme.titleSmall;
+    final name = _roster.nameOf(id);
+    if (!racing.contains(id)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Отношения', style: title),
+          Text(
+            '$name не в заезде: отношения правятся у тех, кто в заезде.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      );
+    }
+    final others = [
+      for (final o in ids)
+        if (o != id && racing.contains(o)) o,
+    ];
+    String shown(int v) => v > 0 ? '+$v' : (v < 0 ? '−${-v}' : '0');
+    Widget cell(String other, String key) {
+      final rel = _choice.relationOf(id, other);
+      final v = rel[key];
+      void set(int next) => widget.change(
+        () => _choice.setRelation(id, other, rel.withValue(key, next)),
+      );
+      return SizedBox(
+        width: 112,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              key: Key('rel-$other-$key-minus'),
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              onPressed: v > -3 ? () => set(v - 1) : null,
+              icon: const Icon(Icons.remove),
+            ),
+            SizedBox(
+              width: 24,
+              child: Text(
+                shown(v),
+                key: Key('rel-$other-$key'),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: v > 0
+                      ? theme.colorScheme.primary
+                      : (v < 0 ? theme.colorScheme.error : null),
+                ),
+              ),
+            ),
+            IconButton(
+              key: Key('rel-$other-$key-plus'),
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              onPressed: v < 3 ? () => set(v + 1) : null,
+              icon: const Icon(Icons.add),
+            ),
+          ],
+        ),
+      );
+    }
+
+    const headers = ['Привязанность', 'Доверие', 'Признание'];
+    final small = theme.textTheme.labelSmall;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth >= 160 + 3 * 112;
+        Widget header() => Row(
+          children: [
+            if (wide) const SizedBox(width: 160),
+            for (final h in headers)
+              SizedBox(
+                width: 112,
+                child: Text(h, textAlign: TextAlign.center, style: small),
+              ),
+          ],
+        );
+        Widget cells(String other) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [for (final k in Relation.keys) cell(other, k)],
+        );
+        return Column(
+          key: const Key('relations'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Отношения к другим в заезде', style: title),
+            Text(
+              'Как $name относится к каждому, от −3 до +3; без отметки 0. '
+              'Обратное отношение правится у другого.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 6),
+            header(),
+            for (final other in others)
+              wide
+                  ? Row(
+                      key: Key('relation-$other'),
+                      children: [
+                        SizedBox(
+                          width: 160,
+                          child: Text(
+                            _roster.nameOf(other),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        cells(other),
+                      ],
+                    )
+                  : Padding(
+                      key: Key('relation-$other'),
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [Text(_roster.nameOf(other)), cells(other)],
+                      ),
+                    ),
+          ],
+        );
+      },
     );
   }
 }

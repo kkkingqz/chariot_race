@@ -95,7 +95,8 @@ def main():
             json.loads(line)
         run([cli, "run", *player, "--record", out / "record.json"])
         run([cli, "replay", out / "record.json"])
-        served = subprocess.run([str(cli), "serve", str(ROOT / "fixtures/roster/default_roster.json5"), "--rules",
+        served = subprocess.run([str(cli), "serve", str(ROOT / "fixtures/roster/default_roster.json5"),
+                                 "--relations", str(ROOT / "fixtures/roster/default_relations.json5"), "--rules",
                                  str(ROOT / "fixtures/rules/baseline.json")],
                                 input=(ROOT / "fixtures/session/default_commands.jsonl").read_text(encoding="utf-8"),
                                 capture_output=True, text=True, check=True)
