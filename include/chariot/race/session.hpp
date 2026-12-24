@@ -377,6 +377,10 @@ private:
         // only the lane it slid into, so two such crews cannot keep each other
         // waiting for ever (H1 review of generated tracks).
         bool waitingForLane{};
+        // ADR-0029: braking to fall in behind this crew (index) to settle in
+        // its lane; and the crew this slide already made a contact with.
+        std::optional<std::size_t> fallingBehind;
+        std::optional<std::size_t> regainContacted;
         std::uint64_t controlIncident{};
         double controlSpeedAtLoss{};           // Speed when control was lost.
         std::uint64_t manoeuvres{};            // Lane changes and slides started so far.

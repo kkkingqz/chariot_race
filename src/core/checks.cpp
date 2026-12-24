@@ -60,6 +60,7 @@ std::string StubRaceChecks::checksId() const {
     put(text, "roughLossFromShockMps", s.roughLossFromShockMps);
     put(text, "trackObstacleNoticed", static_cast<std::int64_t>(s.trackObstacleNoticed));
     put(text, "obstacleClearMarginMps", s.obstacleClearMarginMps);
+    put(text, "fallBehindMinLeadMeters", s.fallBehindMinLeadMeters);
     return "stub/1 " + hex16(stableHash(text));
 }
 
@@ -125,6 +126,11 @@ ControlRecoveryAnswer StubRaceChecks::controlRecovery(const ControlRecoveryCheck
 RegainLaneAnswer StubRaceChecks::regainLane(const RegainLaneCheck& check) const {
     if (check.slideLaneFree || !check.ownLaneFree) return {RegainLane::slideLane};
     return {RegainLane::ownLane};
+}
+
+RegainBlockedAnswer StubRaceChecks::regainBlocked(const RegainBlockedCheck& check) const {
+    if (check.leadMeters >= settings_.fallBehindMinLeadMeters) return {RegainBlocked::fallBehind};
+    return {RegainBlocked::contact};
 }
 
 AggressionAnswer StubRaceChecks::aggression(const AggressionCheck&) const {

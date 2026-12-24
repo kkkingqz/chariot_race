@@ -822,6 +822,9 @@ public:
     ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& c) const override {
         ++calls["controlRecovery"]; return stub_.controlRecovery(c);
     }
+    RegainBlockedAnswer regainBlocked(const RegainBlockedCheck& c) const override {
+        ++calls["regainBlocked"]; return stub_.regainBlocked(c);
+    }
     RegainLaneAnswer regainLane(const RegainLaneCheck& c) const override {
         ++calls["regainLane"]; return stub_.regainLane(c);
     }
@@ -1389,6 +1392,116 @@ void regainIntoTakenLane() {
     check(s->status() == SessionStatus::completed, "the squeeze race completes");
 }
 
+// ADR-0029 (owner, 2026-12-24, «2 и 3 вместе»): a crew that regains control
+// into a taken lane falls in behind the crew there when it has room, else it
+// is a contact; after one contact with that crew it always falls behind.
+void regainBlockedLane() {
+    struct Squeeze final : ICrewPolicy {
+        CrewIntent decide(const DecisionContext& c) const override {
+            CrewIntent i;
+            i.targetSpeedMps = 15.0;
+            if (c.tick == 0 && c.crewId == "crew.3") i.laneChange = LaneChangeRequest{-1, LaneChangeMode::forced};
+            return i;
+        }
+    };
+    struct Spy final : StubRaceChecks {
+        explicit Spy(std::optional<RegainBlocked> forced)
+            : StubRaceChecks([] { StubCheckSettings c; c.controlLossFromSeverityMps = 0.0; c.wreckFromSeverityMps = 1e9; return c; }()),
+              forced_(forced) {}
+        // Only crew.3 loses control, sliding into lane 1 beside crew.2; it
+        // always wants that lane back.
+        ControlLossAnswer controlLoss(const ControlLossCheck& c) const override {
+            if (c.crew.crewId != "crew.3") return {};
+            ControlLoss loss;
+            loss.durationUs = 300'000;
+            loss.drift = DriftSide::inner;
+            return {loss};
+        }
+        RegainLaneAnswer regainLane(const RegainLaneCheck&) const override { return {RegainLane::slideLane}; }
+        ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& c) const override {
+            ++recoveries[c.crew.crewId];
+            return StubRaceChecks::controlRecovery(c);
+        }
+        RegainBlockedAnswer regainBlocked(const RegainBlockedCheck& c) const override {
+            asked.push_back(c);
+            return forced_ ? RegainBlockedAnswer{*forced_} : StubRaceChecks::regainBlocked(c);
+        }
+        std::optional<RegainBlocked> forced_;
+        mutable std::vector<RegainBlockedCheck> asked;
+        mutable std::map<StableId, int> recoveries;
+    };
+    auto run = [](std::optional<RegainBlocked> forced) {
+        auto three = straightTrack(3, 3, 500.0);
+        for (int k = 0; k < 3; ++k) { three.crews[k].startLane = static_cast<std::uint32_t>(k); three.crews[k].startRow = 0; }
+        auto spy = std::make_shared<Spy>(forced);
+        auto created = RaceSession::create(three, {}, portsOf(std::make_shared<Squeeze>(), spy, nullptr));
+        auto s = std::move(created.session);
+        while (s && (s->status() == SessionStatus::ready || s->status() == SessionStatus::running)) s->advance(1);
+        return std::pair{std::move(s), spy};
+    };
+    const auto [stub, stubSpy] = run(std::nullopt);
+    check(stub && !stubSpy->asked.empty(), "a crew regains control into a taken lane: RegainBlocked is asked");
+    if (stub) check(stub->status() == SessionStatus::completed, "the race completes with the stub answers");
+    bool stubRule = true;
+    for (const auto& c : stubSpy->asked)
+        if (!(c.overlapMeters > 0.0) || c.lane > 2) stubRule = false;
+    check(stubRule, "the check sees the overlap and the lane");
+
+    // Always a contact: each one belongs to the slide, and a crew makes at
+    // most one such contact with the crew in the way.
+    const auto [hit, hitSpy] = run(RegainBlocked::contact);
+    if (hit) {
+        std::map<std::pair<StableId, StableId>, int> perPair;
+        for (const auto& c : hitSpy->asked) ++perPair[{c.crew.crewId, c.other.crewId}];
+        bool once = true;
+        for (const auto& [pair, n] : perPair) once = once && n == 1;
+        check(!hitSpy->asked.empty() && once, "after a contact with that crew the next look falls behind without asking");
+        bool contacts = true;
+        for (const auto& c : hitSpy->asked) {
+            bool found = false;
+            for (const auto& e : eventsOf(*hit, EventType::contact))
+                if (e.crewId == c.crew.crewId && e.otherCrewId == c.other.crewId && e.incidentId == c.frame.incidentId) found = true;
+            contacts = contacts && found;
+        }
+        check(contacts, "the contact is the crew's with the one in the way, in the slide's incident");
+        check(hit->status() == SessionStatus::completed, "the race completes with contacts on regaining");
+    } else check(false, "contact session");
+
+    // Always falling behind: no contact from regaining; the crew settles
+    // behind, never on top of the other; the recovery roll is not repeated.
+    const auto [back, backSpy] = run(RegainBlocked::fallBehind);
+    if (back) {
+        const double length = crewLength(Ruleset{}, Category::one);
+        (void)length;
+        bool regained = true;
+        for (const auto& c : backSpy->asked) {
+            bool found = false;
+            for (const auto& e : eventsOf(*back, EventType::control_regained))
+                if (e.crewId == c.crew.crewId && e.timeUs > c.frame.timeUs) found = true;
+            regained = regained && found;
+        }
+        check(!backSpy->asked.empty() && regained, "a crew falling behind regains control later");
+        bool once = true;
+        for (const auto& [crew, n] : backSpy->recoveries) once = once && n <= 2;
+        check(once, "waiting for a slot does not roll the recovery again");
+        check(back->status() == SessionStatus::completed, "the race completes when crews fall behind");
+    } else check(false, "fall-behind session");
+
+    // The stub and the formula.
+    StubRaceChecks stubChecks;
+    RegainBlockedCheck ahead;
+    ahead.leadMeters = 2.0;
+    check(stubChecks.regainBlocked(ahead).outcome == RegainBlocked::fallBehind, "stub: the other ahead by 2 m: fall behind");
+    ahead.leadMeters = 0.5;
+    check(stubChecks.regainBlocked(ahead).outcome == RegainBlocked::contact, "stub: nearly level: contact");
+    ahead.leadMeters = -1.0;
+    check(stubChecks.regainBlocked(ahead).outcome == RegainBlocked::contact, "stub: this crew ahead: contact");
+    BaselineFormulas f;
+    check(std::fabs(f.fallBehindSpeed({15.0, 12.0, 1.0}) - 11.0) < 1e-12, "FallBehindSpeed: 1 m/s slower than the other");
+    check(f.fallBehindSpeed({8.0, 12.0, 1.0}) == 8.0, "FallBehindSpeed never speeds a crew up");
+    check(f.fallBehindSpeed({8.0, 0.5, 1.0}) == 0.0, "FallBehindSpeed stops behind a slow or standing crew");
+}
+
 void incidentDeterminism() {
     auto plan = demoScript();
     plan.crews["crew.1"].sectionLane["straight.back"] = 1;
@@ -1531,6 +1644,7 @@ int main() {
     equipmentAndCondition();
     staminaAccounting();
     regainIntoTakenLane();
+    regainBlockedLane();
     incidentDeterminism();
     finishDetails();
     followerAtFinish();

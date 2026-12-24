@@ -98,6 +98,7 @@ std::string BaselineFormulas::formulasId() const {
     put(text, "exhaustedCoordination", s.exhaustedCoordination);
     put(text, "dodgeKeep", s.dodgeKeep);
     put(text, "dodgeKeepPerSeverityMps", s.dodgeKeepPerSeverityMps);
+    put(text, "fallBehindMarginMps", s.fallBehindMarginMps);
     put(text, "dodgeMinKeep", s.dodgeMinKeep);
     put(text, "riderlessKeep", s.riderlessKeep);
     put(text, "riderlessSettleSeconds", s.riderlessSettleSeconds);
@@ -338,6 +339,10 @@ double BaselineFormulas::dodgeSpeed(const DodgeSpeedInput& input) const {
     const double keep = std::clamp(settings_.dodgeKeep - settings_.dodgeKeepPerSeverityMps * input.avoidedSeverityMps / std::max(0.1, input.handling),
                                    settings_.dodgeMinKeep, 1.0);
     return input.speedMps * keep;
+}
+
+double BaselineFormulas::fallBehindSpeed(const FallBehindSpeedInput& input) const {
+    return std::clamp(input.otherSpeedMps - settings_.fallBehindMarginMps, 0.0, std::max(0.0, input.speedMps));
 }
 
 RiderlessRun BaselineFormulas::riderlessRun(const RiderlessRunInput& in) const {

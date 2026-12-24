@@ -154,6 +154,14 @@ struct DodgeSpeedInput {
     double handling{1.0};
 };
 
+// FallBehindSpeed (ADR-0029): the speed a crew that regained control brakes to
+// so that the crew in the lane it settles into draws ahead of it.
+struct FallBehindSpeedInput {
+    double speedMps{};
+    double otherSpeedMps{};
+    double overlapMeters{};
+};
+
 // RiderlessRun (owner, 2026-12-22): the driver is out (incapacitated or dead)
 // but the horses can still run. They run on for a short while without control
 // along their lane and then leave the track (no debris). Says how fast they run
@@ -324,6 +332,7 @@ public:
     [[nodiscard]] virtual RaceStates strikeImpact(const StrikeImpactInput& input) const = 0;
     [[nodiscard]] virtual ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& input) const = 0;
     [[nodiscard]] virtual double dodgeSpeed(const DodgeSpeedInput& input) const = 0;
+    [[nodiscard]] virtual double fallBehindSpeed(const FallBehindSpeedInput& input) const = 0;
     [[nodiscard]] virtual RiderlessRun riderlessRun(const RiderlessRunInput& input) const = 0;
     [[nodiscard]] virtual double roughSpeed(const RoughSpeedInput& input) const = 0;
     [[nodiscard]] virtual double roughShock(const RoughShockInput& input) const = 0;
@@ -420,6 +429,8 @@ struct FormulaSettings {
     double dodgeKeep{0.92};
     double dodgeKeepPerSeverityMps{0.005};  // Less kept for a harder avoided contact...
     double dodgeMinKeep{0.7};               // ...down to this.
+    // FallBehindSpeed: this much slower than the crew it falls in behind.
+    double fallBehindMarginMps{1.0};
     // RiderlessRun: the horses settle from the speed at the loss toward this
     // share of the crew's top speed over riderlessSettleSeconds, and leave the track after
     // riderlessSeconds plus riderlessSecondsPerFear per point of mean fear.
@@ -497,6 +508,7 @@ public:
     [[nodiscard]] RaceStates strikeImpact(const StrikeImpactInput& input) const override;
     [[nodiscard]] ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& input) const override;
     [[nodiscard]] double dodgeSpeed(const DodgeSpeedInput& input) const override;
+    [[nodiscard]] double fallBehindSpeed(const FallBehindSpeedInput& input) const override;
     [[nodiscard]] RiderlessRun riderlessRun(const RiderlessRunInput& input) const override;
     [[nodiscard]] double roughSpeed(const RoughSpeedInput& input) const override;
     [[nodiscard]] double roughShock(const RoughShockInput& input) const override;

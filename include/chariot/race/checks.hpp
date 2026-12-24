@@ -259,6 +259,29 @@ struct RegainLaneAnswer {
     RegainLane lane{RegainLane::slideLane};
 };
 
+// RegainBlocked (owner, 2026-12-24, «2 и 3 вместе»; ADR-0029): control
+// returns, but the lane RegainLane chose is taken by a crew there (or debris).
+// With room to brake, the crew falls in behind it: it slows to the
+// FallBehindSpeed formula's speed and settles into the lane once it is clear
+// behind the other. Too close, it is a contact (side; with debris an obstacle
+// contact). After a contact with that crew the next look always falls behind,
+// so one slide makes at most one contact with it.
+enum class RegainBlocked : std::uint8_t { fallBehind, contact };
+struct RegainBlockedCheck {
+    CheckFrame frame;
+    CheckCrew crew;
+    CheckCrew other;               // The crew (or debris) in the way.
+    std::uint32_t lane{};          // The lane chosen by RegainLane.
+    double leadMeters{};           // How far the other's front is ahead of this crew's front (negative: behind).
+    double overlapMeters{};        // How much of the two overlap along the lane.
+    double speedMps{};
+    double otherSpeedMps{};
+    bool otherIsDebris{};
+};
+struct RegainBlockedAnswer {
+    RegainBlocked outcome{RegainBlocked::fallBehind};
+};
+
 // ControlRecovery: the loss of control has run its time. Does the driver get
 // the crew back, or does it end in a wreck (debris on its lanes, DNF)?
 struct ControlRecoveryCheck {
@@ -465,6 +488,7 @@ public:
     [[nodiscard]] virtual ControlLossAnswer controlLoss(const ControlLossCheck& check) const = 0;
     [[nodiscard]] virtual ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const = 0;
     [[nodiscard]] virtual RegainLaneAnswer regainLane(const RegainLaneCheck& check) const = 0;
+    [[nodiscard]] virtual RegainBlockedAnswer regainBlocked(const RegainBlockedCheck& check) const = 0;
     [[nodiscard]] virtual AggressionAnswer aggression(const AggressionCheck& check) const = 0;
     [[nodiscard]] virtual ComponentFailureAnswer componentFailure(const ComponentFailureCheck& check) const = 0;
     [[nodiscard]] virtual InjuryAnswer injury(const InjuryCheck& check) const = 0;
@@ -503,6 +527,8 @@ struct StubCheckSettings {
     double roughLossFromShockMps{4.0};       // Rough ground costs control at or above this shock.
     bool trackObstacleNoticed{true};
     double obstacleClearMarginMps{1.0};      // A noticed obstacle is cleared up to approach speed plus this.
+    // Lane after a slide (ADR-0029).
+    double fallBehindMinLeadMeters{1.0};     // Falls in behind when the other's front leads by at least this.
 };
 
 // Stub answers (no randomness, no attributes):
@@ -521,6 +547,8 @@ struct StubCheckSettings {
 // - recovery ends in a wreck from a severity threshold, else control returns;
 // - after regaining control: the slide lane if free, else its own lane if free,
 //   else the slide lane (and the crew waits for the slot);
+// - a taken lane after regaining control: falls in behind the crew there when
+//   that crew's front leads by settings.fallBehindMinLeadMeters, else a contact;
 // - aggression lands (settings);
 // - a component breaks at or below a condition (settings);
 // - injury: the most severe injury for the role whose minimum risk the risk
@@ -557,6 +585,7 @@ public:
     [[nodiscard]] ControlLossAnswer controlLoss(const ControlLossCheck& check) const override;
     [[nodiscard]] ControlRecoveryAnswer controlRecovery(const ControlRecoveryCheck& check) const override;
     [[nodiscard]] RegainLaneAnswer regainLane(const RegainLaneCheck& check) const override;
+    [[nodiscard]] RegainBlockedAnswer regainBlocked(const RegainBlockedCheck& check) const override;
     [[nodiscard]] AggressionAnswer aggression(const AggressionCheck& check) const override;
     [[nodiscard]] ComponentFailureAnswer componentFailure(const ComponentFailureCheck& check) const override;
     [[nodiscard]] InjuryAnswer injury(const InjuryCheck& check) const override;

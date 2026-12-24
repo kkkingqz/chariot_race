@@ -419,6 +419,7 @@ public:
     RaceStates strikeImpact(const StrikeImpactInput& i) const override { return b_.strikeImpact(i); }
     ExhaustionPenalty exhaustionPenalty(const ExhaustionPenaltyInput& i) const override { return b_.exhaustionPenalty(i); }
     double dodgeSpeed(const DodgeSpeedInput& i) const override { return b_.dodgeSpeed(i); }
+    double fallBehindSpeed(const FallBehindSpeedInput& i) const override { return b_.fallBehindSpeed(i); }
     RiderlessRun riderlessRun(const RiderlessRunInput& i) const override { return b_.riderlessRun(i); }
     double roughSpeed(const RoughSpeedInput& i) const override { return b_.roughSpeed(i); }
     double roughShock(const RoughShockInput& i) const override { return b_.roughShock(i); }
