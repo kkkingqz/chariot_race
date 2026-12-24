@@ -12,6 +12,9 @@ final class RaceNames {
     this.roster,
     this.playerCrews, {
     this.chariots = const {},
+    this.parts = const {},
+    this.values,
+    this.relation,
   }) : _crews = {for (final c in begin.crews) c.crewId: c},
        _sections = {for (final s in begin.track.sections) s.sectionId: s};
 
@@ -22,6 +25,22 @@ final class RaceNames {
   /// Chariot ID (or, for a chariot of parts, its name) by crew ID, from the
   /// setup the window sent.
   final Map<String, String> chariots;
+
+  /// H6: a chariot of parts' frame, running gear and harness type IDs, by
+  /// crew ID, from the setup the window sent.
+  final Map<String, (String, String, String)> parts;
+
+  /// H6: a character's values in this race (the roster's, or the
+  /// pre-start window's changes), and a relationship in this race.
+  final CharacterValues? Function(String characterId)? values;
+  final Relation Function(String from, String to)? relation;
+
+  /// The crew's driver and horse IDs.
+  String? driverId(String crewId) => _crews[crewId]?.driverId;
+  List<String> horseIds(String crewId) => _crews[crewId]?.horseIds ?? const [];
+
+  /// A driver's, horse's or part's name.
+  String nameOf(String id) => _name(id);
   final Map<String, CrewBegin> _crews;
   final Map<String, TrackSection> _sections;
 
@@ -148,10 +167,16 @@ class ParticipantsPanel extends StatelessWidget {
     super.key,
     required this.snapshot,
     required this.names,
+    this.onOpen,
+    this.open,
   });
 
   final PresentationSnapshot snapshot;
   final RaceNames names;
+
+  /// H6: a press on a crew opens its card; [open] is the crew shown.
+  final void Function(String crewId)? onOpen;
+  final String? open;
 
   @override
   Widget build(BuildContext context) {
@@ -189,57 +214,67 @@ class ParticipantsPanel extends StatelessWidget {
                   : '+${(leader.progressMeters - crew.progressMeters).toStringAsFixed(0)} м · '
                         '${(crew.speedMps * 3.6).toStringAsFixed(0)} км/ч';
               final lap = crew.lap.clamp(1, names.laps);
-              return Container(
-                key: Key('participant-${crew.crewId}'),
-                color: player
+              return Material(
+                color: crew.crewId == open
+                    ? theme.colorScheme.secondaryContainer
+                    : player
                     ? theme.colorScheme.primaryContainer.withValues(alpha: 0.6)
-                    : null,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 26,
-                      child: Text(
-                        names.positionOf(snapshot, crew.crewId)?.toString() ??
-                            '–',
-                        style: theme.textTheme.titleMedium,
-                      ),
+                    : Colors.transparent,
+                child: InkWell(
+                  key: Key('participant-${crew.crewId}'),
+                  onTap: onOpen == null ? null : () => onOpen!(crew.crewId),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
                     ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 26,
+                          child: Text(
+                            names
+                                    .positionOf(snapshot, crew.crewId)
+                                    ?.toString() ??
+                                '–',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Flexible(
-                                child: Text(
-                                  names.crew(crew.crewId) +
-                                      (player ? ' (вы)' : ''),
-                                  overflow: TextOverflow.ellipsis,
-                                  style: player
-                                      ? theme.textTheme.bodyMedium!.copyWith(
-                                          fontWeight: FontWeight.w600,
-                                        )
-                                      : theme.textTheme.bodyMedium,
-                                ),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      names.crew(crew.crewId) +
+                                          (player ? ' (вы)' : ''),
+                                      overflow: TextOverflow.ellipsis,
+                                      style: player
+                                          ? theme.textTheme.bodyMedium!
+                                                .copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                )
+                                          : theme.textTheme.bodyMedium,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  CrewIcons(crew, size: 14),
+                                ],
                               ),
-                              const SizedBox(width: 4),
-                              CrewIcons(crew, size: 14),
+                              Text(
+                                'круг $lap/${names.laps} · ${names.section(crew.sectionId)}',
+                                style: small,
+                              ),
+                              Text(progress, style: small),
                             ],
                           ),
-                          Text(
-                            'круг $lap/${names.laps} · ${names.section(crew.sectionId)}',
-                            style: small,
-                          ),
-                          Text(progress, style: small),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               );
             },

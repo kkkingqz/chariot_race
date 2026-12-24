@@ -11,6 +11,7 @@ import 'package:race_vector_prepare/race_vector_prepare.dart';
 import '../painter/prepared_frame_painter.dart';
 import '../painter/view_camera.dart';
 import '../player/player_controller.dart';
+import 'crew_card.dart';
 import 'crew_panels.dart';
 import 'game_texts.dart';
 import 'prestart_panel.dart';
@@ -91,6 +92,14 @@ class GameScreenState extends State<GameScreen>
   StreamSubscription<SessionMessage>? _messages;
   final _sessionLog = <LogLine>[];
   Map<String, String> _chariots = const {};
+
+  /// H6: this race's chariot parts by crew, its choice (null for a quick
+  /// race: the roster's values), and the crew whose card is open.
+  Map<String, (String, String, String)> _parts = const {};
+  RaceChoice? _raceChoice;
+  String? _cardCrew;
+  Map<String, (String, String, String)>? _pendingParts;
+  RaceChoice? _pendingChoice;
   String _raceTitle = '';
 
   /// The pre-start window is up (G5).
@@ -242,10 +251,14 @@ class GameScreenState extends State<GameScreen>
     _draft = null;
     _startProblem = null;
     setState(() => _choosing = false);
-    _startWith(roster, choice.toSetup());
+    _startWith(roster, choice.toSetup(), choice: choice.copy());
   }
 
-  void _startWith(RosterSummary roster, Map<String, Object?>? setup) {
+  void _startWith(
+    RosterSummary roster,
+    Map<String, Object?>? setup, {
+    RaceChoice? choice,
+  }) {
     if (setup == null) {
       _sessionLog.add(
         const LogLine(
@@ -257,6 +270,7 @@ class GameScreenState extends State<GameScreen>
       return;
     }
     final chariots = <String, String>{};
+    final parts = <String, (String, String, String)>{};
     final crews = setup['crews'];
     if (crews is List<Object?>) {
       for (final crew in crews) {
@@ -273,10 +287,13 @@ class GameScreenState extends State<GameScreen>
             case (final String f, final String g, final String h)) {
           // A chariot of parts (H2) reads as its parts.
           chariots[crewId] = chariotNameOf(roster, f, g, h);
+          parts[crewId] = (f, g, h);
         }
       }
     }
     _pendingChariots = chariots;
+    _pendingParts = parts;
+    _pendingChoice = choice;
     final ownTrack = setup['track'];
     _pendingTitle = [
       if (ownTrack is Map<String, Object?> && ownTrack['name'] is String)
@@ -345,8 +362,13 @@ class GameScreenState extends State<GameScreen>
         // The start was accepted: its title and chariots are this race's.
         _raceTitle = _pendingTitle ?? '';
         _chariots = _pendingChariots ?? const {};
+        _parts = _pendingParts ?? const {};
+        _raceChoice = _pendingChoice;
+        _cardCrew = null;
         _pendingTitle = null;
         _pendingChariots = null;
+        _pendingParts = null;
+        _pendingChoice = null;
         _endNoted = false;
         // A new race starts a new log.
         _sessionLog.clear();
@@ -370,6 +392,8 @@ class GameScreenState extends State<GameScreen>
         if (message.cmd == 'start') {
           _pendingTitle = null;
           _pendingChariots = null;
+          _pendingParts = null;
+          _pendingChoice = null;
         }
         if (message.cmd == 'start' && widget.chooseSetup == null) {
           _startProblem = GameTexts.rejection(message);
@@ -441,6 +465,13 @@ class GameScreenState extends State<GameScreen>
         _session.roster,
         _session.started?.playerCrews ?? const [],
         chariots: _chariots,
+        parts: _parts,
+        values: (id) =>
+            _raceChoice?.valuesOf(id) ?? _session.roster?.values[id],
+        relation: (a, b) =>
+            _raceChoice?.relationOf(a, b) ??
+            _session.roster?.relationOf(a, b) ??
+            Relation.none,
       )
       ..finishOrder = [
         for (final e in player.recording.effects)
@@ -598,6 +629,8 @@ class GameScreenState extends State<GameScreen>
           _choose(digit);
         } else if (key == LogicalKeyboardKey.keyF) {
           setState(() => _camera = null);
+        } else if (key == LogicalKeyboardKey.escape && _cardCrew != null) {
+          setState(() => _cardCrew = null);
         } else {
           return KeyEventResult.ignored;
         }
@@ -667,10 +700,14 @@ class GameScreenState extends State<GameScreen>
                           child: ParticipantsPanel(
                             snapshot: player.snapshot,
                             names: names,
+                            open: _cardCrew,
+                            onOpen: (id) => setState(
+                              () => _cardCrew = _cardCrew == id ? null : id,
+                            ),
                           ),
                         ),
                         const VerticalDivider(width: 1),
-                        Expanded(child: _map(player)),
+                        Expanded(child: _map(player, names)),
                         const VerticalDivider(width: 1),
                         SizedBox(
                           width: 290,
@@ -728,7 +765,7 @@ class GameScreenState extends State<GameScreen>
     );
   }
 
-  Widget _map(PlayerController player) => LayoutBuilder(
+  Widget _map(PlayerController player, RaceNames names) => LayoutBuilder(
     builder: (context, constraints) {
       final frame = player.frame;
       final size = constraints.biggest;
@@ -774,6 +811,27 @@ class GameScreenState extends State<GameScreen>
               theme: _content.theme,
             ),
           ),
+          // H6: the card of the crew pressed in the participants list.
+          if (_cardCrew case final crewId?)
+            Positioned(
+              top: 8,
+              left: 8,
+              bottom: 8,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.min(400, size.width - 60),
+                ),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: CrewCard(
+                    snapshot: player.snapshot,
+                    names: names,
+                    crewId: crewId,
+                    onClose: () => setState(() => _cardCrew = null),
+                  ),
+                ),
+              ),
+            ),
           Positioned(
             top: 4,
             right: 4,

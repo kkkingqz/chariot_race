@@ -28,5 +28,6 @@ ADR statuses: accepted-for-prototype = working guardrail for this starter, not i
 - [0025 Full character model and the characters panel](0025-character-model-and-editor.md)
 - [0026 Relationships from a separate JSON file](0026-relations-file.md)
 - [0027 Section types in their own colours, with a legend](0027-section-colours-and-legend.md)
+- [0028 The crew card in the race window](0028-crew-card.md)
 - [Template](template.md)
 

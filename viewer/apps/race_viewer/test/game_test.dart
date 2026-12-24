@@ -364,4 +364,102 @@ void main() {
     );
     await host.close();
   });
+
+  testWidgets('a crew card opens from the participants list (H6)', (
+    tester,
+  ) async {
+    final (host, session) = await open(tester);
+    await settle(tester);
+    final started = session.started!;
+    final crews = session.race!.begin!.crews;
+    final own = crews.firstWhere((c) => started.playerCrews.contains(c.crewId));
+    final rival = crews.firstWhere(
+      (c) => !started.playerCrews.contains(c.crewId),
+    );
+    expect(find.byKey(const Key('crew-card')), findsNothing);
+
+    // A rival: the race, the chariot's parts, names; nothing hidden.
+    await tester.tap(find.byKey(Key('participant-${rival.crewId}')));
+    await tester.pump();
+    final card = find.byKey(const Key('crew-card'));
+    expect(card, findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('В заезде')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.textContaining('каркас')),
+      findsWidgets,
+    );
+    expect(find.byKey(const Key('crew-card-hidden')), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('Мировоззрение')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('Силы')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(Key('crew-card-character-${rival.driverId}')),
+      findsOneWidget,
+    );
+    for (final h in rival.horseIds) {
+      expect(find.byKey(Key('crew-card-character-$h')), findsOneWidget);
+    }
+
+    // The player's own crew: forces, characters and relationships too.
+    await tester.tap(find.byKey(Key('participant-${own.crewId}')));
+    await tester.pump();
+    expect(find.byKey(const Key('crew-card-hidden')), findsNothing);
+    expect(
+      find.descendant(of: card, matching: find.text('Мировоззрение')),
+      findsNWidgets(1 + own.horseIds.length),
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('Силы')),
+      findsNWidgets(1 + own.horseIds.length),
+    );
+    expect(tester.takeException(), isNull);
+
+    // Closed by its button, by Esc, and by pressing the same crew again.
+    await tester.tap(find.byKey(const Key('crew-card-close')));
+    await tester.pump();
+    expect(card, findsNothing);
+    await tester.tap(find.byKey(Key('participant-${rival.crewId}')));
+    await tester.pump();
+    expect(card, findsOneWidget);
+    await tester.tap(find.byKey(Key('participant-${rival.crewId}')));
+    await tester.pump();
+    expect(card, findsNothing);
+    await tester.tap(find.byKey(Key('participant-${rival.crewId}')));
+    await tester.pump();
+    Focus.of(tester.element(find.byKey(const Key('game-map')))).requestFocus();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(card, findsNothing, reason: 'Esc closes the card');
+    await host.close();
+  });
+
+  testWidgets('the crew card fits the smallest window (H6)', (tester) async {
+    final (host, session) = await open(tester, size: const Size(960, 600));
+    await settle(tester);
+    final own = session.started!.playerCrews.first;
+    await tester.tap(find.byKey(Key('participant-$own')));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final map = tester.getRect(find.byKey(const Key('game-map')));
+    final card = tester.getRect(find.byKey(const Key('crew-card')));
+    expect(
+      map.contains(card.topLeft) &&
+          map.contains(card.bottomRight - const Offset(1, 1)),
+      isTrue,
+      reason: '$card in $map',
+    );
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/game_light_crew_card.png'),
+    );
+    await host.close();
+  });
 }
