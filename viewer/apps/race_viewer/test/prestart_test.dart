@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:race_presentation_protocol/race_session.dart';
 import 'package:race_viewer/game/game_app.dart';
+import 'package:race_viewer/game/prestart_panel.dart';
 import 'package:race_viewer/game/quick_setup.dart';
 import 'package:race_viewer/game/race_choice.dart';
 
@@ -110,6 +111,30 @@ void main() {
       }
       expect(choice.crews, hasLength(RaceChoice.crewLimit));
       expect(choice.problems(), isEmpty);
+    });
+
+    test('a part reads by what it does and by its short name', () {
+      const frame = RosterComponent('f', 'frame', 'Лёгкий каркас', {
+        'massKg': 130,
+        'handling': 1.05,
+        'durability': 0.8,
+      });
+      expect(partDetails(frame), '130 кг · управляемость 1.05 · прочность 0.8');
+      expect(partShortName(frame), 'Лёгкий');
+      const gear = RosterComponent('g', 'running_gear', 'Ходовая', {
+        'rollingDrag': 0.025,
+      });
+      expect(partDetails(gear), 'сопротивление 0.025');
+      expect(partShortName(gear), 'Ходовая', reason: 'nothing left: the name');
+    });
+
+    test('a new crew gets a chariot no crew has yet', () {
+      final choice = RaceChoice.initial(_roster())..removeCrew(2);
+      choice.addCrew();
+      final chariots = {
+        for (final c in choice.crews) (c.frameId, c.gearId, c.harnessId),
+      };
+      expect(chariots, hasLength(choice.crews.length));
     });
 
     test('crews move up and down the start order', () {
@@ -535,6 +560,35 @@ void main() {
         expect(find.byKey(const Key('section-0')), findsOneWidget);
         expect(find.byKey(const Key('section-1')), findsOneWidget);
       }
+      await host.close();
+    });
+
+    testWidgets('parts picked in the window go into the setup', (tester) async {
+      final host = ScriptedHost()
+        ..reply =
+            '{"kind":"session.rejected","cmd":"start","reason":"invalid_setup","issues":["x"]}';
+      final session = GameSession(output: host.output, send: host.send);
+      await pumpApp(tester, session, seed: 2);
+      await tester.tap(find.byKey(const Key('crew-1-harness')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('контроль 1.15'), findsOneWidget);
+      await tester.tap(find.text('Тугая сбруя').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('crew-1-frame')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Тяжёлый каркас').last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('prestart-start')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final setup = host.sent.single['setup']! as Map<String, Object?>;
+      final crew =
+          (setup['crews']! as List<Object?>)[1]! as Map<String, Object?>;
+      expect(crew['harnessTypeId'], 'harness.tight');
+      expect(crew['frameTypeId'], 'frame.heavy');
+      expect(crew.containsKey('chariotId'), isFalse);
       await host.close();
     });
   });

@@ -213,12 +213,26 @@ final class RaceChoice {
     track = TrackDraft.random(trackSeed, laneCount: track?.laneCount ?? 4);
   }
 
-  /// Adds a crew of free driver, horses and chariot; false when the race is
+  /// Adds a crew of free driver and horses, with a chariot no crew has yet
+  /// where there is one (parts may be shared); false when the race is
   /// full or the roster has nobody left.
   bool addCrew() {
     if (!canAddCrew) return false;
     final driver = _firstFree(roster.drivers, _usedDrivers)!;
-    final n = crews.length;
+    // The first chariot of the start pattern that no crew has yet.
+    final taken = {for (final c in crews) (c.frameId, c.gearId, c.harnessId)};
+    var n = 0;
+    for (var i = 0; i < 64; i++) {
+      final parts = (
+        _part(kindFrame, i, 0),
+        _part(kindGear, i, 1),
+        _part(kindHarness, i, 2),
+      );
+      if (!taken.contains(parts)) {
+        n = i;
+        break;
+      }
+    }
     final horses = <String>[];
     final used = _usedHorses;
     for (final horse in roster.horses) {
@@ -300,12 +314,12 @@ final class RaceChoice {
         }
       }
       for (final (kind, id, what) in [
-        (kindFrame, crew.frameId, 'каркас'),
-        (kindGear, crew.gearId, 'ходовая'),
-        (kindHarness, crew.harnessId, 'сбруя'),
+        (kindFrame, crew.frameId, 'не выбран каркас'),
+        (kindGear, crew.gearId, 'не выбрана ходовая'),
+        (kindHarness, crew.harnessId, 'не выбрана сбруя'),
       ]) {
         if (!roster.componentsOf(kind).any((c) => c.typeId == id)) {
-          out.add('Экипаж $n: не выбрана $what.');
+          out.add('Экипаж $n: $what.');
         }
       }
     }

@@ -1,5 +1,5 @@
 # ADR 0022 — Pre-start window
-Status: accepted-for-prototype
+Status: accepted-for-prototype; partly superseded by [ADR-0024](0024-chariots-from-parts.md) (each crew card offers a frame, a running gear and a harness in place of a chariot list; parts may be shared)
 Date: 2026-12-23
 
 ## Context and evidence

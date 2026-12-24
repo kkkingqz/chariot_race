@@ -397,16 +397,7 @@ RosterSummary parseRosterSummary(Map<String, Object?> roster) {
       if (roster.containsKey('componentTypes'))
         for (final item in _list(roster, 'componentTypes'))
           if (item is Map<String, Object?>)
-            RosterComponent(
-              _string(item, 'typeId'),
-              _string(item, 'kind'),
-              _optString(item, 'name') ?? _string(item, 'typeId'),
-              {
-                if (item['parameters'] case final Map<String, Object?> p)
-                  for (final e in p.entries)
-                    if (e.value case final num v) e.key: v.toDouble(),
-              },
-            )
+            _component(item)
           else
             throw const SessionProtocolException(
               'roster: componentTypes holds a non-object',
@@ -509,3 +500,36 @@ List<String> _strings(Map<String, Object?> o, String key) => [
     else
       throw SessionProtocolException('$key: expected strings'),
 ];
+
+const _componentKinds = {'frame', 'running_gear', 'harness'};
+
+RosterComponent _component(Map<String, Object?> item) {
+  final kind = _string(item, 'kind');
+  if (!_componentKinds.contains(kind)) {
+    throw SessionProtocolException('roster: unknown component kind $kind');
+  }
+  final parameters = <String, double>{};
+  if (item.containsKey('parameters')) {
+    final p = item['parameters'];
+    if (p is! Map<String, Object?>) {
+      throw const SessionProtocolException(
+        'roster: component parameters must be an object',
+      );
+    }
+    for (final e in p.entries) {
+      final v = e.value;
+      if (v is! num || !v.isFinite) {
+        throw SessionProtocolException(
+          'roster: component parameter ${e.key} must be a number',
+        );
+      }
+      parameters[e.key] = v.toDouble();
+    }
+  }
+  return RosterComponent(
+    _string(item, 'typeId'),
+    kind,
+    _optString(item, 'name') ?? _string(item, 'typeId'),
+    parameters,
+  );
+}

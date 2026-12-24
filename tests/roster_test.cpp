@@ -212,6 +212,14 @@ void refusals() {
     check(refused([](auto& s) { s.crews[1].harnessTypeId = "gear.racing"; }, RosterIssueCode::wrongComponentKind),
           "a part of another kind");
     check(refused([](auto& s) { s.crews[1].runningGearTypeId.clear(); }, RosterIssueCode::invalidSetup), "a missing part");
+    {
+        auto none = defaultSetup();
+        none.crews[1].frameTypeId.clear();
+        none.crews[1].runningGearTypeId.clear();
+        none.crews[1].harnessTypeId.clear();
+        const auto b = roster::buildRaceInput(pool, none);
+        check(!b.ok() && b.issues.size() == 1 && b.issues[0].field == "crews[1]", "no chariot at all: one issue on the crew");
+    }
     check(refused([](auto& s) { s.crews[1].chariotId = "chariot.1"; }, RosterIssueCode::invalidSetup),
           "a chariot and parts together");
     check(refused([](auto& s) { s.crews[1].horseIds.pop_back(); }, RosterIssueCode::wrongHorseCount), "too few horses for the type");
@@ -241,6 +249,12 @@ void refusals() {
         const auto b = roster::buildRaceInput(withChariots, s);
         check(b.ok() && b.input->crews[0].frameTypeId == "frame.light" && b.input->crews[1].harnessTypeId == "harness.loose",
               "a ready chariot gives its parts");
+        auto mixed = s;
+        mixed.crews[1].chariotId.clear();
+        mixed.crews[1].frameTypeId = "frame.light";
+        mixed.crews[1].runningGearTypeId = "gear.racing";
+        mixed.crews[1].harnessTypeId = "harness.tight";
+        check(roster::buildRaceInput(withChariots, mixed).ok(), "a ready chariot and a chariot of parts in one race");
         s.crews[1].chariotId = "chariot.1";
         check(has(roster::buildRaceInput(withChariots, s).issues, RosterIssueCode::usedTwice), "a chariot twice");
         s.crews[1].chariotId = "chariot.none";
@@ -352,6 +366,7 @@ void json() {
              {"\"category\": 2", "\"category\": 3"},
              {"\"category\": 2", "\"category\": 0"},
              {"\"typeId\": \"frame.light\",", "\"typeId\": 1,"},
+             {"\"name\": \"Лёгкий каркас\"", "\"name\": \"\""},
              {"\"maxCrews\": 6", "\"maxCrews\": -1"}}) {
         auto text = readFixture("roster/default_roster.json5");
         text.replace(text.find(from), from.size(), to);
@@ -362,6 +377,7 @@ void json() {
              {"\"driverId\": \"driver.marcus\"", "\"driverId\": \"driver.marcus\", \"startLane\": null, \"startRow\": 0"},
              {"\"driverId\": \"driver.marcus\"", "\"driverId\": \"driver.marcus\", \"plan\": 3"},
              {"\"driverId\": \"driver.marcus\"", "\"driverId\": \"driver.marcus\", \"frameTypeId\": 3"},
+             {"\"driverId\": \"driver.marcus\"", "\"driverId\": \"driver.marcus\", \"chariotId\": \"\""},
              {"\"seed\": 7", "\"seed\": 7, \"laps\": -2"}}) {
         auto text = readFixture("roster/default_setup.json5");
         text.replace(text.find(from), from.size(), to);

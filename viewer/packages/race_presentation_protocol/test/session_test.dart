@@ -22,7 +22,15 @@ const _roster = {
   'chariots': [
     {'chariotId': 'chariot.1', 'name': 'Первая'},
   ],
-  'componentTypes': <Object?>[],
+  'componentTypes': [
+    {
+      'typeId': 'frame.light',
+      'kind': 'frame',
+      'name': 'Лёгкий каркас',
+      'parameters': {'massKg': 130, 'handling': 1.05},
+    },
+    {'typeId': 'gear.plain', 'kind': 'running_gear'},
+  ],
   'tracks': [
     {
       'trackId': 'track.t',
@@ -149,6 +157,44 @@ void main() {
       expect(hello.roster.raceTypes.map((r) => r.category), [1, 2]);
       expect(hello.roster.raceTypes.last.maxCrews, 6);
       expect(hello.roster.raceTypes.first.laps, isNull);
+    });
+
+    test('chariot parts: names, kinds and parameters (H2)', () {
+      final roster = (parseSessionMessage(
+        jsonDecode(_hello()) as Map<String, Object?>,
+      ) as SessionHello).roster;
+      expect(roster.componentsOf('frame').single.parameters, {
+        'massKg': 130.0,
+        'handling': 1.05,
+      });
+      expect(roster.nameOf('frame.light'), 'Лёгкий каркас');
+      expect(
+        roster.nameOf('gear.plain'),
+        'gear.plain',
+        reason: 'no name: the ID',
+      );
+      expect(roster.componentsOf('harness'), isEmpty);
+      for (final bad in <Object?>[
+        3,
+        {'typeId': 'x', 'kind': 'wheel'},
+        {'typeId': 'x', 'kind': 'frame', 'parameters': 2},
+        {
+          'typeId': 'x',
+          'kind': 'frame',
+          'parameters': {'massKg': 'heavy'},
+        },
+        {'kind': 'frame'},
+      ]) {
+        final hello = jsonDecode(_hello()) as Map<String, Object?>;
+        ((hello['roster']! as Map<String, Object?>)['componentTypes']!
+                as List<Object?>)
+            .add(bad);
+        expect(
+          () => parseSessionMessage(hello),
+          throwsA(isA<SessionProtocolException>()),
+          reason: '$bad',
+        );
+      }
     });
 
     test('a track section that is not an object is refused', () {

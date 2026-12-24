@@ -522,7 +522,10 @@ ComponentType readComponentType(Reader& r, const json& node, const std::string& 
     if (!(name ? r.object(node, path, {"typeId", "kind", "name", "parameters"})
                : r.object(node, path, {"typeId", "kind", "parameters"})))
         return type;
-    if (name) r.string(node, path, "name", *name, false);
+    if (name) {
+        r.string(node, path, "name", *name, false);
+        if (node.contains("name") && name->empty()) r.fail(path + "/name", "must not be empty (leave it out)");
+    }
     r.string(node, path, "typeId", type.typeId);
     std::string kind;
     r.string(node, path, "kind", kind);
@@ -1597,6 +1600,9 @@ roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& 
                     r.string(cnode, crewPath, "frameTypeId", crew.frameTypeId, false);
                     r.string(cnode, crewPath, "runningGearTypeId", crew.runningGearTypeId, false);
                     r.string(cnode, crewPath, "harnessTypeId", crew.harnessTypeId, false);
+                    for (const char* key : {"chariotId", "frameTypeId", "runningGearTypeId", "harnessTypeId"})
+                        if (cnode.contains(key) && cnode[key].is_string() && cnode[key].get<std::string>().empty())
+                            r.fail(crewPath + "/" + key, "must not be empty (leave it out)");
                     std::string mode;
                     r.string(cnode, crewPath, "controlMode", mode, false);
                     if (!mode.empty() && !enumFrom(mode, controlModes, crew.controlMode))

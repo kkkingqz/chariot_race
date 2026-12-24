@@ -378,11 +378,16 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
                 add(RosterIssueCode::usedTwice, field + ".chariotId", "a chariot goes out with one crew only");
         } else {
             partsOk = true;
+            if (!anyPart) {
+                add(RosterIssueCode::invalidSetup, field, "a crew needs a chariot: chariotId or all three parts");
+                partsOk = false;
+            }
             const std::pair<ComponentKind, const char*> kinds[] = {
                 {ComponentKind::frame, "frameTypeId"}, {ComponentKind::running_gear, "runningGearTypeId"},
                 {ComponentKind::harness, "harnessTypeId"}};
             for (std::size_t k = 0; k < 3; ++k) {
                 const auto* type = parts[k].empty() ? nullptr : findType(roster, parts[k]);
+                if (!anyPart) break;
                 if (parts[k].empty()) {
                     add(RosterIssueCode::invalidSetup, field + "." + kinds[k].second,
                         "a crew needs a chariot: chariotId or all three parts");
