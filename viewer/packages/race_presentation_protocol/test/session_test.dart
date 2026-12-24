@@ -24,7 +24,20 @@ const _roster = {
   ],
   'componentTypes': <Object?>[],
   'tracks': [
-    {'trackId': 'track.t', 'name': 'Овал', 'laps': 2, 'laneCount': 4},
+    {
+      'trackId': 'track.t',
+      'name': 'Овал',
+      'laps': 2,
+      'laneCount': 4,
+      'sections': [
+        {
+          'sectionId': 'straight.home',
+          'kind': 'straight',
+          'lengthMeters': 100.0,
+          'laneCount': 4,
+        },
+      ],
+    },
   ],
   'raceTypes': [
     {'raceTypeId': 'race.single', 'name': 'Одиночки', 'category': 1},
@@ -128,9 +141,26 @@ void main() {
       expect(hello.roster.nameOf('horse.a'), 'Ветер');
       expect(hello.roster.nameOf('nobody'), 'nobody');
       expect(hello.roster.tracks.single.laneCount, 4);
+      expect(
+        hello.roster.tracks.single.sections.single['sectionId'],
+        'straight.home',
+        reason: 'the window copies a track\'s sections to edit it (H1)',
+      );
       expect(hello.roster.raceTypes.map((r) => r.category), [1, 2]);
       expect(hello.roster.raceTypes.last.maxCrews, 6);
       expect(hello.roster.raceTypes.first.laps, isNull);
+    });
+
+    test('a track section that is not an object is refused', () {
+      final hello = jsonDecode(_hello()) as Map<String, Object?>;
+      final roster = hello['roster']! as Map<String, Object?>;
+      final track =
+          (roster['tracks']! as List<Object?>).single! as Map<String, Object?>;
+      track['sections'] = [3];
+      expect(
+        () => parseSessionMessage(hello),
+        throwsA(isA<SessionProtocolException>()),
+      );
     });
 
     test('decision options', () {

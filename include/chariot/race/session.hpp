@@ -373,6 +373,10 @@ private:
         std::uint64_t changeAttempts{};
         std::optional<std::uint32_t> driftLane;
         std::int64_t controlLostUntilUs{-1};   // >= 0 while out of control.
+        // Out of control and found no free lane to settle in: it then holds
+        // only the lane it slid into, so two such crews cannot keep each other
+        // waiting for ever (H1 review of generated tracks).
+        bool waitingForLane{};
         std::uint64_t controlIncident{};
         double controlSpeedAtLoss{};           // Speed when control was lost.
         std::uint64_t manoeuvres{};            // Lane changes and slides started so far.

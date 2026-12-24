@@ -349,8 +349,10 @@ class _PreStartPanelState extends State<PreStartPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // About a third of the height: the sections stay in view on a
+        // small window.
         SizedBox(
-          height: 200,
+          height: (MediaQuery.sizeOf(context).height * 0.28).clamp(100, 220),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: TrackPreview(track: track, content: widget.content),
@@ -440,7 +442,7 @@ class _PreStartPanelState extends State<PreStartPanel> {
           onPressed: canDown ? () => _change(() => step(-1)) : null,
           icon: const Icon(Icons.remove),
         ),
-        Text(text, key: Key('section-$index-$key')),
+        Flexible(child: Text(text, key: Key('section-$index-$key'))),
         IconButton(
           key: Key('section-$index-$key-plus'),
           visualDensity: VisualDensity.compact,
@@ -449,7 +451,11 @@ class _PreStartPanelState extends State<PreStartPanel> {
         ),
       ],
     );
-    void changed() => track.edited();
+    void changed() {
+      section.touch();
+      track.edited();
+    }
+
     final details = <Widget>[
       if (section.kind == DraftKind.turn)
         stepper(
@@ -544,7 +550,7 @@ class _PreStartPanelState extends State<PreStartPanel> {
             Icon(kindIcon(section.kind), size: 20),
             const SizedBox(width: 6),
             SizedBox(
-              width: 150,
+              width: 130,
               child: fixed
                   ? Text(
                       kindName(section.kind),

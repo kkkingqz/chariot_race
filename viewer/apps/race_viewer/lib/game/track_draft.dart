@@ -12,7 +12,13 @@ final class SectionDraft {
     this.roughness = 0.5,
     this.openLanes = 3,
     Set<int>? obstacleLanes,
+    this.raw,
   }) : obstacleLanes = obstacleLanes ?? {0};
+
+  /// The roster's own section while nobody changed it: written back as it
+  /// is, so details the window does not edit (several obstacles, their
+  /// places, a straight with lanes closed, a turn of another angle) are kept.
+  Map<String, Object?>? raw;
 
   DraftKind kind;
 
@@ -32,8 +38,13 @@ final class SectionDraft {
   /// Obstacle: the lanes the obstacle lies on (it lies halfway along).
   Set<int> obstacleLanes;
 
-  double get length =>
-      kind == DraftKind.turn ? math.pi * radiusMeters : lengthMeters;
+  double get length => switch (raw?['lengthMeters']) {
+    final num given => given.toDouble(),
+    _ => kind == DraftKind.turn ? math.pi * radiusMeters : lengthMeters,
+  };
+
+  /// Called before any change: the section is the window's from now on.
+  void touch() => raw = null;
 
   SectionDraft copy() => SectionDraft(
     kind,
@@ -42,6 +53,7 @@ final class SectionDraft {
     roughness: roughness,
     openLanes: openLanes,
     obstacleLanes: {...obstacleLanes},
+    raw: raw,
   );
 }
 
@@ -162,7 +174,7 @@ final class TrackDraft {
       presetId: trackId,
       sections: [
         for (final s in sections)
-          switch (s['kind']) {
+          (switch (s['kind']) {
             'turn' => SectionDraft(
               DraftKind.turn,
               radiusMeters: number(s, 'innerRadiusMeters', 30),
@@ -192,7 +204,7 @@ final class TrackDraft {
               DraftKind.straight,
               lengthMeters: number(s, 'lengthMeters', 40),
             ),
-          },
+          })..raw = s,
       ],
     );
   }
@@ -287,25 +299,38 @@ final class TrackDraft {
 
   void setKind(int index, DraftKind kind) {
     if (isFixed(index) || kind == DraftKind.turn) return;
-    sections[index].kind = kind;
+    final s = sections[index]
+      ..touch()
+      ..kind = kind;
+    _fitLanes(s);
     edited();
   }
 
+  /// Open lanes and obstacle lanes within the track's lanes.
+  void _fitLanes(SectionDraft s) {
+    s.openLanes = s.openLanes.clamp(1, math.max(1, laneCount - 1));
+    s.obstacleLanes = {
+      for (final lane in s.obstacleLanes)
+        if (lane < laneCount) lane,
+    };
+    if (s.obstacleLanes.isEmpty) s.obstacleLanes = {0};
+  }
+
   void setLaneCount(int lanes) {
-    laneCount = lanes.clamp(minLanes, maxLanes);
+    final next = lanes.clamp(minLanes, maxLanes);
+    if (next == laneCount) return;
+    laneCount = next;
     for (final s in sections) {
-      s.openLanes = s.openLanes.clamp(1, math.max(1, laneCount - 1));
-      s.obstacleLanes = {
-        for (final lane in s.obstacleLanes)
-          if (lane < laneCount) lane,
-      };
-      if (s.obstacleLanes.isEmpty) s.obstacleLanes = {0};
+      s.touch();
+      _fitLanes(s);
     }
     edited();
   }
 
   /// What keeps the track from being raced, in words; empty: fine.
   List<String> problems() {
+    // An unchanged roster track goes by its ID: the host judges it.
+    if (presetId != null) return const [];
     final out = <String>[];
     if (sections.length < 4) out.add('Трасса: нужно хотя бы четыре участка.');
     if (sections.isEmpty) return out;
@@ -330,7 +355,9 @@ final class TrackDraft {
       if (s.kind == DraftKind.narrow &&
           (s.openLanes < 1 || s.openLanes >= laneCount)) {
         out.add(
-          'Участок $n: в сужении открыто от 1 до ${laneCount - 1} дорожек.',
+          laneCount <= 2
+              ? 'Участок $n: в сужении открыта одна дорожка.'
+              : 'Участок $n: в сужении открыто от 1 до ${laneCount - 1} дорожек.',
         );
       }
       if (s.kind == DraftKind.obstacle &&
@@ -352,10 +379,17 @@ final class TrackDraft {
   /// A race-roster track (docs/contracts/CONTENT.md) for the setup's `track`.
   Map<String, Object?> toJson() {
     final ids = <String, int>{};
+    final taken = {
+      for (final s in sections)
+        if (s.raw?['sectionId'] case final String id) id,
+    };
     String idFor(DraftKind kind) {
-      final n = (ids[kind.name] ?? 0) + 1;
-      ids[kind.name] = n;
-      return '${kind.name}.$n';
+      while (true) {
+        final n = (ids[kind.name] ?? 0) + 1;
+        ids[kind.name] = n;
+        final id = '${kind.name}.$n';
+        if (taken.add(id)) return id;
+      }
     }
 
     return {
@@ -365,28 +399,33 @@ final class TrackDraft {
       'laneCount': laneCount,
       'sections': [
         for (final s in sections)
-          () {
-            final id = idFor(s.kind);
-            return {
-              'sectionId': id,
-              'kind': s.kind.name,
-              'lengthMeters': _round(s.length),
-              'laneCount': s.kind == DraftKind.narrow ? s.openLanes : laneCount,
-              if (s.kind == DraftKind.turn) ...{
-                'innerRadiusMeters': s.radiusMeters,
-                'laneSpacingMeters': 1.5,
-              },
-              if (s.kind == DraftKind.rough) 'roughness': s.roughness,
-              if (s.kind == DraftKind.obstacle)
-                'obstacles': [
-                  {
-                    'obstacleId': 'obstacle.$id',
-                    'atFraction': 0.5,
-                    'lanes': [...s.obstacleLanes]..sort(),
-                  },
-                ],
-            };
-          }(),
+          if (s.raw case final raw?)
+            raw
+          else
+            () {
+              final id = idFor(s.kind);
+              return {
+                'sectionId': id,
+                'kind': s.kind.name,
+                'lengthMeters': _round(s.length),
+                'laneCount': s.kind == DraftKind.narrow
+                    ? s.openLanes
+                    : laneCount,
+                if (s.kind == DraftKind.turn) ...{
+                  'innerRadiusMeters': s.radiusMeters,
+                  'laneSpacingMeters': 1.5,
+                },
+                if (s.kind == DraftKind.rough) 'roughness': s.roughness,
+                if (s.kind == DraftKind.obstacle)
+                  'obstacles': [
+                    {
+                      'obstacleId': 'obstacle.$id',
+                      'atFraction': 0.5,
+                      'lanes': [...s.obstacleLanes]..sort(),
+                    },
+                  ],
+              };
+            }(),
       ],
     };
   }

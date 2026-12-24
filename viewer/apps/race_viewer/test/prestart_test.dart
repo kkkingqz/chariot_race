@@ -474,5 +474,27 @@ void main() {
       expect(find.byKey(const Key('track-own')), findsNothing);
       await host.close();
     });
+
+    testWidgets('the smallest window (960x600): both tabs without overflow', (
+      tester,
+    ) async {
+      final host = ScriptedHost();
+      final session = GameSession(output: host.output, send: host.send);
+      await pumpApp(tester, session, seed: 4);
+      tester.view.physicalSize = const Size(960, 600);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      for (var seed = 0; seed < 8; seed++) {
+        await tester.ensureVisible(find.byKey(const Key('track-random')));
+        await tester.tap(find.byKey(const Key('track-random')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('track-edit')));
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'track $seed');
+        expect(find.byKey(const Key('section-0')), findsOneWidget);
+        expect(find.byKey(const Key('section-1')), findsOneWidget);
+      }
+      await host.close();
+    });
   });
 }

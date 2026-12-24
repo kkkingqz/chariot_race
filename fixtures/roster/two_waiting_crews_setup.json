@@ -1,0 +1,143 @@
+{
+  "kind": "race-setup",
+  "schemaVersion": 1,
+  "raceId": "race.biga.random",
+  "raceTypeId": "race.biga",
+  "track": {
+    "trackId": "track.random",
+    "name": "Случайная трасса",
+    "laps": 2,
+    "laneCount": 2,
+    "sections": [
+      {
+        "sectionId": "straight.1",
+        "kind": "straight",
+        "lengthMeters": 70.0,
+        "laneCount": 2
+      },
+      {
+        "sectionId": "turn.1",
+        "kind": "turn",
+        "lengthMeters": 62.832,
+        "laneCount": 2,
+        "innerRadiusMeters": 20.0,
+        "laneSpacingMeters": 1.5
+      },
+      {
+        "sectionId": "narrow.1",
+        "kind": "narrow",
+        "lengthMeters": 70.0,
+        "laneCount": 1
+      },
+      {
+        "sectionId": "straight.2",
+        "kind": "straight",
+        "lengthMeters": 40.0,
+        "laneCount": 2
+      },
+      {
+        "sectionId": "narrow.2",
+        "kind": "narrow",
+        "lengthMeters": 60.0,
+        "laneCount": 1
+      },
+      {
+        "sectionId": "obstacle.1",
+        "kind": "obstacle",
+        "lengthMeters": 60.0,
+        "laneCount": 2,
+        "obstacles": [
+          {
+            "obstacleId": "obstacle.obstacle.1",
+            "atFraction": 0.5,
+            "lanes": [
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "sectionId": "turn.2",
+        "kind": "turn",
+        "lengthMeters": 62.832,
+        "laneCount": 2,
+        "innerRadiusMeters": 20.0,
+        "laneSpacingMeters": 1.5
+      },
+      {
+        "sectionId": "straight.3",
+        "kind": "straight",
+        "lengthMeters": 160.0,
+        "laneCount": 2
+      }
+    ]
+  },
+  "laps": 3,
+  "seed": 10425,
+  "crews": [
+    {
+      "crewId": "crew.cassius",
+      "driverId": "driver.cassius",
+      "horseIds": [
+        "horse.ventus",
+        "horse.aquila"
+      ],
+      "chariotId": "chariot.1"
+    },
+    {
+      "crewId": "crew.marcus",
+      "driverId": "driver.marcus",
+      "horseIds": [
+        "horse.ferrox",
+        "horse.nox"
+      ],
+      "chariotId": "chariot.2"
+    },
+    {
+      "crewId": "crew.lucius",
+      "driverId": "driver.lucius",
+      "horseIds": [
+        "horse.aurora",
+        "horse.tonitrus"
+      ],
+      "chariotId": "chariot.3"
+    },
+    {
+      "crewId": "crew.gaius",
+      "driverId": "driver.gaius",
+      "horseIds": [
+        "horse.celer",
+        "horse.fulgur"
+      ],
+      "chariotId": "chariot.4"
+    },
+    {
+      "crewId": "crew.titus",
+      "driverId": "driver.titus",
+      "horseIds": [
+        "horse.luna",
+        "horse.ignis"
+      ],
+      "chariotId": "chariot.5"
+    },
+    {
+      "crewId": "crew.decimus",
+      "driverId": "driver.decimus",
+      "horseIds": [
+        "horse.boreas",
+        "horse.zephyrus"
+      ],
+      "chariotId": "chariot.6"
+    },
+    {
+      "crewId": "crew.quintus",
+      "driverId": "driver.quintus",
+      "horseIds": [
+        "horse.argent",
+        "horse.stella"
+      ],
+      "chariotId": "chariot.7"
+    }
+  ],
+  "$comment": "H1 review regression: two crews slid out of control into each other's lanes at one spot of a turn behind a one-lane narrowing; each waited for ever for a lane the other held, with no wreck, and the race hit the tick guard. A crew that found no lane now holds only the lane it slid into."
+}

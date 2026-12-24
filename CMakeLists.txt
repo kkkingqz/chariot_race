@@ -236,6 +236,11 @@ if(BUILD_TESTING)
         add_test(NAME cli-run-own-track COMMAND race-cli run ${CMAKE_CURRENT_BINARY_DIR}/built_own_track.json
                  --rules ${FX}/rules/baseline.json --policy utility)
         set_tests_properties(cli-run-own-track PROPERTIES DEPENDS cli-build-own-track)
+        add_test(NAME cli-build-waiting-crews COMMAND race-cli build ${FX}/roster/default_roster.json5
+                 ${FX}/roster/two_waiting_crews_setup.json --out ${CMAKE_CURRENT_BINARY_DIR}/built_waiting_crews.json)
+        add_test(NAME cli-run-waiting-crews COMMAND race-cli run ${CMAKE_CURRENT_BINARY_DIR}/built_waiting_crews.json
+                 --rules ${FX}/rules/baseline.json --policy utility)
+        set_tests_properties(cli-run-waiting-crews PROPERTIES DEPENDS cli-build-waiting-crews)
         add_test(NAME cli-serve COMMAND ${CMAKE_COMMAND}
                  "-DCMD=$<TARGET_FILE:race-cli>;serve;${FX}/roster/default_roster.json5;--rules;${FX}/rules/baseline.json"
                  -DINPUT=${FX}/session/default_commands.jsonl -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/serve_session.cmake)

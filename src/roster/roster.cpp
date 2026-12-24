@@ -282,6 +282,9 @@ BuildResult buildRaceInput(const Roster& roster, const RaceSetup& setup) {
             add(RosterIssueCode::invalidSetup, "trackId", "give either trackId or track, not both");
         else if (setup.track->track.trackId.empty())
             add(RosterIssueCode::missingId, "track.trackId", "stable ID must be nonempty");
+        else if (findBy(roster.tracks, setup.track->track.trackId,
+                        [](const RosterTrack& t) -> const StableId& { return t.track.trackId; }))
+            add(RosterIssueCode::duplicateId, "track.trackId", "an own track may not take a roster track's ID");
         else {
             const auto before = result.issues.size();
             trackIssues(roster, setup.track->track, "track", result.issues);

@@ -710,6 +710,7 @@ void RaceSession::applyControlLoss(std::size_t index, const ControlLoss& loss, b
     if (crew.driftLane) ++crew.manoeuvres;
     crew.controlSpeedAtLoss = crew.speed;
     crew.controlLostUntilUs = atUs + duration;
+    crew.waitingForLane = false;
     crew.controlLostAtUs = atUs;
     crew.controlIncident = incident;
     crew.controlSeverity = severity;
@@ -739,6 +740,7 @@ void RaceSession::wreckCrew(std::size_t index, const char* reason, std::uint64_t
     crew.toLane.reset();
     crew.changeElapsedUs = 0;
     crew.controlLostUntilUs = -1;
+    crew.waitingForLane = false;
     crew.length = std::max(crew.length, rules_.wreckLengthMeters);
     RaceEvent event;
     event.type = EventType::crew_wrecked;
@@ -1208,6 +1210,7 @@ bool RaceSession::tick() {
                     crew.toLane.reset();
                     crew.driftLane.reset();
                     crew.controlLostUntilUs = -1;
+                    crew.waitingForLane = false;
                     crew.pendingChange.reset();
                     crew.pendingAggression.reset();
                     RaceEvent event;
@@ -1526,6 +1529,7 @@ bool RaceSession::tick() {
             // A change or a loss of control in progress ends at the finish line.
             crew.driftLane.reset();
             crew.controlLostUntilUs = -1;
+            crew.waitingForLane = false;
         }
     }
     std::stable_sort(facts.begin(), facts.end(), [](const RaceEvent& a, const RaceEvent& b) {
@@ -1664,7 +1668,9 @@ bool RaceSession::tick() {
         for (std::size_t j = 0; j < crews_.size(); ++j) {
             const auto& other = crews_[j];
             if (j == i || !onTrack(other)) continue;
-            const bool there = settle[j] ? *settle[j] == lane : occupies(other, lane);
+            const bool there = settle[j]                                    ? *settle[j] == lane
+                               : other.waitingForLane && other.driftLane ? *other.driftLane == lane
+                                                                         : occupies(other, lane);
             if (!there) continue;
             const double ahead = positiveModulo(positionOn(other, lane) - self, lap);
             if (ahead <= lap / 2.0 ? ahead < other.length : lap - ahead < crew.length) return false;
@@ -1698,6 +1704,7 @@ bool RaceSession::tick() {
             if (!freeFor(i, lane)) {
                 // Taken: still out of control until the next look.
                 crew.controlLostUntilUs = t1Us + std::max<std::int64_t>(rules_.decisionRetryUs, input_.tickDurationUs);
+                crew.waitingForLane = true;
                 continue;  // Keeps both lanes, as now.
             }
             crew.lane = lane;
@@ -1705,6 +1712,7 @@ bool RaceSession::tick() {
             settle[i] = lane;
         }
         crew.controlLostUntilUs = -1;
+        crew.waitingForLane = false;
         crew.driftLane.reset();
         crew.decisionDue = true;
         RaceEvent event;
@@ -2361,13 +2369,14 @@ void RaceSession::injure(std::size_t crewIndex, std::size_t actorIndex, const Ha
 }
 
 bool RaceSession::maybeStopRace(std::int64_t atUs) {
-    std::uint32_t racing = 0, riderless = 0, wrecks = 0;
+    std::uint32_t racing = 0, riderless = 0, outOfControl = 0, wrecks = 0;
     bool still = true;
     for (const auto& crew : crews_) {
         if (crew.wreck) ++wrecks;
         if (crew.status != CrewStatus::racing) continue;
         ++racing;
         if (crew.riderless) ++riderless;
+        if (crew.controlLostUntilUs >= 0) ++outOfControl;
         // Out of control counts as standing when the crew does not move: it
         // may wait for a lane debris keeps taken (H1 review of generated
         // tracks: such a crew waited for ever and the race hit the tick guard).
@@ -2383,6 +2392,7 @@ bool RaceSession::maybeStopRace(std::int64_t atUs) {
     check.stillUs = atUs - *stillSinceUs_;
     check.racingCrews = racing;
     check.riderlessCrews = riderless;
+    check.outOfControlCrews = outOfControl;
     check.wrecks = wrecks;
     if (!checks_->raceStoppage(check).stop) return false;
     for (auto& crew : crews_) {
@@ -2445,6 +2455,7 @@ void RaceSession::leaveTrack(Crew& crew, std::int64_t atUs, std::vector<RaceEven
     crew.changeElapsedUs = 0;
     crew.driftLane.reset();
     crew.controlLostUntilUs = -1;
+    crew.waitingForLane = false;
     crew.pendingChange.reset();
     crew.pendingAggression.reset();
     RaceEvent event;

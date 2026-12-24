@@ -347,6 +347,14 @@ void ownTrack() {
     check(!br.ok() && has(br.issues, RosterIssueCode::invalidTrack) &&
               std::any_of(br.issues.begin(), br.issues.end(), [](const auto& i) { return i.field.rfind("track.sections[1]", 0) == 0; }),
           "an own track follows the race's track rules, its issues name it");
+    auto rosterId = setup;
+    rosterId.track->track.trackId = "track.big_oval";
+    const auto ri = roster::buildRaceInput(pool, rosterId);
+    check(!ri.ok() && has(ri.issues, RosterIssueCode::duplicateId), "an own track may not take a roster track's ID");
+    auto zeroLaps = setup;
+    zeroLaps.track->track.laps = 0;
+    const auto zl = roster::buildRaceInput(pool, zeroLaps);
+    check(zl.ok() && zl.input->track.laps == 1, "an own track without default laps runs one lap");
     auto noId = setup;
     noId.track->track.trackId.clear();
     const auto ni = roster::buildRaceInput(pool, noId);
@@ -358,8 +366,17 @@ void ownTrack() {
     check(again.ok() && race::json::writeRaceSetup(*again.value) == text, "a setup with its own track round-trips");
     auto bothText = text;
     bothText.replace(bothText.find("\"track\":"), 0, "\"trackId\": \"track.big_oval\", ");
-    const auto parsedBoth = race::json::parseRaceSetup(bothText);
-    check(parsedBoth.ok() && !roster::buildRaceInput(pool, *parsedBoth.value).ok(), "both in JSON: read, then refused by the build");
+    check(!race::json::parseRaceSetup(bothText).ok(), "trackId beside track is refused by the reader");
+    auto emptyBoth = text;
+    emptyBoth.replace(emptyBoth.find("\"track\":"), 0, "\"trackId\": \"\", ");
+    check(!race::json::parseRaceSetup(emptyBoth).ok(), "an empty trackId beside track is refused too");
+    auto nullTrack = readFixture("roster/default_setup.json5");
+    nullTrack.replace(nullTrack.find("\"seed\""), 0, "\"track\": null, ");
+    check(!race::json::parseRaceSetup(nullTrack).ok(), "track: null is refused");
+    auto bothSet = setup;
+    bothSet.trackId = "track.big_oval";
+    const auto bothWritten = race::json::parseRaceSetup(race::json::writeRaceSetup(bothSet));
+    check(!bothWritten.ok(), "a setup with both, written, is refused when read back");
     auto none = readFixture("roster/default_setup.json5");
     const std::string trackLine = "\"trackId\": \"track.big_oval\",";
     none.replace(none.find(trackLine), trackLine.size(), "");

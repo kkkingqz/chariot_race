@@ -1554,7 +1554,8 @@ roster::RaceSetup readRaceSetup(Reader& r, const json& node, const std::string& 
         r.string(d, path, "raceTypeId", out.raceTypeId);
         // A roster track by ID, or a track of the setup's own (exactly one).
         if (const auto* t = r.field(d, path, "track", false)) out.track = readRosterTrack(r, *t, path + "/track");
-        r.string(d, path, "trackId", out.trackId, !out.track);
+        if (out.track && d.contains("trackId")) r.fail(path + "/trackId", "give either trackId or track, not both");
+        else r.string(d, path, "trackId", out.trackId, !out.track);
         if (d.contains("laps")) {
             std::uint32_t laps = 0;
             r.unsignedInt(d, path, "laps", laps);
@@ -1666,8 +1667,9 @@ std::string writeRaceSetup(const roster::RaceSetup& setup) {
     d["schemaVersion"] = setup.schemaVersion;
     d["raceId"] = setup.raceId;
     d["raceTypeId"] = setup.raceTypeId;
+    // Both are written when both are set, so a reader refuses them again.
+    if (!setup.trackId.empty() || !setup.track) d["trackId"] = setup.trackId;
     if (setup.track) d["track"] = rosterTrackJson(*setup.track);
-    else d["trackId"] = setup.trackId;
     if (setup.laps) d["laps"] = *setup.laps;
     d["seed"] = setup.seed;
     d["tickDurationUs"] = setup.tickDurationUs;

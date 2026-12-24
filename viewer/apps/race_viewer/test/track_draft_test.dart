@@ -161,6 +161,87 @@ void main() {
       expect(problems, contains('длина'));
     });
 
+    test('roster sections nobody changed are written back as they are', () {
+      final draft = TrackDraft.fromRoster('track.odd', 'Odd', 2, 4, [
+        {
+          'sectionId': 'home',
+          'kind': 'straight',
+          'lengthMeters': 250.0,
+          'laneCount': 3,
+        },
+        {
+          'sectionId': 'q1',
+          'kind': 'turn',
+          'lengthMeters': 47.12,
+          'laneCount': 4,
+          'innerRadiusMeters': 30.0,
+          'laneSpacingMeters': 1.5,
+        },
+        {
+          'sectionId': 'logs',
+          'kind': 'obstacle',
+          'lengthMeters': 60.0,
+          'laneCount': 4,
+          'obstacles': [
+            {
+              'obstacleId': 'a',
+              'atFraction': 0.2,
+              'lanes': [0],
+            },
+            {
+              'obstacleId': 'b',
+              'atFraction': 0.8,
+              'lanes': [3],
+            },
+          ],
+        },
+        {
+          'sectionId': 'straight.1',
+          'kind': 'straight',
+          'lengthMeters': 50.0,
+          'laneCount': 4,
+        },
+      ]);
+      // Unchanged, it goes by its ID and the host judges it.
+      expect(draft.problems(), isEmpty);
+      expect(
+        draft.sections[1].length,
+        47.12,
+        reason: 'a quarter turn keeps its length',
+      );
+      draft.insertAfter(0, DraftKind.rough);
+      final sections = (draft.toJson()['sections']! as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(sections[0]['laneCount'], 3);
+      expect(sections[0]['lengthMeters'], 250.0);
+      expect(sections[3]['obstacles'], hasLength(2));
+      final ids = [for (final s in sections) s['sectionId']];
+      expect(
+        ids.toSet(),
+        hasLength(ids.length),
+        reason: 'new IDs avoid the roster ones',
+      );
+      // Edited, the window's rules apply.
+      expect(draft.problems(), isNotEmpty);
+      draft.sections[3].touch();
+      draft.sections[3].obstacleLanes = {1};
+      final again = (draft.toJson()['sections']! as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(again[3]['obstacles'], hasLength(1));
+    });
+
+    test('a new kind fits the track\'s lanes', () {
+      final track = TrackDraft.random(1, laneCount: 2)
+        ..insertAfter(0, DraftKind.rough);
+      track.sections[1].openLanes = 3;
+      track.sections[1].obstacleLanes = {3};
+      track.setKind(1, DraftKind.narrow);
+      expect(track.sections[1].openLanes, 1);
+      track.setKind(1, DraftKind.obstacle);
+      expect(track.sections[1].obstacleLanes, {0});
+      expect(track.problems(), isEmpty);
+    });
+
     test('the picture is drawn for random and edited tracks', () {
       final content = VectorContent(glyphs: loadArenaFromDesign());
       final rng = math.Random(7);
